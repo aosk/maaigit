@@ -445,6 +445,17 @@ function SettingsPanel({ st, t, busy, act }: { st: TradingState; t: T; busy: boo
         </div>
 
         <div>
+          <div className="section-label">{t.ss.styleTitle}</div>
+          <div className="seg" role="radiogroup" aria-label={t.ss.styleTitle}>
+            {(['conservative', 'balanced', 'aggressive'] as const).map((x) => (
+              <button key={x} type="button" role="radio" aria-checked={st.style === x} disabled={busy} onClick={() => act(() => api.tradingStyle(x))}>{t.ss.styleNames[x]}</button>
+            ))}
+          </div>
+          <p className="sub">{t.ss.styleHints[st.style]} {t.ss.styleTake(st.takePct)}</p>
+          <p className="sub">{t.ss.styleSame}</p>
+        </div>
+
+        <div>
           <div className="section-label">{t.ss.cautionAutoTitle}</div>
           <div className="seg" role="radiogroup" aria-label={t.ss.cautionAutoTitle}>
             <button type="button" role="radio" aria-checked={st.cautionAuto} disabled={busy} onClick={() => act(() => api.tradingCautionAuto(true))}>{t.ss.on}</button>

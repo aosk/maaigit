@@ -1,6 +1,6 @@
 import { confirmSession } from './inboxCache';
 import type { AddressCard } from '../shared/vcard';
-import type { AgentId, Decider, TradeLimits, TradeMode, TradingState } from '../shared/trading';
+import type { AgentId, Decider, TradeLimits, TradeMode, TradeStyle, TradingState } from '../shared/trading';
 import type { AuthenticationResponseJSON, PublicKeyCredentialCreationOptionsJSON, PublicKeyCredentialRequestOptionsJSON, RegistrationResponseJSON } from '@simplewebauthn/browser';
 import type {
   AdminOverview,
@@ -216,6 +216,7 @@ export const api = {
   tradingHalt: (reason?: string) => call<TradingState>('POST', onMarket('/trading/halt'), { reason }),
   tradingResume: () => call<TradingState>('POST', onMarket('/trading/resume'), {}),
   tradingCautionEnd: () => call<TradingState>('POST', onMarket('/trading/caution/end'), {}),
+  tradingStyle: (style: TradeStyle) => call<TradingState>('PUT', onMarket('/trading/style'), { style }),
   tradingCautionAuto: (on: boolean) => call<TradingState>('PUT', onMarket('/trading/caution-auto'), { on }),
   tradingDecider: (decider: Decider) => call<TradingState>('PUT', onMarket('/trading/decider'), { decider }),
   tradingResolve: (orderId: string, executed: boolean) => call<TradingState>('POST', onMarket(`/trading/orders/${encodeURIComponent(orderId)}/resolve`), { executed }),

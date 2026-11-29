@@ -33,6 +33,8 @@ export interface TradingData {
   caution?: Caution;
   /** A high-severity, confirmed market development turns caution on by itself (the user can turn this off). */
   cautionAuto: boolean;
+  /** How boldly the desk trades (absent in a desk saved before styles: balanced). */
+  style?: import('../../shared/trading.js').TradeStyle;
   halted: boolean;
   haltReason?: string;
   limits: TradeLimits;
@@ -94,6 +96,7 @@ function fresh(id: DeskId = deskId()): TradingData {
     // The crypto desk trades around the clock: the plain rule by default, so it does not run up Claude's bill overnight.
     decider: id === 'crypto' ? 'rules' : 'claude',
     cautionAuto: true,
+    style: 'balanced',
     halted: false,
     limits: { ...limits },
     excluded: [],

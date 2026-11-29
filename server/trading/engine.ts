@@ -10,6 +10,7 @@ import { marketPulse } from './pulse.js';
 import { DESKS, deskConfig, inDesk, perDesk, unitAr } from './desk.js';
 import { holdersRound, holdersView } from './holders.js';
 import { blackoutNow, calendarRound, dividendHoldNow, upcoming } from './calendar.js';
+import { styleNow, takePctNow } from './style.js';
 import { latestReview, weeklyReview } from './review.js';
 import { shariahRound, shariahView } from './shariah.js';
 import { scoreRound, scorecardView } from './scoring.js';
@@ -332,6 +333,8 @@ export function tradingView(now = new Date()): TradingState {
     decider: trading.decider,
     caution: cautionNow(now) ? trading.caution : undefined,
     cautionAuto: trading.cautionAuto,
+    style: styleNow(),
+    takePct: takePctNow(),
     pulse: livePulse(now),
     holders: holdersView(now),
     market: deskConfig().id,

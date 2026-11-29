@@ -22,6 +22,7 @@ const refused = (id = 't2') => ({ type: 'web_fetch_tool_result', tool_use_id: id
 
 beforeEach(() => {
   resetTrading();
+  trading.style = 'conservative'; // the desk's own rules; the styles have their own tests
   resetAgentMemory();
   create.mockReset();
 });

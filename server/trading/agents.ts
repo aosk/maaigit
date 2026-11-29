@@ -1,3 +1,4 @@
+import { newsEveryNow, styleNow, stylePrompt, styleRules, takePctNow } from './style.js';
 import { createHash, randomBytes } from 'node:crypto';
 import type Anthropic from '@anthropic-ai/sdk';
 import type { Lang } from '../../shared/types.js';
@@ -87,7 +88,9 @@ export function technicalRound(now = new Date()): TechRead[] {
     const history = historyOf(symbol);
     if (!quote || !history) continue;
     const idx = currentIndex();
-    reads.push(readStock(symbol, history.closes, history.volumes, quote.price, quote.prevClose, idx ? [...idx.closes, idx.value] : undefined));
+    const read = readStock(symbol, history.closes, history.volumes, quote.price, quote.prevClose, idx ? [...idx.closes, idx.value] : undefined);
+    // The chosen style sets how strong a reading must be to count as a buy (a sell reading is the same in every style).
+    reads.push(read.signal === 'hold' && read.score >= styleRules().buyScore ? { ...read, signal: 'buy' } : read);
   }
   // Only what changed since the last round goes on the log: the same reading every 15 minutes would bury the rest.
   const changed = reads.filter((x) => {
@@ -188,7 +191,7 @@ export const officialAnnouncements = () => mem().official;
 /** Today's announcements and news for the stocks, at most hourly (it costs searches). */
 export async function newsRound(now = new Date()): Promise<NewsItem[]> {
   if (!enabled('news') || !client) return mem().news.items;
-  if (now.getTime() - mem().news.at < deskConfig().newsEveryMs) return mem().news.items;
+  if (now.getTime() - mem().news.at < newsEveryNow()) return mem().news.items;
   try {
     const list = UNIVERSE.map((i) => `${i.symbol} ${i.nameEn} (${i.nameAr})`).join('; ');
     const sectors = deskConfig().sectors.join(', ');
@@ -300,8 +303,12 @@ const CRYPTO_DECISION_SYSTEM = DECISION_SYSTEM.replace('a Saudi stock (Tadawul) 
   .replace('Prefer cutting a loser at about -4% and taking profit around +6%', 'Coins swing more than stocks: prefer cutting a loser at about -8% and taking profit around +12%')
   .replace('- Long only:', '- No leverage, margin, futures, lending or staking for yield: spot coins only, from the list.\n- Long only:');
 const CRYPTO_DECISION_PROMPT_VERSION = createHash('sha256').update(CRYPTO_DECISION_SYSTEM).digest('hex').slice(0, 12);
-const decisionSystem = () => (deskConfig().saudi ? DECISION_SYSTEM : deskConfig().id === 'crypto' ? CRYPTO_DECISION_SYSTEM : US_DECISION_SYSTEM);
-const decisionVersion = () => (deskConfig().saudi ? DECISION_PROMPT_VERSION : deskConfig().id === 'crypto' ? CRYPTO_DECISION_PROMPT_VERSION : US_DECISION_PROMPT_VERSION);
+const deskSystem = () => (deskConfig().saudi ? DECISION_SYSTEM : deskConfig().id === 'crypto' ? CRYPTO_DECISION_SYSTEM : US_DECISION_SYSTEM);
+/** The desk's rules, then what the chosen trading style changes in them. */
+const decisionSystem = () => [deskSystem(), stylePrompt()].filter(Boolean).join('\n\n');
+const deskVersion = () => (deskConfig().saudi ? DECISION_PROMPT_VERSION : deskConfig().id === 'crypto' ? CRYPTO_DECISION_PROMPT_VERSION : US_DECISION_PROMPT_VERSION);
+/** The style is part of what made a decision, so it is part of the fingerprint (conservative keeps the desk's own). */
+const decisionVersion = () => (styleNow() === 'conservative' ? deskVersion() : `${deskVersion()}-${styleNow().slice(0, 3)}`);
 /** The plain rule's version: changed by hand whenever the rule changes (2026-11-09: exits per desk). */
 export const RULE_VERSION = 'momentum-2026-11-09';
 
@@ -463,7 +470,8 @@ function hardStops(held: { symbol: string; qty: number; avgCost: number; price: 
 export function ruleBased(reads: TechRead[], held: { symbol: string; qty: number; price: number; pnlPct: number }[], cash: number): { decisions: Omit<Decision, 'id'>[]; summary: string } {
   const out: Omit<Decision, 'id'>[] = [];
   // Each desk's exits: -4% / +6% for stocks, -8% / +12% for coins.
-  const { stopPct, takePct } = deskConfig();
+  const { stopPct } = deskConfig();
+  const takePct = takePctNow();
   const ar = (n: number) => `${n > 0 ? '+' : ''}${n}٪`;
   for (const h of held) {
     const r = reads.find((x) => x.symbol === h.symbol);

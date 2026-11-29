@@ -1,3 +1,5 @@
+import type { TradeStyle } from '../../shared/trading.js';
+import { STYLES, styleNow } from '../trading/style.js';
 import { Router } from 'express';
 import type { AgentId, TradeLimits } from '../../shared/trading.js';
 import { askAgents } from '../trading/agents.js';
@@ -228,6 +230,18 @@ tradingRoutes.put('/trading/caution-auto', (req, res) => {
   if (trading.cautionAuto !== req.body.on) {
     trading.cautionAuto = req.body.on;
     emit('system.limits', 'user', req.body.on ? 'وضع الحذر التلقائي: مفعّل' : 'وضع الحذر التلقائي: موقوف');
+    saveTrading();
+  }
+  res.json(tradingView());
+});
+
+/** How boldly this desk trades: conservative, balanced or aggressive (see server/trading/style.ts). */
+tradingRoutes.put('/trading/style', (req, res) => {
+  const style = req.body?.style as TradeStyle;
+  if (!STYLES.includes(style)) throw new HttpError(400, `style is one of ${STYLES.join(', ')}`);
+  if (styleNow() !== style) {
+    trading.style = style;
+    emit('system.limits', 'user', `أسلوب التداول: ${{ conservative: 'متحفظ', balanced: 'متوازن', aggressive: 'جريء' }[style]}`);
     saveTrading();
   }
   res.json(tradingView());

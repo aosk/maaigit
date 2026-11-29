@@ -391,6 +391,9 @@ export interface TradingState {
   caution?: Caution;
   /** Whether a high-severity market development turns caution mode on by itself. */
   cautionAuto: boolean;
+  /** How boldly this desk trades, and where it takes profit in that style (percent). */
+  style: TradeStyle;
+  takePct: number;
   /** The general market indicator. */
   pulse: MarketPulse;
   /** Substantial shareholders of the followed stocks and their changes. */
@@ -433,6 +436,8 @@ export interface Caution {
 }
 
 export type Decider = 'claude' | 'rules';
+/** How boldly a desk trades (see server/trading/style.ts). */
+export type TradeStyle = 'conservative' | 'balanced' | 'aggressive';
 
 /** StockSmart in Settings → Connections: the desk, its prices and agents, and the SNB desktop bot. */
 export interface TradingSummary {

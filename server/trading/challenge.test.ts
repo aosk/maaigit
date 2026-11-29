@@ -29,6 +29,7 @@ const sale = d('x1', '1180', 'sell', 400, 36);
 beforeEach(() => {
   create.mockReset();
   resetTrading();
+  trading.style = 'conservative'; // the second opinion at full strength; the styles have their own tests
   trading.decider = 'claude';
 });
 

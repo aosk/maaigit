@@ -6,6 +6,7 @@ import { deskConfig, deskId, unitAr } from './desk.js';
 import { fundamentalsForDecision } from './fundamentals.js';
 import type { TechRead } from './indicators.js';
 import { emit, trading } from './store.js';
+import { styleRules } from './style.js';
 import { instrument, units } from './tadawul.js';
 
 /**
@@ -34,7 +35,9 @@ const label = (symbol: string) => instrument(symbol)?.nameAr ?? symbol;
 
 export async function challengeBuys(decisions: Decision[], ctx: { reads: TechRead[]; news: NewsItem[]; pulse?: MarketPulse }, now = new Date()): Promise<Decision[]> {
   const large = decisions.filter((d) => d.side === 'buy' && d.qty * d.limitPrice >= trading.limits.maxOrder * LARGE);
-  if (!client || trading.decider !== 'claude' || large.length === 0) return decisions;
+  const mode = styleRules().secondOpinion;
+  // An aggressive desk does not ask for the second opinion at all.
+  if (!client || trading.decider !== 'claude' || large.length === 0 || mode === 'off') return decisions;
   let rulings: { id?: unknown; ruling?: unknown; reason?: unknown }[];
   try {
     const symbols = new Set(large.map((d) => d.symbol));
@@ -72,11 +75,13 @@ Most well-reasoned buys should be approved: do not reject for the sake of it, an
   for (const d of decisions) {
     const r = large.includes(d) ? rulings.find((x) => x.id === d.id) : undefined;
     const reason = typeof r?.reason === 'string' ? r.reason.replace(/\s+/g, ' ').trim().slice(0, 240) : '';
-    if (r?.ruling === 'reject') {
+    // A balanced desk lets the second opinion make a buy smaller, not stop it.
+    const ruling = r?.ruling === 'reject' && mode === 'halve' ? 'halve' : r?.ruling;
+    if (ruling === 'reject') {
       emit('risk.verdict', 'risk', `رأي ثاني: رفض شراء ${label(d.symbol)} — ${reason}`, { correlationId: d.id, data: { verdict: 'veto', secondOpinion: 'reject' } }, now);
       continue;
     }
-    if (r?.ruling === 'halve') {
+    if (ruling === 'halve') {
       const qty = units(d.qty / 2);
       if (qty > 0) {
         emit('agent.observation', 'risk', `رأي ثاني: نص الكمية في شراء ${label(d.symbol)} (${qty}${unitAr()} بدل ${d.qty}) — ${reason}`, { correlationId: d.id, data: { secondOpinion: 'halve' } }, now);

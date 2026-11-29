@@ -129,8 +129,14 @@ describe('the plain rule on each desk', () => {
     });
   });
 
-  it('takes profit on a coin at +12%, not at +6%', async () => {
+  it('takes profit on a coin at +12%, not at +6% (conservative), and later in the bolder styles', async () => {
     await crypto(async () => {
+      trading.style = 'balanced';
+      holding(1.13); // +13%: under the balanced +16%
+      expect(await decisionRound([read], [], 1440, SAT_NIGHT)).toEqual([]);
+      holding(1.17);
+      expect((await decisionRound([read], [], 1440, SAT_NIGHT))[0]).toMatchObject({ side: 'sell', rationale: 'جني ربح عند +16٪' });
+      trading.style = 'conservative';
       holding(1.07); // +7%
       expect(await decisionRound([read], [], 1440, SAT_NIGHT)).toEqual([]);
       holding(1.13); // +13%
