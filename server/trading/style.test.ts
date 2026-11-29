@@ -30,6 +30,7 @@ const reply = (value: unknown) => ({ model: 'test', content: [{ type: 'text', te
 beforeEach(async () => {
   create.mockReset();
   resetTrading();
+  for (const desk of ['us', 'crypto'] as const) inDesk(desk, () => resetTrading());
   resetQuotes();
   await refreshQuotes(SUN);
 });
