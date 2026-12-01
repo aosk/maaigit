@@ -1238,3 +1238,8 @@ form.row > input.grow { border-radius: 4px; border: 1px solid var(--input-border
 .mon-base { stroke: var(--sep); stroke-width: 1; }
 .mon-axis { fill: var(--text2); font-size: 11px; font-variant-numeric: tabular-nums; }
 .mon-as-table > summary { cursor: pointer; color: var(--tint-text); font-weight: 600; font-size: 0.9em; }
+/* Watch-only funds: three small numbers under each name. */
+.watch-nums { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; width: 100%; margin: 8px 0 0; }
+.watch-nums > div { background: var(--seg-bg); border-radius: 8px; padding: 8px 10px; min-width: 0; }
+.watch-nums dt { font-size: max(12px, 0.74em); color: var(--text2); }
+.watch-nums dd { margin: 2px 0 0; font-weight: 700; font-variant-numeric: tabular-nums; }

@@ -147,7 +147,7 @@ export const historyOf = (symbol: string): History | undefined => prices().histo
 
 interface Chart {
   timestamp?: number[];
-  meta?: { regularMarketPrice?: number; chartPreviousClose?: number; previousClose?: number; regularMarketTime?: number };
+  meta?: { regularMarketPrice?: number; chartPreviousClose?: number; previousClose?: number; regularMarketTime?: number; currency?: string };
   indicators?: { quote?: { close?: (number | null)[]; volume?: (number | null)[] }[] };
 }
 
@@ -198,7 +198,20 @@ export interface DailyBars {
 export async function dailyBars(symbol: string | { index: true }, range: string, fetcher: typeof fetch = fetch): Promise<DailyBars> {
   const isIndex = typeof symbol !== 'string';
   if (SOURCE === 'sim') return simulateBars(isIndex ? deskConfig().indexTicker : symbol);
-  const chart = isIndex ? await yahooChart(deskConfig().indexTicker, '1d', range, fetcher) : await yahoo(symbol, '1d', range, fetcher);
+  return barsOf(isIndex ? await yahooChart(deskConfig().indexTicker, '1d', range, fetcher) : await yahoo(symbol, '1d', range, fetcher));
+}
+
+/**
+ * Daily bars of any ticker by its own market name ("ISDE.L"), whatever desk is asking, with the currency it is quoted
+ * in. For what is only watched (see watch.ts): never for something the agents trade.
+ */
+export async function barsOfTicker(ticker: string, range: string, fetcher: typeof fetch = fetch): Promise<DailyBars & { currency?: string }> {
+  if (SOURCE === 'sim') return { ...simulateBars(ticker), currency: 'USD' };
+  const chart = await yahooChart(ticker, '1d', range, fetcher);
+  return { ...barsOf(chart), currency: typeof chart.meta?.currency === 'string' ? chart.meta.currency.slice(0, 4) : undefined };
+}
+
+function barsOf(chart: Chart): DailyBars {
   const bars = chart.indicators?.quote?.[0];
   const out: DailyBars = { days: [], closes: [], volumes: [] };
   (chart.timestamp ?? []).forEach((t, i) => {

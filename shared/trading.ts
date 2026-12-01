@@ -220,6 +220,24 @@ export interface CalendarEvent {
   confirmed: boolean;
 }
 
+/** Something shown on a desk for comparison only: the agents never trade it. */
+export interface WatchItem {
+  symbol: string;
+  nameAr: string;
+  nameEn: string;
+  /** Where it trades, and why it is only watched. */
+  exchange: string;
+  /** The last close, in `currency`, and the day it is from. */
+  price?: number;
+  currency?: string;
+  asOf?: string;
+  /** Price changes in percent, without dividends: the last day, this year so far, and the last full calendar year. */
+  dayPct?: number;
+  ytdPct?: number;
+  lastYearPct?: number;
+  lastYear?: number;
+}
+
 /** The weekly review: what the desk did in a week, what worked and what did not, and what to change. */
 export interface WeeklyReview {
   /** The Friday that closes the week (YYYY-MM-DD). */
@@ -413,6 +431,8 @@ export interface TradingState {
   hoursRiyadh: { open: string; close: string } | null;
   /** Events in the next two weeks, soonest first. */
   calendar: CalendarEvent[];
+  /** Watched for comparison only: never traded here. */
+  watch: WatchItem[];
   /** The latest weekly review, if any. */
   review: WeeklyReview | null;
   /** The US list's Shariah check (US desk only). */

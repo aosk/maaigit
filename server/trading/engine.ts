@@ -11,6 +11,7 @@ import { DESKS, deskConfig, inDesk, perDesk, unitAr } from './desk.js';
 import { holdersRound, holdersView } from './holders.js';
 import { blackoutNow, calendarRound, dividendHoldNow, upcoming } from './calendar.js';
 import { styleNow, takePctNow } from './style.js';
+import { watchRound, watchView } from './watch.js';
 import { latestReview, weeklyReview } from './review.js';
 import { shariahRound, shariahView } from './shariah.js';
 import { scoreRound, scorecardView } from './scoring.js';
@@ -121,6 +122,8 @@ async function runRound(now: Date): Promise<void> {
   await holdersRound(now);
   // Once a trading day: the next two weeks' results, rate decisions and reports.
   await calendarRound(now);
+  // Once a trading day: the prices of what is only watched for comparison (never traded).
+  await watchRound(now);
   // Once a trading day: a few companies' valuation and growth (each company again only after 90 days).
   await fundamentalsRound(now);
   // Trades whose holding window has passed: scored against the index, with a lesson each where Claude decides.
@@ -345,6 +348,7 @@ export function tradingView(now = new Date()): TradingState {
     indexName: { ar: deskConfig().indexAr, en: deskConfig().indexEn },
     hoursRiyadh: hoursRiyadh(now),
     calendar: upcoming(now),
+    watch: watchView(),
     review: latestReview(),
     scorecard: scorecardView(),
     fundamentals: fundamentalsView(),

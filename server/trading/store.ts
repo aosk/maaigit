@@ -52,6 +52,8 @@ export interface TradingData {
   holders?: { listings: Record<string, { holders: Holder[]; asOf: string; source: string; readAt: string }>; changes: HolderChange[]; lastDay?: string; lastRunAt?: string };
   /** Events ahead (see calendar.ts), read once a day. */
   calendar?: { events: CalendarEvent[]; lastDay?: string; lastRunAt?: string };
+  /** What is only watched on this desk, as last read (once a trading day). */
+  watch?: { items: import('../../shared/trading.js').WatchItem[]; lastDay?: string };
   /** Weekly reviews, newest first (see review.ts). */
   reviews?: WeeklyReview[];
   /** The US list's quarterly Shariah check (see shariah.ts). */

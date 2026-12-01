@@ -8,7 +8,7 @@ import { ChartUp, Chevron, Send, Stop } from '../components/Icons';
 import { AgentOrbit } from '../components/AgentOrbit';
 import { MarketPulse } from '../components/MarketPulse';
 import { Holders } from '../components/Holders';
-import { Calendar, FundamentalsCard, Review, Scorecard, Shariah } from '../components/DeskAgents';
+import { Calendar, FundamentalsCard, Review, Scorecard, Shariah, WatchOnly } from '../components/DeskAgents';
 import { Performance } from '../components/Performance';
 import { TradeLog } from '../components/TradeLog';
 
@@ -219,6 +219,7 @@ export function StockSmart() {
           {st.pulse && <MarketPulse pulse={st.pulse} indexName={st.indexName ? (lang === 'ar' ? st.indexName.ar : st.indexName.en) : undefined} />}
           <AgentOrbit st={st} status={executorLabel(st, t)} />
           {st.calendar && <Calendar st={st} />}
+          {st.watch?.length > 0 && <WatchOnly st={st} />}
           <Positions st={st} t={t} />
           {st.market === 'us' && <Shariah st={st} busy={busy} act={act} />}
           <FundamentalsCard st={st} />

@@ -240,3 +240,43 @@ export function Shariah({ st, busy, act }: { st: TradingState; busy: boolean; ac
     </section>
   );
 }
+
+/** What the desk only watches for comparison: price and returns, never traded here. */
+export function WatchOnly({ st }: { st: TradingState }) {
+  const { t, settings } = useSettings();
+  const s = t.ss;
+  const ar = settings.lang === 'ar';
+  if (!st.watch.length) return null;
+  const pct = (v?: number) => (v === undefined ? '—' : `${v > 0 ? '+' : ''}${new Intl.NumberFormat(ar ? 'ar-SA' : 'en', { maximumFractionDigits: 1 }).format(v)}${ar ? '٪' : '%'}`);
+  const tone = (v?: number) => (v === undefined || v === 0 ? undefined : v > 0 ? 'var(--tint-text)' : 'var(--danger)');
+  return (
+    <section className="card dk" aria-label={s.watchTitle}>
+      <div>
+        <h2 className="h2" style={{ margin: 0 }}>{s.watchTitle}</h2>
+        <span className="sub">{s.watchSub}</span>
+      </div>
+      <ul className="dk-list">
+        {st.watch.map((w) => (
+          <li key={w.symbol} style={{ flexWrap: 'wrap' }}>
+            <span style={{ flex: 1, minWidth: 0 }}>
+              <span className="dk-line"><bdi dir="ltr">{w.symbol}</bdi> · <bdi dir="auto">{ar ? w.nameAr : w.nameEn}</bdi></span>
+              <span className="sub">
+                {s.watchExchange[w.exchange] ?? w.exchange}
+                {w.price !== undefined ? <> · <bdi dir="ltr">{w.price} {w.currency ?? ''}</bdi> · {dayLabel(w.asOf ?? '', settings.lang)}</> : <> · {s.watchWaiting}</>}
+              </span>
+            </span>
+            <span className="dk-tag">{s.watchOnly}</span>
+            {w.price !== undefined && (
+              <dl className="watch-nums">
+                <div><dt>{s.watchDay}</dt><dd style={{ color: tone(w.dayPct) }}>{pct(w.dayPct)}</dd></div>
+                <div><dt>{s.watchYtd}</dt><dd style={{ color: tone(w.ytdPct) }}>{pct(w.ytdPct)}</dd></div>
+                <div><dt>{s.watchYear(w.lastYear ?? 0)}</dt><dd style={{ color: tone(w.lastYearPct) }}>{pct(w.lastYearPct)}</dd></div>
+              </dl>
+            )}
+          </li>
+        ))}
+      </ul>
+      <p className="sub" style={{ margin: 0 }}>{s.watchRule}</p>
+    </section>
+  );
+}
