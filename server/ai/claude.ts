@@ -67,6 +67,12 @@ export const textOf = (content: Anthropic.Beta.Messages.BetaContentBlock[]) =>
     .join('\n')
     .trim();
 
+/**
+ * A request turned down for the account, not for what it asked: no credit left, a billing problem. The API answers
+ * these with the same 400 as a badly formed request, but no other model or tool would fare better.
+ */
+const accountProblem = (error: unknown) => /credit balance|billing|purchase credits/i.test(apiErrorMessage(error));
+
 /** The web tools as the reader takes them: the current ones, or (when it turned those down) the plain earlier ones. */
 let readerTools: 'current' | 'basic' = 'current';
 /** The reader refused requests outright: MODEL answers in its place until this time. */
@@ -140,7 +146,7 @@ async function readerAnswer(req: Request): Promise<Message | null> {
     try {
       response = await ask();
     } catch (error) {
-      if (!(error instanceof Anthropic.BadRequestError) || readerTools === 'basic' || !req.tools?.length) throw error;
+      if (!(error instanceof Anthropic.BadRequestError) || accountProblem(error) || readerTools === 'basic' || !req.tools?.length) throw error;
       console.warn(`Claude reader: the current web tools were turned down (${apiErrorMessage(error)}); using the plain ones.`);
       readerTools = 'basic';
       response = await ask();
@@ -150,7 +156,7 @@ async function readerAnswer(req: Request): Promise<Message | null> {
     return null;
   } catch (error) {
     // Anything but a badly formed request (no credit, rate limit, network) would fail on the main model too.
-    if (!(error instanceof Anthropic.BadRequestError)) {
+    if (!(error instanceof Anthropic.BadRequestError) || accountProblem(error)) {
       failed('claude', `${error instanceof Anthropic.APIError ? `${error.status ?? 'network'}: ` : ''}${apiErrorMessage(error)}`);
       throw error;
     }

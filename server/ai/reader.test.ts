@@ -106,6 +106,20 @@ describe('the reading agents on the cheaper model', () => {
   });
 });
 
+describe('when the account has no credit', () => {
+  it('fails once and plainly: the reader is not set aside, and the main model is not asked to fail too', async () => {
+    const noCredit = badRequest('Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits.');
+    const sent = api([noCredit, noCredit, message(READER_MODEL)]);
+    await expect(create(reading)).rejects.toThrow(/credit balance is too low/);
+    expect(sent.map((s) => s.model)).toEqual([READER_MODEL]); // one request, not three
+    await expect(create(reading)).rejects.toThrow(/credit balance/);
+    // credit is added: the very next round is the reader's again, with its own tools
+    expect((await create(reading)).model).toBe(READER_MODEL);
+    expect(sent.map((s) => s.model)).toEqual([READER_MODEL, READER_MODEL, READER_MODEL]);
+    expect(sent[2].tools?.map((t) => t.type)).toEqual(['web_fetch_20260209', 'web_search_20260209']);
+  });
+});
+
 describe("past the day's ceiling", () => {
   it('a reading agent is not sent at all, while a decision and the assistant still are', async () => {
     state.usageLog = [{ day: new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Riyadh' }).format(new Date()), purpose: 'chat', input: 0, cached: 0, output: 0, requests: 1, cost: 2.5 }];
