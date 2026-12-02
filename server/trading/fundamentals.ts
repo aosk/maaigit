@@ -4,6 +4,8 @@ import { config } from '../config.js';
 import { deskConfig, deskId } from './desk.js';
 import { saveTrading, trading } from './store.js';
 import { createSearching, SEARCH_RULE, searchLine } from './webtools.js';
+import { readingPaused } from '../usage.js';
+import { FUNDAMENTALS_EVERY_DAYS, dueAfter } from './pace.js';
 import { instrument, tradingDay, UNIVERSE } from './tadawul.js';
 
 /**
@@ -87,17 +89,18 @@ export function applyFundamentals(parsed: { companies?: Raw[] }, asked: string[]
   return stored;
 }
 
-/** Once a trading day: a few companies' fundamentals. Errors are logged, never thrown. */
+/** Once a week: a few companies' fundamentals. Errors are logged, never thrown. */
 export async function fundamentalsRound(now = new Date(), force = false): Promise<void> {
   const d = data();
   const day = tradingDay(now);
-  if (deskId() === 'crypto' || !client || trading.agents.news?.enabled === false || (!force && d.lastDay === day)) return;
+  if (deskId() === 'crypto' || !client || trading.agents.news?.enabled === false || (!force && (!dueAfter(d.lastDay, day, FUNDAMENTALS_EVERY_DAYS) || readingPaused('trading-fundamentals', now)))) return;
   const asked = due(now);
   d.lastDay = day;
   if (asked.length === 0) return;
   try {
     const response = await createSearching({
       purpose: 'trading-fundamentals',
+      reader: true,
       system: `You look up company fundamentals for a ${deskConfig().marketEn} trading desk. For each of these companies: ${asked.map((s) => `${s} ${instrument(s)?.nameEn} (${instrument(s)?.nameAr})`).join('; ')}, find from a reliable financial source (the company's results, the exchange, a major financial data site):
 - pe: the trailing price-to-earnings ratio (null if the company lost money or you cannot find it);
 - epsGrowthPct and revenueGrowthPct: the change in earnings per share (or net profit) and in revenue in the latest reported period against the same period a year earlier, in percent;

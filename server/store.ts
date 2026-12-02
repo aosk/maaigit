@@ -82,6 +82,8 @@ interface State {
   aiCache: Record<string, { fingerprint: string; at: string; value: unknown }>;
   /** Token use per day and feature (kept 90 days). */
   usageLog: UsageRow[];
+  /** The day (YYYY-MM-DD) whose first request was seen: the day before it has had its spend line logged. */
+  spendLoggedFor?: string;
   /** Phones and browsers that turned on notifications. */
   subscriptions: { subscription: { endpoint: string; keys: { p256dh: string; auth: string } }; lang: Lang; createdAt: string }[];
   notifyPrefs: NotifyPrefs;

@@ -46,19 +46,23 @@ describe('the fundamentals agent', () => {
     expect(fundamentalsForDecision()[0]).toEqual({ symbol: '2222', pe: 16.2, epsGrowthPct: 8, revenueGrowthPct: 5, dividendYieldPct: 4.1, period: 'Q3 2026' });
   });
 
-  it('reads six companies once a trading day, the unread first, and each again only after 90 days', async () => {
+  it('reads six companies once a week, the unread first, and each again only after 90 days', async () => {
     create.mockImplementation(async (req: { system: string }) => reply({ companies: [...req.system.matchAll(/(\d{4}) [A-Z]/g)].map((m) => row(m[1])) }));
     await fundamentalsRound(SUN);
     await fundamentalsRound(new Date(SUN.getTime() + 3_600_000));
     expect(create).toHaveBeenCalledTimes(1);
     expect(create.mock.calls[0][0]).toMatchObject({ purpose: 'trading-fundamentals' });
     expect(fundamentalsView()).toMatchObject({ covered: 6, total: UNIVERSE.length });
-    // Six a day: the whole list is read in as many days as it takes.
+    // Not again the next day: a company's valuation does not change in a day, and each read costs searches.
+    await fundamentalsRound(new Date(SUN.getTime() + 86_400_000));
+    expect(create).toHaveBeenCalledTimes(1);
+    // Six a week: the whole list is read in as many weeks as it takes.
+    const WEEK = 7 * 86_400_000;
     const days = Math.ceil(UNIVERSE.length / 6);
-    for (let d = 1; d < days; d++) await fundamentalsRound(new Date(SUN.getTime() + d * 86_400_000));
+    for (let d = 1; d < days; d++) await fundamentalsRound(new Date(SUN.getTime() + d * WEEK));
     expect(fundamentalsView()).toMatchObject({ covered: UNIVERSE.length });
     // All read: nothing more is asked until the 90 days pass.
-    await fundamentalsRound(new Date(SUN.getTime() + days * 86_400_000));
+    await fundamentalsRound(new Date(SUN.getTime() + days * WEEK));
     expect(create).toHaveBeenCalledTimes(days);
     await fundamentalsRound(new Date(SUN.getTime() + 91 * 86_400_000));
     expect(create).toHaveBeenCalledTimes(days + 1);

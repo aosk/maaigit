@@ -9,6 +9,7 @@ const create = vi.hoisted(() => vi.fn());
 vi.mock('../ai/claude.js', async (original) => ({ ...(await original<typeof import('../ai/claude')>()), client: {}, create }));
 
 import { DECISION_PROMPT_VERSION, decisionRound, lastDecisionRecord, marketContext, newsRound, officialAnnouncements, resetAgentMemory } from './agents';
+import { injectQuote, resetQuotes } from './market';
 import { resetTrading, trading } from './store';
 
 const OPEN = new Date('2026-11-01T08:00:00Z');
@@ -24,6 +25,7 @@ beforeEach(() => {
   resetTrading();
   trading.style = 'conservative'; // the desk's own rules; the styles have their own tests
   resetAgentMemory();
+  resetQuotes();
   create.mockReset();
 });
 
@@ -53,9 +55,11 @@ describe('the news agent and the Saudi Exchange announcements', () => {
     await newsRound(OPEN);
     const req = create.mock.calls[0][0] as { system: string; tools: { name: string; max_uses?: number }[] };
     expect(req.system).toMatch(/MUST use your tools/);
-    // the Saudi desk gets four searches and three pages
-    expect(req.tools.find((t) => t.name === 'web_search')?.max_uses).toBe(4);
-    expect(req.tools.find((t) => t.name === 'web_fetch')?.max_uses).toBe(3);
+    // the Saudi desk gets two searches and two pages a round (each search is paid for)
+    expect(req.tools.find((t) => t.name === 'web_search')?.max_uses).toBe(2);
+    expect(req.tools.find((t) => t.name === 'web_fetch')?.max_uses).toBe(2);
+    // and it is the cheaper reading model's work
+    expect(create.mock.calls[0][0]).toMatchObject({ purpose: 'trading-news', reader: true });
   });
 
   it('looks for official announcements first, on Argaam and the exchange only, and marks official items', async () => {
@@ -111,6 +115,77 @@ describe('the decision agent with Claude', () => {
     const made = await decisionRound(reads, [], 200, OPEN);
     expect(made).toHaveLength(1);
     expect(lastDecisionRecord()).toMatchObject({ source: 'claude', model: 'test-model', raw: answer, summary: 'اختراق مع حجم', decisions: [{ id: made[0].id }] });
+  });
+});
+
+describe('the decision agent asks Claude only when something changed', () => {
+  const read = (signal: 'buy' | 'hold' | 'sell', trend: 'up' | 'down' = 'up') => [{ symbol: '2222', price: 27.4, changePct: 1, trend, score: 0.6, signal }];
+  const nothing = { model: 'test-model', content: [{ type: 'text', text: JSON.stringify({ summary: 'لا شي', decisions: [] }) }] };
+  const later = (minutes: number) => new Date(OPEN.getTime() + minutes * 60_000);
+
+  it('does not ask again for the same picture within the hour, and asks at least hourly', async () => {
+    create.mockResolvedValue(nothing);
+    await decisionRound(read('buy'), [], 200, OPEN);
+    expect(create).toHaveBeenCalledTimes(1);
+    // the next rounds, 15 minutes apart, with the price a little different but the same signal: not asked
+    for (const m of [15, 30, 45]) {
+      expect(await decisionRound([{ ...read('buy')[0], price: 27.4 + m / 100 }], [], 200 - m, later(m))).toEqual([]);
+      expect(lastDecisionRecord()).toMatchObject({ source: 'none', unchanged: true });
+    }
+    expect(create).toHaveBeenCalledTimes(1);
+    // an hour on: asked again whatever happened
+    await decisionRound(read('buy'), [], 140, later(60));
+    expect(create).toHaveBeenCalledTimes(2);
+  });
+
+  it('asks at once when a signal, the news, a holding or an instruction changes', async () => {
+    create.mockResolvedValue(nothing);
+    await decisionRound(read('buy'), [], 200, OPEN);
+    await decisionRound(read('sell', 'down'), [], 195, later(5)); // the signal turned
+    expect(create).toHaveBeenCalledTimes(2);
+    const news = [{ symbol: '2222', headline: 'إعلان نتائج', tone: 'positive' as const, source: 'Argaam', official: true, published: '' }];
+    await decisionRound(read('sell', 'down'), news, 190, later(10)); // news arrived
+    expect(create).toHaveBeenCalledTimes(3);
+    trading.books.paper.positions = [{ symbol: '2222', qty: 100, avgCost: 27.4 }];
+    await decisionRound(read('sell', 'down'), news, 185, later(15)); // something is held now
+    expect(create).toHaveBeenCalledTimes(4);
+    await decisionRound(read('sell', 'down'), news, 180, later(20)); // nothing changed
+    expect(create).toHaveBeenCalledTimes(4);
+    trading.directives.push({ id: 'd1', text: 'لا تبيع أرامكو', at: OPEN.toISOString() });
+    await decisionRound(read('sell', 'down'), news, 175, later(25)); // a new instruction from the user
+    expect(create).toHaveBeenCalledTimes(5);
+    await decisionRound(read('sell', 'down'), news, 25, later(30)); // the close is near
+    expect(create).toHaveBeenCalledTimes(6);
+  });
+
+  it('asks when a holding comes near its stop or its target, not for every small move between them', async () => {
+    create.mockResolvedValue(nothing);
+    const held = (cost: number) => (trading.books.paper.positions = [{ symbol: '2222', qty: 100, avgCost: cost }]);
+    injectQuote({ symbol: '2222', price: 27.4, prevClose: 27.2, asOf: OPEN.toISOString(), receivedAt: OPEN.toISOString(), source: 'sim' });
+    held(27.0); // up about 1.5%: between
+    await decisionRound(read('hold'), [], 200, OPEN);
+    held(26.9); // up about 1.9%: still between
+    await decisionRound(read('hold'), [], 195, later(5));
+    expect(create).toHaveBeenCalledTimes(1);
+    held(28.3); // down about 3.2%: within 1.5 points of the -4% stop
+    await decisionRound(read('hold'), [], 190, later(10));
+    expect(create).toHaveBeenCalledTimes(2);
+    held(26.1); // up about 5%: within 1.5 points of the +6% target
+    await decisionRound(read('hold'), [], 185, later(15));
+    expect(create).toHaveBeenCalledTimes(3);
+  });
+
+  it('asks again next round after a failed call, and the stop-loss sells in a skipped round too', async () => {
+    create.mockRejectedValueOnce(new Error('timeout'));
+    await decisionRound(read('buy'), [], 200, OPEN);
+    create.mockResolvedValue(nothing);
+    await decisionRound(read('buy'), [], 195, later(5));
+    expect(create).toHaveBeenCalledTimes(2); // the failure did not count as an answer
+    expect(await decisionRound(read('buy'), [], 190, later(10))).toEqual([]);
+    expect(create).toHaveBeenCalledTimes(2);
+    // a new day starts fresh
+    await decisionRound(read('buy'), [], 200, new Date(OPEN.getTime() + 24 * 3_600_000 + 60_000));
+    expect(create).toHaveBeenCalledTimes(3);
   });
 });
 

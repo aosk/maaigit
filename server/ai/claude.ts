@@ -1,7 +1,7 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { failed, ok } from '../signals.js';
 import type { ChatEvent, UsagePurpose } from '../../shared/types.js';
-import { recordUsage } from '../usage.js';
+import { readingPaused, recordUsage } from '../usage.js';
 import { noteRateLimits } from '../anthropic-limits.js';
 
 /** The one place MAAI talks to the Claude API. */
@@ -16,6 +16,12 @@ type Message = Anthropic.Beta.Messages.BetaMessage;
 export type OnEvent = (event: ChatEvent) => void;
 
 export const MODEL = 'claude-opus-5-5';
+/**
+ * The cheaper model for the agents that only read the web and report what they found (trading news, calendar,
+ * shareholders, fundamentals, the Shariah check): about a fortieth of the price per token. Everything that decides or
+ * answers the user stays on MODEL. Chosen by the user on 2026-12-02 to keep the monthly cost down.
+ */
+export const READER_MODEL = 'claude-haiku-5-5';
 
 /** Present only when an API key is set; otherwise MAAI runs in demo mode. */
 // Every answer from Anthropic carries the key's current rate limits in its headers; keep the latest for the admin portal.
@@ -36,6 +42,15 @@ interface Request {
   maxTokens: number;
   /** A JSON schema the reply must follow. */
   format?: Record<string, unknown>;
+  /** A reading agent's request: answered by READER_MODEL (see above), by MODEL only when that cannot. */
+  reader?: boolean;
+}
+
+/** A reading agent asked past the day's ceiling: not an error to report, it simply waits for tomorrow. */
+export class ReadingPaused extends Error {
+  constructor() {
+    super("Today's Claude ceiling is reached: reading waits for tomorrow.");
+  }
 }
 
 /** Claude's own explanation from an API error, e.g. "Your credit balance is too low…". */
@@ -52,13 +67,24 @@ export const textOf = (content: Anthropic.Beta.Messages.BetaContentBlock[]) =>
     .join('\n')
     .trim();
 
-function params(req: Request) {
+/** The web tools as the reader takes them: the current ones, or (when it turned those down) the plain earlier ones. */
+let readerTools: 'current' | 'basic' = 'current';
+/** The reader refused requests outright: MODEL answers in its place until this time. */
+let readerBackAt = 0;
+const BASIC_TOOL: Record<string, string> = { web_search_20260209: 'web_search_20250305', web_fetch_20260209: 'web_fetch_20250910' };
+
+function toolsFor(req: Request, reader: boolean) {
+  if (!reader || readerTools === 'current' || !req.tools) return req.tools;
+  return req.tools.map((t) => ('type' in t && t.type && BASIC_TOOL[t.type] ? ({ ...t, type: BASIC_TOOL[t.type] } as unknown as ServerTool) : t));
+}
+
+function params(req: Request, reader = false) {
   return {
-    model: MODEL,
+    model: reader ? READER_MODEL : MODEL,
     max_tokens: req.maxTokens,
     system: req.system,
     messages: req.messages,
-    tools: req.tools,
+    tools: toolsFor(req, reader),
     output_config: { effort: req.effort, ...(req.format ? { format: { type: 'json_schema' as const, schema: req.format } } : {}) },
   };
 }
@@ -92,8 +118,46 @@ async function withExtras(purpose: UsagePurpose, send: (extras: Partial<typeof E
     throw error;
   }
   ok('claude', Date.now() - started);
-  recordUsage(purpose, response.usage);
+  recordUsage(purpose, response.usage, new Date(), response.model);
   return response;
+}
+
+/**
+ * A reading agent's request on the cheaper model. That model takes no server-side fallback, so only the prompt cache
+ * is asked for. If it turns the request down as badly formed, the plain web tools are tried once; if it still does,
+ * or it declines to answer, null is returned and MODEL answers instead (and for the next six hours, so a model that
+ * cannot do this work is not asked, and paid, twice every round).
+ */
+async function readerAnswer(req: Request): Promise<Message | null> {
+  if (Date.now() < readerBackAt) return null;
+  const ask = async () => {
+    const response = await api().create({ ...params(req, true), cache_control: EXTRAS.cache_control });
+    recordUsage(req.purpose, response.usage, new Date(), response.model);
+    return response;
+  };
+  try {
+    let response: Message;
+    try {
+      response = await ask();
+    } catch (error) {
+      if (!(error instanceof Anthropic.BadRequestError) || readerTools === 'basic' || !req.tools?.length) throw error;
+      console.warn(`Claude reader: the current web tools were turned down (${apiErrorMessage(error)}); using the plain ones.`);
+      readerTools = 'basic';
+      response = await ask();
+    }
+    if (response.stop_reason !== 'refusal') return response;
+    console.warn(`Claude reader: declined a ${req.purpose} request; the main model answers this one.`);
+    return null;
+  } catch (error) {
+    // Anything but a badly formed request (no credit, rate limit, network) would fail on the main model too.
+    if (!(error instanceof Anthropic.BadRequestError)) {
+      failed('claude', `${error instanceof Anthropic.APIError ? `${error.status ?? 'network'}: ` : ''}${apiErrorMessage(error)}`);
+      throw error;
+    }
+    console.warn(`Claude reader: cannot take ${req.purpose} requests (${apiErrorMessage(error)}); the main model answers for six hours.`);
+    readerBackAt = Date.now() + 6 * 3_600_000;
+    return null;
+  }
 }
 
 function api() {
@@ -102,8 +166,23 @@ function api() {
 }
 
 /** One request, answered in full. */
-export function create(req: Request): Promise<Message> {
+export async function create(req: Request): Promise<Message> {
+  if (readingPaused(req.purpose)) throw new ReadingPaused();
+  if (req.reader) {
+    const started = Date.now();
+    const answer = await readerAnswer(req);
+    if (answer) {
+      ok('claude', Date.now() - started);
+      return answer;
+    }
+  }
   return withExtras(req.purpose, (extras) => api().create({ ...params(req), ...extras }));
+}
+
+/** For the tests: the reader starts over (current web tools, not set aside). */
+export function resetReader(): void {
+  readerTools = 'current';
+  readerBackAt = 0;
 }
 
 /** One request, streamed: thinking summaries, tool starts and reply text reach `onEvent` as they happen. */

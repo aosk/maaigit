@@ -1,3 +1,4 @@
+import { readingPaused } from '../usage.js';
 import { newsEveryNow, styleNow, stylePrompt, styleRules, takePctNow } from './style.js';
 import { createHash, randomBytes } from 'node:crypto';
 import type Anthropic from '@anthropic-ai/sdk';
@@ -63,6 +64,8 @@ const pct = (n: number) => `${n >= 0 ? '+' : ''}${n.toFixed(1)}٪`;
  */
 interface AgentMemory {
   lastRead: Map<string, string>;
+  /** The picture the decision agent was last asked about, and when (see unchangedSinceAsked). */
+  asked?: { picture: string; at: number };
   news: { at: number; items: NewsItem[]; market: MarketItem[] };
   official: { at?: string; ok: boolean; detail: string };
   decision: DecisionRecord;
@@ -76,7 +79,7 @@ const mem = perDesk<AgentMemory>(() => ({
 
 /** For the tests: forget what every desk's agents last read (the news already fetched, the last decision). */
 export function resetAgentMemory(): void {
-  for (const id of ['sa', 'us', 'crypto'] as const) Object.assign(mem.of(id), { lastRead: new Map<string, string>(), news: { at: 0, items: [], market: [] }, official: { ok: false, detail: 'not tried yet' }, decision: { source: 'none', decisions: [] } });
+  for (const id of ['sa', 'us', 'crypto'] as const) Object.assign(mem.of(id), { asked: undefined, lastRead: new Map<string, string>(), news: { at: 0, items: [], market: [] }, official: { ok: false, detail: 'not tried yet' }, decision: { source: 'none', decisions: [] } });
 }
 
 /** Reads every stock; tells the log only about the ones with something to say, plus one line for the round. */
@@ -192,6 +195,8 @@ export const officialAnnouncements = () => mem().official;
 export async function newsRound(now = new Date()): Promise<NewsItem[]> {
   if (!enabled('news') || !client) return mem().news.items;
   if (now.getTime() - mem().news.at < newsEveryNow()) return mem().news.items;
+  // Past the day's Claude ceiling the news waits for tomorrow: the last read stays, and nothing is reported as failed.
+  if (readingPaused('trading-news', now)) return mem().news.items;
   try {
     const list = UNIVERSE.map((i) => `${i.symbol} ${i.nameEn} (${i.nameAr})`).join('; ');
     const sectors = deskConfig().sectors.join(', ');
@@ -216,7 +221,9 @@ Report only items from the last 24 hours that could move the price, at most 8, t
       // web_fetch opens only addresses already in the conversation (the system prompt does not count), so the
       // exchange's pages are named here.
       messages: [{ role: 'user', content: saudi ? `Today is ${now.toISOString().slice(0, 10)}. What is new? The Saudi Exchange announcements: ${ANNOUNCEMENTS_AR} (English: ${ANNOUNCEMENTS_EN}).` : `Today is ${now.toISOString().slice(0, 10)}. What is new?` }],
-      tools: saudi ? [WEB_FETCH, { ...WEB_SEARCH, max_uses: 4 }] : [WEB_SEARCH],
+      // Two searches a round (and two pages on the Saudi desk): each search costs a fee and thousands of tokens.
+      tools: saudi ? [{ ...WEB_FETCH, max_uses: 2 }, { ...WEB_SEARCH, max_uses: 2 }] : [{ ...WEB_SEARCH, max_uses: 2 }],
+      reader: true,
       effort: 'low',
       maxTokens: 3000,
       format: newsSchema(),
@@ -315,6 +322,8 @@ export const RULE_VERSION = 'momentum-2026-11-09';
 /** What the last decision step saw and said, for the round archive (the exact input and Claude's own output). */
 interface DecisionRecord {
   source: 'claude' | 'rules' | 'none';
+  /** Claude was not asked this round: nothing it weighs had changed since it last answered. */
+  unchanged?: boolean;
   model?: string;
   promptVersion?: string;
   input?: string;
@@ -348,6 +357,45 @@ export function stopLossNow(busy: Set<string>, now = new Date()): Decision[] {
   return hardStops(held).map((d) => record(d, now));
 }
 
+/** However still the market, the decision agent is asked at least this often while it is open. */
+const ASK_AT_LEAST_MS = 60 * 60_000;
+/** A holding within this many points of its stop or its target is "near" it: crossing into that zone is a change. */
+const NEAR_EXIT_PCT = 1.5;
+
+/**
+ * What the decision agent weighs, reduced to what would change its answer: each stock's signal and trends, the news,
+ * what is held and whether a holding is near its stop or target, the user's instructions and the desk's settings.
+ * Prices moving a little inside the same signal are not in it.
+ */
+function pictureOf(reads: TechRead[], news: NewsItem[], held: { symbol: string; qty: number; pnlPct: number }[], minutesToClose: number, now: Date): string {
+  const { stopPct } = deskConfig();
+  const take = takePctNow();
+  const zone = (pnl: number) => (pnl <= stopPct + NEAR_EXIT_PCT ? 'near-stop' : pnl >= take - NEAR_EXIT_PCT ? 'near-target' : 'between');
+  return JSON.stringify({
+    day: tradingDay(now),
+    mode: trading.mode,
+    style: styleNow(),
+    closing: minutesToClose <= 30,
+    reads: reads.map((r) => [r.symbol, r.signal, r.trend, r.trendShort ?? '', r.breakout ?? '']),
+    news: news.map((n) => [n.symbol, n.headline]),
+    market: mem().news.market.map((m) => [m.headline, m.severity]),
+    held: held.map((h) => [h.symbol, h.qty, zone(h.pnlPct)]),
+    caution: trading.caution && Date.parse(trading.caution.until) > now.getTime() ? trading.caution.sectors : null,
+    excluded: trading.excluded,
+    instructions: trading.directives.map((d) => d.text),
+    limits: trading.limits,
+  });
+}
+
+/**
+ * Whether Claude already answered for this same picture within the hour. Asking again would cost a full request and
+ * get the same answer, so the round is skipped (the stop-loss, in code, still acts every round).
+ */
+function unchangedSinceAsked(picture: string, now: Date): boolean {
+  const asked = mem().asked;
+  return Boolean(asked) && asked!.picture === picture && now.getTime() - asked!.at < ASK_AT_LEAST_MS && now.getTime() >= asked!.at;
+}
+
 /** The portfolio manager: weighs the technical reads and the news against what is held and the user's instructions. */
 export async function decisionRound(reads: TechRead[], news: NewsItem[], minutesToClose: number, now = new Date(), pulse?: MarketPulse): Promise<Decision[]> {
   mem().decision = { source: 'none', decisions: [] };
@@ -374,6 +422,12 @@ export async function decisionRound(reads: TechRead[], news: NewsItem[], minutes
     ran('decision', 'No Claude key', now);
     emit('agent.error', 'decision', 'ما فيه مفتاح Claude: ما فيه قرارات هالجولة (اختر «القاعدة البسيطة» من الإعدادات لو تبي التداول بدون Claude)', {}, now);
     mem().decision = { source: 'none', error: 'No Claude key', decisions: [] };
+    decisions = [];
+    summary = '';
+  } else if (unchangedSinceAsked(pictureOf(reads, news, held, minutesToClose, now), now)) {
+    // Nothing Claude weighs has changed since it last answered: not asked again (and not paid for again).
+    mem().decision = { source: 'none', unchanged: true, decisions: [] };
+    ran('decision', undefined, now);
     decisions = [];
     summary = '';
   } else {
@@ -424,6 +478,8 @@ export async function decisionRound(reads: TechRead[], news: NewsItem[], minutes
       decisions = parsed.decisions ?? [];
       summary = parsed.summary ?? '';
       mem().decision.summary = summary;
+      // Answered: the same picture is not asked about again within the hour. (A failed call is asked again next round.)
+      mem().asked = { picture: pictureOf(reads, news, held, minutesToClose, now), at: now.getTime() };
       ran('decision', undefined, now);
     } catch (error) {
       // Claude failed this round: nothing is placed, and the round's record says why.

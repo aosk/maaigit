@@ -229,6 +229,7 @@ export function resetTrading(): void {
   delete trading.edgar;
   delete trading.fundamentals;
   delete trading.replay;
+  delete trading.watch;
   Object.assign(trading, fresh());
   listenersOf().clear();
 }

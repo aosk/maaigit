@@ -244,8 +244,8 @@ const en = {
     styleNames: { conservative: 'Conservative', balanced: 'Balanced', aggressive: 'Aggressive' },
     styleHints: {
       conservative: 'Buys only on a strong signal; most rounds buy nothing. A doubtful large buy can be refused by the second opinion. News read at the usual pace.',
-      balanced: 'Buys when the setup is clear, and on strong confirmed company news at half size. The second opinion can halve a large buy but not refuse it. News read twice as often.',
-      aggressive: 'Looks for opportunities every round, buys on strong confirmed company news at full size, and lets winners run. No second opinion. News read four times as often (higher Claude cost).',
+      balanced: 'Buys when the setup is clear, and on strong confirmed company news at half size. The second opinion can halve a large buy but not refuse it.',
+      aggressive: 'Looks for opportunities every round, buys on strong confirmed company news at full size, and lets winners run. No second opinion. News read twice as often (higher Claude cost).',
     },
     styleTake: (pct: number): string => `Takes profit around +${pct}%.`,
     styleSame: 'The stop-loss, your limits and the dividend hold are the same in every style. A bolder style means more trades, and more losing ones too.',
@@ -1287,8 +1287,8 @@ const ar: Strings = {
     styleNames: { conservative: 'متحفظ', balanced: 'متوازن', aggressive: 'جريء' },
     styleHints: {
       conservative: 'يشتري على الإشارة القوية فقط، وأغلب الجولات بدون شراء. الرأي الثاني يقدر يرفض الشراء الكبير المشكوك فيه. الأخبار تُقرأ بالوتيرة العادية.',
-      balanced: 'يشتري لما الفرصة واضحة، وعلى خبر قوي مؤكد عن الشركة بنص الحجم. الرأي الثاني ينصّف الشراء الكبير وما يرفضه. الأخبار تُقرأ ضعف المرات.',
-      aggressive: 'يدوّر الفرص كل جولة، ويشتري على خبر قوي مؤكد عن الشركة بالحجم الكامل، ويخلي الرابح يكمل. بدون رأي ثاني. الأخبار تُقرأ أربع أضعاف (تكلفة Claude أعلى).',
+      balanced: 'يشتري لما الفرصة واضحة، وعلى خبر قوي مؤكد عن الشركة بنص الحجم. الرأي الثاني ينصّف الشراء الكبير وما يرفضه.',
+      aggressive: 'يدوّر الفرص كل جولة، ويشتري على خبر قوي مؤكد عن الشركة بالحجم الكامل، ويخلي الرابح يكمل. بدون رأي ثاني. الأخبار تُقرأ ضعف المرات (تكلفة Claude أعلى).',
     },
     styleTake: (pct: number): string => `جني الربح حول +${pct}٪.`,
     styleSame: 'وقف الخسارة وحدودك وحماية التوزيعات ثابتة في كل الأساليب. الأسلوب الأجرأ يعني صفقات أكثر، والخاسرة منها أكثر بعد.',

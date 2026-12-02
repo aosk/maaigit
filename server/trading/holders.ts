@@ -4,6 +4,8 @@ import type { Holder, HolderChange, HoldersView } from '../../shared/trading.js'
 import { client, textOf, type ServerTool } from '../ai/claude.js';
 import { config } from '../config.js';
 import { deskConfig } from './desk.js';
+import { readingPaused } from '../usage.js';
+import { HOLDERS_EVERY_DAYS, dueAfter } from './pace.js';
 import { emit, saveTrading, trading } from './store.js';
 import { instrument, tradingDay, UNIVERSE } from './tadawul.js';
 
@@ -194,18 +196,19 @@ export function applyHolders(parsed: { listings?: Listing[]; announcements?: Ann
   return added;
 }
 
-/** Once a trading day: a few stocks' listings and the week's announcements. Errors are logged, never thrown. */
+/** Once a week: a few stocks' listings and the week's announcements. Errors are logged, never thrown. */
 export async function holdersRound(now = new Date()): Promise<void> {
   const d = data();
   const day = tradingDay(now);
   // Saudi substantial-shareholder disclosures only: the US desk has no such listing here.
-  if (!deskConfig().saudi || !client || trading.agents.news?.enabled === false || d.lastDay === day) return;
+  if (!deskConfig().saudi || !client || trading.agents.news?.enabled === false || !dueAfter(d.lastDay, day, HOLDERS_EVERY_DAYS) || readingPaused('trading-holders', now)) return;
   d.lastDay = day;
   const read = stalest(PER_DAY);
   const all = UNIVERSE.map((i) => `${i.symbol} ${i.nameEn} (${i.nameAr})`).join('; ');
   try {
     const response = await createSearching({
       purpose: 'trading-holders',
+      reader: true,
       system: `You research the substantial shareholders (owners of 5% or more) of Saudi listed companies for a trading desk.
 1. For each of these stocks, find the current list of substantial shareholders with each one's percentage: ${read.map((s) => `${s} ${instrument(s)?.nameEn} (${instrument(s)?.nameAr})`).join('; ')}. Argaam's company pages ("كبار الملاك" / major shareholders) and the Saudi Exchange's company profile list them; search to find the page, then read it with web_fetch. When a page cannot be opened, a search result's own text may be used only if it states the holders with their percentages for that company. Report the names in Arabic as the source writes them, the percentages exactly as the source gives them, the date the source says the list is as of (YYYY-MM-DD, or '' if it does not say), and the source's site name. A stock whose list you could not read is left out: never guess or recall numbers from memory.
 2. For all the followed stocks (${all}), find announcements from the last 7 days about a change in a substantial shareholder's ownership (reaching 5%, a stake rising or falling, falling below 5%). For each: the 4-digit symbol, the holder, the stake before and after in percent (null when not stated), the date (YYYY-MM-DD), the source's site name, and official = true only when it is the company's or the exchange's own announcement.

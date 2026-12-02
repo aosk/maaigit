@@ -47,8 +47,8 @@ describe('the trading style', () => {
   it('sets where profit is taken and how often the news is read, per desk', () => {
     const at = (style: typeof trading.style) => ((trading.style = style), [takePctNow(), newsEveryNow() / 60_000]);
     expect(at('conservative')).toEqual([6, 60]);
-    expect(at('balanced')).toEqual([8, 30]);
-    expect(at('aggressive')).toEqual([10, 15]);
+    expect(at('balanced')).toEqual([8, 60]);
+    expect(at('aggressive')).toEqual([10, 30]);
     expect(inDesk('crypto', () => ((trading.style = 'aggressive'), takePctNow()))).toBe(20);
   });
 

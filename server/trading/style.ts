@@ -24,8 +24,9 @@ interface StyleRules {
 
 const RULES: Record<TradeStyle, StyleRules> = {
   conservative: { buyScore: 0.5, takeFactor: 1, newsFactor: 1, secondOpinion: 'full' },
-  balanced: { buyScore: 0.4, takeFactor: 8 / 6, newsFactor: 2, secondOpinion: 'halve' },
-  aggressive: { buyScore: 0.3, takeFactor: 10 / 6, newsFactor: 4, secondOpinion: 'off' },
+  // The news pace was halved on 2026-12-02 for cost: hourly when balanced, every half hour when aggressive.
+  balanced: { buyScore: 0.4, takeFactor: 8 / 6, newsFactor: 1, secondOpinion: 'halve' },
+  aggressive: { buyScore: 0.3, takeFactor: 10 / 6, newsFactor: 2, secondOpinion: 'off' },
 };
 
 /** The desk's style now (a desk saved before styles existed is balanced). */

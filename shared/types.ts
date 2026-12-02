@@ -410,6 +410,9 @@ export interface UsageRow {
   requests: number;
   /** Times the saved answer was reused because nothing had changed (no tokens spent). */
   hits?: number;
+  /** Estimated cost in US dollars (tokens and web searches), and how many web searches were run. */
+  cost?: number;
+  searches?: number;
 }
 
 /** What Anthropic reports about a rate limit, from the headers of the latest answer. */

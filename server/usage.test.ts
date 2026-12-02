@@ -48,7 +48,7 @@ describe('counting Claude tokens', () => {
     recordUsage('chat', { input_tokens: 100, output_tokens: 20, cache_read_input_tokens: 50, cache_creation_input_tokens: 10 }, NOON);
     recordUsage('chat', { input_tokens: 10, output_tokens: 5 }, NOON);
     recordUsage('briefing', { input_tokens: 7, output_tokens: 3 }, NOON);
-    expect(state.usageLog).toEqual([
+    expect(state.usageLog).toMatchObject([
       { day: '2026-10-14', purpose: 'chat', input: 120, cached: 50, output: 25, requests: 2 },
       { day: '2026-10-14', purpose: 'briefing', input: 7, cached: 0, output: 3, requests: 1 },
     ]);

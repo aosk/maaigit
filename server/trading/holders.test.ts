@@ -12,7 +12,7 @@ import { resetTrading, trading } from './store';
 import { UNIVERSE } from './tadawul';
 
 const DAY1 = new Date('2026-11-01T08:00:00Z'); // Sunday, Tadawul open
-const DAY2 = new Date('2026-11-02T08:00:00Z');
+const DAY2 = new Date('2026-11-08T08:00:00Z'); // a week later: the listings are read weekly
 const PIF = 'صندوق الاستثمارات العامة';
 const listing = (symbol: string, holders: [string, number][], asOf = '2026-10-31') => ({ symbol, holders: holders.map(([name, pct]) => ({ name, pct })), asOf, source: 'Argaam' });
 /** What the API returns when an agent really searched (an agent that answers with no search is sent back once). */
