@@ -1,5 +1,5 @@
 import type { StatusInfo } from '../shared/types.js';
-import { MODEL, client } from './ai/claude.js';
+import { MODEL, client, standInStatus } from './ai/claude.js';
 import { mailConfigured, mailFrom } from './mail.js';
 import { inboxConfigured } from './gmail-inbox.js';
 import { calendarStatus } from './gcal.js';
@@ -19,6 +19,7 @@ import { tradingSummary } from './trading/health.js';
 export function status(): StatusInfo {
   return {
     aiConfigured: Boolean(client),
+    standIn: standInStatus(),
     monitor: monitorConfigured(),
     mail: { configured: mailConfigured, from: mailFrom, inbox: inboxConfigured },
     calendar: { ...calendarStatus(), write: googleWriteStatus() },

@@ -31,6 +31,9 @@ services:
         sync: false
       - key: MAAI_PASSWORD
         sync: false
+      # Optional: a Grok (xAI) key. With it, Grok answers in Claude's place while Claude is not working.
+      - key: XAI_API_KEY
+        sync: false
       # Optional: the key of your monitoring site, shown in Settings → Monitoring.
       - key: MONITOR_API_KEY
         sync: false

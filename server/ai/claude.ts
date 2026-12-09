@@ -1,7 +1,9 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { failed, ok } from '../signals.js';
 import type { ChatEvent, UsagePurpose } from '../../shared/types.js';
+import { audit } from '../store.js';
 import { readingPaused, recordUsage } from '../usage.js';
+import { grokAnswer, grokConfigured } from './grok.js';
 import { noteRateLimits } from '../anthropic-limits.js';
 
 /** The one place MAAI talks to the Claude API. */
@@ -44,6 +46,8 @@ interface Request {
   format?: Record<string, unknown>;
   /** A reading agent's request: answered by READER_MODEL (see above), by MODEL only when that cannot. */
   reader?: boolean;
+  /** False: never handed to the stand-in (Grok) when Claude is not working. A real-money trading decision, say. */
+  standIn?: boolean;
 }
 
 /** A reading agent asked past the day's ceiling: not an error to report, it simply waits for tomorrow. */
@@ -171,6 +175,93 @@ function api() {
   return client.beta.messages;
 }
 
+// ---------- The stand-in: Grok answers while Claude is not working ----------
+
+/** Claude is taken as not working until this time: requests go straight to the stand-in, then Claude is tried again. */
+let claudeBackAt = 0;
+let claudeDownWhy = '';
+let standInModel = '';
+
+/**
+ * Why Claude did not answer, and for how long to stop asking it. Any error hands the request to the stand-in (the
+ * user's rule, 2026-12-09). When the fault is Claude's own (no credit, a refused key, a rate limit that outlasted
+ * the retries, an outage, no connection), it is also left alone for a while. Any other error (a request it turned
+ * down, say) is handed over this once, and Claude is asked again next time. Null only for MAAI's own daily ceiling,
+ * which is not an error.
+ */
+function notWorking(error: unknown): { why: string; forMs: number } | null {
+  if (error instanceof ReadingPaused) return null;
+  if (accountProblem(error)) return { why: 'no credit', forMs: 30 * 60_000 };
+  if (error instanceof Anthropic.AuthenticationError || error instanceof Anthropic.PermissionDeniedError) return { why: 'the key was refused', forMs: 30 * 60_000 };
+  if (error instanceof Anthropic.RateLimitError) return { why: 'rate limited', forMs: 5 * 60_000 };
+  if (error instanceof Anthropic.InternalServerError) return { why: `Anthropic error ${error.status}`, forMs: 5 * 60_000 };
+  if (error instanceof Anthropic.APIConnectionError) return { why: 'could not be reached', forMs: 5 * 60_000 };
+  return { why: `error: ${apiErrorMessage(error).replace(/\s+/g, ' ').slice(0, 80)}`, forMs: 0 };
+}
+
+/**
+ * Whether Grok may answer this request in Claude's place. Not the reading agents: their whole job is searching the
+ * web with Anthropic's tools, which Grok does not have here, and a news list written from memory is worse than none.
+ */
+const standInAllowed = (req: Request) => grokConfigured() && req.standIn !== false && !req.reader;
+
+async function standIn(req: Request, why: string, onEvent?: OnEvent): Promise<Message> {
+  const response = await grokAnswer({ system: req.system, messages: req.messages, tools: req.tools, format: req.format });
+  recordUsage(req.purpose, response.usage, new Date(), response.model);
+  standInModel = response.model;
+  console.log(`Claude is not working (${why}); Grok (${response.model}) answered ${req.purpose}.`);
+  // The answer arrives whole: shown at once, where Claude's would have been written out as it came.
+  const text = textOf(response.content);
+  if (onEvent && text) onEvent({ type: 'text', text });
+  return response;
+}
+
+/**
+ * Claude's answer, or the stand-in's when Claude is not working and the request may go to it. While Claude is down,
+ * requests skip it (no waiting for a failure each time) and it is tried again after a few minutes.
+ */
+async function answered(req: Request, ask: () => Promise<Message>, onEvent?: OnEvent, untouched: () => boolean = () => true): Promise<Message> {
+  const allowed = standInAllowed(req);
+  if (allowed && Date.now() < claudeBackAt) {
+    try {
+      return await standIn(req, claudeDownWhy, onEvent);
+    } catch (error) {
+      console.warn(`The stand-in failed too (${(error as Error).message}); trying Claude.`);
+    }
+  }
+  try {
+    const response = await ask();
+    if (claudeBackAt) {
+      console.log('Claude is working again.');
+      audit('Claude is working again: it answers in place of Grok', 'MAAI', 'done');
+      claudeBackAt = 0;
+      claudeDownWhy = '';
+    }
+    return response;
+  } catch (error) {
+    const down = notWorking(error);
+    // An answer Claude had already begun to write out is not started over by another model: the user would see both.
+    if (!down || !allowed || !untouched()) throw error;
+    if (down.forMs > 0) {
+      if (!claudeBackAt || claudeDownWhy !== down.why) audit(`Claude is not working (${down.why}): Grok answers in its place until it is back`, 'MAAI', 'done');
+      claudeBackAt = Date.now() + down.forMs;
+      claudeDownWhy = down.why;
+    }
+    try {
+      return await standIn(req, down.why, onEvent);
+    } catch (second) {
+      console.warn(`The stand-in failed too (${(second as Error).message}).`);
+      throw error; // Claude's own error is the one worth reporting
+    }
+  }
+}
+
+/** For the admin page and Settings: whether a stand-in is set up, and whether it is answering now (and why). */
+export function standInStatus(now = Date.now()): { configured: boolean; active: boolean; why?: string; model?: string } {
+  const active = grokConfigured() && now < claudeBackAt;
+  return { configured: grokConfigured(), active, ...(active ? { why: claudeDownWhy, model: standInModel } : {}) };
+}
+
 /** One request, answered in full. */
 export async function create(req: Request): Promise<Message> {
   if (readingPaused(req.purpose)) throw new ReadingPaused();
@@ -182,17 +273,29 @@ export async function create(req: Request): Promise<Message> {
       return answer;
     }
   }
-  return withExtras(req.purpose, (extras) => api().create({ ...params(req), ...extras }));
+  return answered(req, () => withExtras(req.purpose, (extras) => api().create({ ...params(req), ...extras })));
 }
 
 /** For the tests: the reader starts over (current web tools, not set aside). */
 export function resetReader(): void {
   readerTools = 'current';
   readerBackAt = 0;
+  claudeBackAt = 0;
+  claudeDownWhy = '';
+  standInModel = '';
 }
 
 /** One request, streamed: thinking summaries, tool starts and reply text reach `onEvent` as they happen. */
 export function stream(req: Request, onEvent: OnEvent): Promise<Message> {
+  let wrote = false;
+  const seen: OnEvent = (event) => {
+    if (event.type === 'text') wrote = true;
+    onEvent(event);
+  };
+  return answered(req, () => streamed(req, seen), onEvent, () => !wrote);
+}
+
+function streamed(req: Request, onEvent: OnEvent): Promise<Message> {
   return withExtras(req.purpose, async (extras) => {
     const s = api().stream({
       ...params(req),

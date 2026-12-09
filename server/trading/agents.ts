@@ -461,6 +461,8 @@ export async function decisionRound(reads: TechRead[], news: NewsItem[], minutes
       });
       const response = await create({
         purpose: 'trading-decision',
+        // Real money is decided by Claude or not at all: the stand-in (Grok) decides on the paper desks only.
+        standIn: trading.mode !== 'live',
         system: decisionSystem(),
         messages: [
           {

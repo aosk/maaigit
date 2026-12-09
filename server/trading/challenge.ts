@@ -43,6 +43,7 @@ export async function challengeBuys(decisions: Decision[], ctx: { reads: TechRea
     const symbols = new Set(large.map((d) => d.symbol));
     const response = await create({
       purpose: 'trading-challenge',
+      standIn: trading.mode !== 'live',
       system: `You are the sceptic on a ${deskConfig().marketEn} trading desk. The portfolio manager proposes the large buys below. For each, argue the strongest honest case AGAINST buying now from the evidence given (a stretched price, a weak or falling market, results or a big event close ahead, a short trend turning down, a stock weaker than the index, shrinking earnings or a high price for its growth, bad or unconfirmed news, a reason that does not match the evidence), then rule:
 - "approve": the case against is weak; the buy stands.
 - "halve": a real doubt remains; buy half.

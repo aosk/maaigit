@@ -341,6 +341,8 @@ export type MonitorResult = { ok: true; data: unknown; fetchedAt: string } | { o
 
 export interface StatusInfo {
   aiConfigured: boolean;
+  /** Grok as Claude's stand-in: whether its key is set, and whether it is answering now (and why Claude is not). */
+  standIn?: { configured: boolean; active: boolean; why?: string; model?: string };
   /** The key for the monitoring page of the user's other site is set on the server. */
   monitor?: boolean;
   /** Gmail connected for sending, and from which address. */

@@ -88,7 +88,8 @@ export function SettingsScreen() {
         <section className="card" aria-label={t.connections}>
           {status ? (
             <>
-              <Conn state={status.aiConfigured ? 'on' : 'off'} name="Claude AI">{status.aiConfigured ? t.aiConnected(status.model) : t.aiDemo}</Conn>
+              <Conn state={status.aiConfigured ? (status.standIn?.active ? 'bad' : 'on') : 'off'} name="Claude AI">{status.aiConfigured ? t.aiConnected(status.model) : t.aiDemo}</Conn>
+              {status.aiConfigured && <Conn state={status.standIn?.active ? 'on' : status.standIn?.configured ? 'on' : 'off'} name="Grok">{status.standIn?.active ? t.standInActive(status.standIn.why ?? '', status.standIn.model ?? '') : status.standIn?.configured ? t.standInReady : t.standInOff}</Conn>}
               <Conn state={status.mail?.configured ? 'on' : 'off'} name={t.gmail}>{status.mail?.configured ? t.gmailConnected(status.mail.from) : t.gmailOff}</Conn>
               <Conn state={status.calendar?.error ? 'bad' : status.calendar?.configured ? 'on' : 'off'} name={t.calendars}>
                 {status.calendar?.configured ? (
