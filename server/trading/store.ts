@@ -5,6 +5,7 @@ import { config } from '../config.js';
 import { writePrivate } from '../secure-fs.js';
 import { tradingDay } from './tadawul.js';
 import { deskId, perDesk, type DeskId } from './desk.js';
+import type { ShadowRound } from './shadow.js';
 
 /**
  * StockSmart's own data, in its own file beside MAAI's: the mode and limits, the paper and live books, the orders and
@@ -56,6 +57,8 @@ export interface TradingData {
   watch?: { items: import('../../shared/trading.js').WatchItem[]; lastDay?: string };
   /** Weekly reviews, newest first (see review.ts). */
   reviews?: WeeklyReview[];
+  /** The cheaper model's answers beside Claude's on a paper desk (see shadow.ts), oldest first. */
+  shadow?: ShadowRound[];
   /** The US list's quarterly Shariah check (see shariah.ts). */
   shariah?: ShariahCheck;
   /** Filled trades and how they did against the index (see scoring.ts), newest first. */
@@ -230,6 +233,7 @@ export function resetTrading(): void {
   delete trading.fundamentals;
   delete trading.replay;
   delete trading.watch;
+  delete trading.shadow;
   Object.assign(trading, fresh());
   listenersOf().clear();
 }

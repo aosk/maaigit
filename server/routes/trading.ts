@@ -1,5 +1,6 @@
 import type { TradeStyle } from '../../shared/trading.js';
 import { STYLES, styleNow } from '../trading/style.js';
+import { shadowSummary } from '../trading/shadow.js';
 import { Router } from 'express';
 import type { AgentId, TradeLimits } from '../../shared/trading.js';
 import { askAgents } from '../trading/agents.js';
@@ -245,6 +246,11 @@ tradingRoutes.put('/trading/style', (req, res) => {
     saveTrading();
   }
   res.json(tradingView());
+});
+
+/** The cheaper model's trial on this desk (see server/trading/shadow.ts). */
+tradingRoutes.get('/trading/shadow', (_req, res) => {
+  res.json(shadowSummary());
 });
 
 /** The user checked Broker about an order whose status was unknown: executed or not. */

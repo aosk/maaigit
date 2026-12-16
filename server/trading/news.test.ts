@@ -6,11 +6,13 @@ vi.hoisted(() => {
 
 /** Claude, replaced by what it would answer after reading the exchange's announcements page. */
 const create = vi.hoisted(() => vi.fn());
-vi.mock('../ai/claude.js', async (original) => ({ ...(await original<typeof import('../ai/claude')>()), client: {}, create }));
+const shadowCreate = vi.hoisted(() => vi.fn());
+vi.mock('../ai/claude.js', async (original) => ({ ...(await original<typeof import('../ai/claude')>()), client: {}, create, shadowCreate }));
 
 import { DECISION_PROMPT_VERSION, decisionRound, lastDecisionRecord, marketContext, newsRound, officialAnnouncements, resetAgentMemory } from './agents';
 import { injectQuote, resetQuotes } from './market';
 import { resetTrading, trading } from './store';
+import { shadowSummary } from './shadow';
 
 const OPEN = new Date('2026-11-01T08:00:00Z');
 const reply = (fetched: unknown[], items: unknown[]) => ({
@@ -27,6 +29,7 @@ beforeEach(() => {
   resetAgentMemory();
   resetQuotes();
   create.mockReset();
+  shadowCreate.mockReset();
 });
 
 describe('the news agent and the Saudi Exchange announcements', () => {
@@ -186,6 +189,83 @@ describe('the decision agent asks Claude only when something changed', () => {
     // a new day starts fresh
     await decisionRound(read('buy'), [], 200, new Date(OPEN.getTime() + 24 * 3_600_000 + 60_000));
     expect(create).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe('what counts as a change worth asking about', () => {
+  const nothing = { model: 'test-model', content: [{ type: 'text', text: JSON.stringify({ summary: 'لا شي', decisions: [] }) }] };
+  const later = (minutes: number) => new Date(OPEN.getTime() + minutes * 60_000);
+  const two = (aramcoTrend: 'up' | 'down', sabicShort: 'up' | 'down' = 'up') => [
+    { symbol: '2222', price: 27.4, changePct: 1, trend: aramcoTrend, trendShort: aramcoTrend, score: 0.2, signal: 'hold' as const },
+    { symbol: '2010', price: 60, changePct: 0, trend: 'up' as const, trendShort: sabicShort, score: 0.1, signal: 'hold' as const },
+  ];
+
+  it('lets the trends of stocks not held wait for the hourly ask', async () => {
+    create.mockResolvedValue(nothing);
+    await decisionRound(two('up'), [], 200, OPEN);
+    await decisionRound(two('down', 'down'), [], 195, later(5)); // both trends flicked; nothing is held
+    await decisionRound(two('up', 'up'), [], 190, later(10)); // and back
+    expect(create).toHaveBeenCalledTimes(1);
+    await decisionRound(two('down'), [], 140, later(60)); // the hour is up
+    expect(create).toHaveBeenCalledTimes(2);
+  });
+
+  it('asks at once when the trend of a stock held turns, or any stock gets a buy signal or a breakout', async () => {
+    create.mockResolvedValue(nothing);
+    trading.books.paper.positions = [{ symbol: '2222', qty: 100, avgCost: 27.4 }];
+    await decisionRound(two('up'), [], 200, OPEN);
+    await decisionRound(two('up', 'down'), [], 195, later(5)); // SABIC, not held: waits
+    expect(create).toHaveBeenCalledTimes(1);
+    await decisionRound(two('down', 'down'), [], 190, later(10)); // Aramco, held, turned down
+    expect(create).toHaveBeenCalledTimes(2);
+    const signal = two('down', 'down');
+    signal[1] = { ...signal[1], signal: 'buy' } as never;
+    await decisionRound(signal, [], 185, later(15)); // SABIC turned to buy
+    expect(create).toHaveBeenCalledTimes(3);
+    signal[1] = { ...signal[1], breakout: 'up' } as never;
+    await decisionRound(signal, [], 180, later(20)); // and broke out
+    expect(create).toHaveBeenCalledTimes(4);
+  });
+});
+
+describe('the cheaper model on trial beside the decision agent', () => {
+  const reads = [{ symbol: '2222', price: 27.4, changePct: 1, trend: 'up' as const, score: 0.6, signal: 'buy' as const }];
+  const answer = (model: string, decisions: unknown[]) => ({ model, content: [{ type: 'text', text: JSON.stringify({ summary: 's', decisions }) }] });
+  const buy = { symbol: '2222', side: 'buy', qty: 10, limitPrice: 27.4, confidence: 0.7, rationale: 'r' };
+  const settle = () => new Promise((r) => setTimeout(r, 0));
+
+  it('is asked the same input on a paper desk when Claude answered, and its answer is kept, not acted on', async () => {
+    create.mockResolvedValue(answer('claude-opus-5-5', [buy]));
+    shadowCreate.mockResolvedValue(answer('claude-haiku-5-5', []));
+    const made = await decisionRound(reads, [], 200, OPEN);
+    await settle();
+    expect(made.map((d) => d.side)).toEqual(['buy']); // Claude's decision stands
+    expect(shadowCreate).toHaveBeenCalledTimes(1);
+    const asked = shadowCreate.mock.calls[0][0] as { purpose: string; messages: { content: string }[] };
+    expect(asked.purpose).toBe('trading-shadow');
+    expect(asked.messages[0].content).toBe(lastDecisionRecord().input);
+    expect(trading.shadow).toEqual([expect.objectContaining({ agree: false, model: 'claude-haiku-5-5', claude: [expect.objectContaining({ symbol: '2222', side: 'buy' })], cheaper: [] })]);
+    expect(shadowSummary()).toMatchObject({ rounds: 1, agreePct: 0, onlyClaude: { picks: 1 }, onlyCheaper: { picks: 0 } });
+  });
+
+  it('counts the same choices as agreement, and a failure apart', async () => {
+    create.mockResolvedValue(answer('claude-opus-5-5', [buy]));
+    shadowCreate.mockResolvedValueOnce(answer('claude-haiku-5-5', [{ ...buy, qty: 3 }]));
+    await decisionRound(reads, [], 200, OPEN);
+    shadowCreate.mockRejectedValueOnce(new Error('credit balance is too low'));
+    await decisionRound(reads, [], 140, new Date(OPEN.getTime() + 61 * 60_000));
+    await settle();
+    expect(shadowSummary()).toMatchObject({ rounds: 1, failed: 1, agreePct: 100 });
+  });
+
+  it('is not asked with real money, nor when the stand-in answered for Claude', async () => {
+    create.mockResolvedValue(answer('grok-4.7', [buy]));
+    await decisionRound(reads, [], 200, OPEN);
+    trading.mode = 'live';
+    create.mockResolvedValue(answer('claude-opus-5-5', [buy]));
+    await decisionRound(reads, [], 140, new Date(OPEN.getTime() + 61 * 60_000));
+    await settle();
+    expect(shadowCreate).not.toHaveBeenCalled();
   });
 });
 

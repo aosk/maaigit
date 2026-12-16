@@ -21,6 +21,7 @@ const LABELS: Record<UsagePurpose, string> = {
   'trading-lessons': 'Stocks · Decision lessons',
   'trading-fundamentals': 'Stocks · Fundamentals',
   'trading-challenge': 'Stocks · Second opinion on big buys',
+  'trading-shadow': 'Stocks · Cheaper model on trial (paper, not acted on)',
 };
 const DESKS: Record<UsageDesk, string> = { sa: 'Saudi', us: 'US', crypto: 'Crypto' };
 

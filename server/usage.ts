@@ -53,7 +53,7 @@ export const DAILY_BUDGET_USD = (() => {
  * The agents that read the web by themselves, on a timer. Past the day's ceiling these wait for tomorrow. What the
  * user asks for directly (the assistant, replies, drafts) and the trading decisions are never held back by it.
  */
-const READING: readonly UsagePurpose[] = ['trading-news', 'trading-calendar', 'trading-holders', 'trading-fundamentals', 'trading-shariah', 'news'];
+const READING: readonly UsagePurpose[] = ['trading-news', 'trading-calendar', 'trading-holders', 'trading-fundamentals', 'trading-shariah', 'trading-shadow', 'news'];
 
 /** Everything Claude cost today so far (estimated), in dollars. */
 export function spentToday(now = new Date()): number {

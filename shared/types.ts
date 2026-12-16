@@ -394,7 +394,9 @@ export type UsagePurpose =
   | 'trading-ask'
   | 'trading-lessons'
   | 'trading-fundamentals'
-  | 'trading-challenge';
+  | 'trading-challenge'
+  /** The cheaper model asked the same as the decision agent on a paper desk, to compare (never acted on). */
+  | 'trading-shadow';
 
 /** The trading desk a request was made for. */
 export type UsageDesk = 'sa' | 'us' | 'crypto';

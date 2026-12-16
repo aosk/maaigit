@@ -18,6 +18,7 @@ import { fundamentalsForDecision } from './fundamentals.js';
 import { STALE_QUOTE_MS } from './risk.js';
 import { instrument, tradingDay, units, UNIVERSE } from './tadawul.js';
 import { deskConfig, perDesk, unitAr } from './desk.js';
+import { shadowDecision } from './shadow.js';
 
 /**
  * The agents. Technical reads the numbers (plain code, no AI); News reads the day's announcements (Claude with web
@@ -363,20 +364,23 @@ const ASK_AT_LEAST_MS = 60 * 60_000;
 const NEAR_EXIT_PCT = 1.5;
 
 /**
- * What the decision agent weighs, reduced to what would change its answer: each stock's signal and trends, the news,
- * what is held and whether a holding is near its stop or target, the user's instructions and the desk's settings.
- * Prices moving a little inside the same signal are not in it.
+ * What the decision agent weighs, reduced to what would change its answer: each stock's signal and breakout, the
+ * trends of what is held, the news, whether a holding is near its stop or target, the user's instructions and the
+ * desk's settings. Left out, so they wait for the hourly ask: prices moving a little inside the same signal, and the
+ * trends of stocks not held, which flicker with every few ticks across a list of twenty (2026-12-16: about forty asks
+ * a day on Tadawul, most for that alone). A new buy or sell signal or a breakout on any stock is still a change.
  */
 function pictureOf(reads: TechRead[], news: NewsItem[], held: { symbol: string; qty: number; pnlPct: number }[], minutesToClose: number, now: Date): string {
   const { stopPct } = deskConfig();
   const take = takePctNow();
   const zone = (pnl: number) => (pnl <= stopPct + NEAR_EXIT_PCT ? 'near-stop' : pnl >= take - NEAR_EXIT_PCT ? 'near-target' : 'between');
+  const holding = new Set(held.map((h) => h.symbol));
   return JSON.stringify({
     day: tradingDay(now),
     mode: trading.mode,
     style: styleNow(),
     closing: minutesToClose <= 30,
-    reads: reads.map((r) => [r.symbol, r.signal, r.trend, r.trendShort ?? '', r.breakout ?? '']),
+    reads: reads.map((r) => (holding.has(r.symbol) ? [r.symbol, r.signal, r.breakout ?? '', r.trend, r.trendShort ?? ''] : [r.symbol, r.signal, r.breakout ?? ''])),
     news: news.map((n) => [n.symbol, n.headline]),
     market: mem().news.market.map((m) => [m.headline, m.severity]),
     held: held.map((h) => [h.symbol, h.qty, zone(h.pnlPct)]),
@@ -483,6 +487,9 @@ export async function decisionRound(reads: TechRead[], news: NewsItem[], minutes
       // Answered: the same picture is not asked about again within the hour. (A failed call is asked again next round.)
       mem().asked = { picture: pictureOf(reads, news, held, minutesToClose, now), at: now.getTime() };
       ran('decision', undefined, now);
+      // The test of the cheaper model: on a paper desk, when Claude itself answered, it is asked the same and its
+      // answer kept beside Claude's. Never acted on, and the round does not wait for it.
+      if (trading.mode !== 'live' && response.model?.startsWith('claude-opus')) void shadowDecision(input, decisionSystem(), DECISION_SCHEMA, decisions, now);
     } catch (error) {
       // Claude failed this round: nothing is placed, and the round's record says why.
       mem().decision = { ...mem().decision, source: 'claude', promptVersion: decisionVersion(), input, error: (error as Error).message, decisions: [] };

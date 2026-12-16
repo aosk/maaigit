@@ -276,6 +276,17 @@ export async function create(req: Request): Promise<Message> {
   return answered(req, () => withExtras(req.purpose, (extras) => api().create({ ...params(req), ...extras })));
 }
 
+/**
+ * The same request on READER_MODEL alone, for a side-by-side test: no stand-in, no fallback to MODEL, no retry with
+ * other tools. Past the day's ceiling it waits for tomorrow like the reading agents. Its answer is compared, never used.
+ */
+export async function shadowCreate(req: Request): Promise<Message> {
+  if (readingPaused(req.purpose)) throw new ReadingPaused();
+  const response = await api().create({ ...params(req, true), cache_control: EXTRAS.cache_control });
+  recordUsage(req.purpose, response.usage, new Date(), response.model);
+  return response;
+}
+
 /** For the tests: the reader starts over (current web tools, not set aside). */
 export function resetReader(): void {
   readerTools = 'current';
