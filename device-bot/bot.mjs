@@ -2,6 +2,7 @@
 import { execFileSync, spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -61,7 +62,7 @@ const XAI_BASE = (process.env.XAI_BASE_URL || 'https://api.x.ai/v1').replace(/\/
 const SYNC_MS = Math.max(5, Number(process.env.SYNC_MINUTES) || 60) * 60_000;
 const DEVICE = 'WhatsApp bot';
 /** Shown in MAAI's server log, so it is clear which copy of the bot is running. */
-const VERSION = '2026-11-17d';
+const VERSION = '2026-12-17a';
 if (!/^https:\/\//.test(BASE) && !/^http:\/\/localhost(:\d+)?\//.test(BASE)) {
   const found = fs.readdirSync(HERE).filter((f) => f.startsWith('.env'));
   const where = !envUsed
@@ -137,6 +138,293 @@ process.on('exit', () => {
   } catch {}
 });
 
+// ---------- The panel on this computer ----------
+
+/**
+ * A small page on this computer only (http://127.0.0.1:4747, PANEL_PORT in .env; PANEL=off to turn it off): how
+ * the bot is doing, its log as it is written, and buttons to restart it or deliver now. It opens by itself in its
+ * own window once after the computer starts (PANEL_OPEN=off to stop that). It answers only this computer, and
+ * its buttons only the page it served (a token per run), so no website can press them.
+ */
+const panel = {
+  startedAt: Date.now(),
+  /** WhatsApp: starting, link (waiting to be linked, with code when there is one), linked, ready, lost. */
+  wa: 'starting',
+  code: '',
+  maaiAt: 0,
+  maaiError: '',
+  syncAt: 0,
+  commandsAt: 0,
+  lines: [],
+  next: 0,
+};
+const PANEL_KEEP = 800;
+const plain = (text) => String(text).replace(/\x1b\[[0-9;]*m/g, '');
+for (const level of ['log', 'warn', 'error']) {
+  const original = console[level].bind(console);
+  console[level] = (...args) => {
+    original(...args);
+    // The time log() puts first is left out: the panel shows its own.
+    const parts = typeof args[0] === 'string' && /^[\d٠-٩]{1,2}:[\d٠-٩]{2}:[\d٠-٩]{2}/.test(args[0]) && args.length > 1 ? args.slice(1) : args;
+    const text = plain(parts.map((a) => (typeof a === 'string' ? a : a instanceof Error ? a.message : JSON.stringify(a))).join(' '));
+    for (const line of text.split('\n')) {
+      if (!line.trim()) continue;
+      panel.lines.push({ n: panel.next++, at: Date.now(), level: level === 'log' && /⚠/.test(line) ? 'warn' : level === 'log' && /✗/.test(line) ? 'error' : level, text: line.slice(0, 2000) });
+    }
+    if (panel.lines.length > PANEL_KEEP) panel.lines.splice(0, panel.lines.length - PANEL_KEEP);
+  };
+}
+
+const LOGO_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" rx="112" fill="#204c33"/><circle cx="140" cy="157" r="30" fill="#75e0a7"/><path transform="translate(133.8 88.4) scale(0.664)" fill="#fff" fill-rule="evenodd" d="M 218.5 38.5 C 170.3 44.4, 127.4 64.9, 94.9 97.8 C 72.8 120.2, 58.7 143.4, 48.5 174.5 C 45.6 183.3, 44.5 187.6, 40.8 204.7 C 38.3 216.4, 37.9 245.3, 38.2 375 L 38.5 510.6 41.2 514.2 C 46.3 520.9, 50.1 522.5, 61.5 522.5 C 70.5 522.5, 72.3 522.1, 79.9 519 C 116.4 504.4, 149.8 469, 164.4 429.5 C 168.5 418.4, 168.7 418.1, 172.2 415.9 C 175.8 413.6, 177.8 413.6, 214 416 C 251 418.5, 290.6 415.5, 318 408.1 C 327.6 405.5, 340.2 401.1, 341.4 399.9 C 341.9 399.4, 343 399, 343.8 399 C 346.3 399, 367.4 388.1, 376 382.3 C 428.2 347.5, 455.4 295.8, 455.4 232 C 455.3 161.2, 422 102.2, 361.9 66.6 C 347.4 58, 322.4 47.6, 310 44.9 C 308 44.5, 302.2 43.2, 297.1 42.1 C 274.9 37.1, 242.2 35.7, 218.5 38.5 M 231.3 150 C 209.5 153.9, 184.6 170, 172 188.4 C 149.7 220.8, 153 265.9, 179.9 294.3 C 184.8 299.5, 196 309, 197.2 309 C 197.5 309, 199.9 310.2, 202.6 311.7 C 208.1 314.8, 211.4 316.1, 221.5 319.2 C 231.6 322.3, 256.9 322.3, 268.3 319.2 C 312.9 306.9, 342.3 262.7, 334.4 219.8 C 328 185.4, 306.9 161.6, 274 151.7 C 266.5 149.5, 240 148.4, 231.3 150"/></svg>`;
+
+function panelPage(token) {
+  return `<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>بوت معي</title>
+<link rel="icon" href="/logo.svg" type="image/svg+xml">
+<style>
+:root { --bg: #f4f7f5; --card: #ffffff; --ink: #17241d; --soft: #5b6b62; --line: #dde5e0; --brand: #204c33; --mint: #75e0a7; --good: #1f8a4c; --warn: #a86200; --bad: #c0392b; --logbg: #0f1a14; --logink: #d7e5dc; }
+@media (prefers-color-scheme: dark) { :root { --bg: #0d1410; --card: #152019; --ink: #e6efe9; --soft: #9fb2a7; --line: #24332a; --good: #5fd08f; --warn: #f0b35a; --bad: #ff7b6b; --logbg: #08100b; } }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif; }
+header { display: flex; align-items: center; gap: 12px; padding: 16px 20px; background: var(--brand); color: #fff; }
+header img { width: 40px; height: 40px; border-radius: 10px; box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.35); }
+header h1 { margin: 0; font-size: 20px; }
+header .sub { font-size: 13px; opacity: 0.8; }
+header .spacer { flex: 1; }
+main { max-width: 1100px; margin: 0 auto; padding: 16px; display: grid; gap: 16px; }
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; }
+.card h2 { margin: 0 0 6px; font-size: 13px; color: var(--soft); font-weight: 600; }
+.state { display: flex; align-items: center; gap: 8px; font-size: 18px; font-weight: 700; }
+.dot { width: 10px; height: 10px; border-radius: 50%; background: var(--soft); flex: none; }
+.good .dot { background: var(--good); } .warn .dot { background: var(--warn); } .bad .dot { background: var(--bad); }
+.detail { color: var(--soft); font-size: 13px; margin-top: 4px; }
+.code { font: 700 28px ui-monospace, Menlo, Consolas, monospace; letter-spacing: 3px; direction: ltr; margin-top: 6px; }
+.actions { display: flex; flex-wrap: wrap; gap: 10px; }
+button { font: inherit; font-weight: 600; min-height: 44px; padding: 0 18px; border-radius: 10px; border: 1px solid var(--line); background: var(--card); color: var(--ink); cursor: pointer; }
+button.primary { background: var(--brand); border-color: var(--brand); color: #fff; }
+button:disabled { opacity: 0.5; cursor: default; }
+button:focus-visible { outline: 3px solid var(--mint); outline-offset: 2px; }
+.logbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; justify-content: space-between; }
+.logbar h2 { margin: 0; font-size: 16px; }
+.logbar label { display: inline-flex; align-items: center; gap: 6px; color: var(--soft); font-size: 14px; }
+#log { background: var(--logbg); color: var(--logink); border-radius: 14px; padding: 12px 14px; height: 52vh; min-height: 260px; overflow: auto; direction: ltr; text-align: left; font: 12.5px/1.55 ui-monospace, Menlo, Consolas, monospace; white-space: pre-wrap; word-break: break-word; }
+#log .t { color: #6f8a7a; margin-right: 8px; }
+#log .warn { color: #f0b35a; } #log .error { color: #ff7b6b; }
+.banner { background: #fff4e0; color: #6b3d00; border: 1px solid #f0c27a; border-radius: 12px; padding: 10px 14px; display: none; }
+.banner.show { display: block; }
+.msg { color: var(--soft); font-size: 13px; min-height: 1.5em; }
+</style>
+</head>
+<body>
+<header>
+  <img src="/logo.svg" alt="">
+  <div><h1>بوت معي</h1><div class="sub" id="sub">واتساب على هذا الجهاز</div></div>
+  <div class="spacer"></div>
+</header>
+<main>
+  <div class="banner" id="down" role="status">البوت يعيد التشغيل… الصفحة ترجع لحالها خلال ثواني.</div>
+  <section class="cards" aria-label="الحالة">
+    <div class="card" id="c-bot"><h2>البوت</h2><div class="state"><span class="dot"></span><span class="v">…</span></div><div class="detail"></div></div>
+    <div class="card" id="c-wa"><h2>واتساب</h2><div class="state"><span class="dot"></span><span class="v">…</span></div><div class="detail"></div></div>
+    <div class="card" id="c-maai"><h2>الاتصال بمعي</h2><div class="state"><span class="dot"></span><span class="v">…</span></div><div class="detail"></div></div>
+    <div class="card" id="c-queue"><h2>الرسائل</h2><div class="state"><span class="dot"></span><span class="v">…</span></div><div class="detail"></div></div>
+  </section>
+  <section class="actions" aria-label="إجراءات">
+    <button class="primary" id="restart" type="button">إعادة تشغيل البوت</button>
+    <button id="sync" type="button">أرسل الرسائل الحين</button>
+    <span class="msg" id="msg" role="status" aria-live="polite"></span>
+  </section>
+  <section class="card" aria-label="السجل">
+    <div class="logbar">
+      <h2>السجل</h2>
+      <div class="actions">
+        <label><input type="checkbox" id="only"> المشاكل فقط</label>
+        <label><input type="checkbox" id="follow" checked> تابع الجديد</label>
+        <button id="copy" type="button">نسخ السجل</button>
+      </div>
+    </div>
+    <div id="log" tabindex="0" aria-label="سطور السجل"></div>
+  </section>
+</main>
+<script>
+const TOKEN = ${JSON.stringify(token)};
+let after = -1, lines = [], restartable = false, failures = 0;
+const $ = (id) => document.getElementById(id);
+const ago = (ms) => { if (!ms) return 'ما صار'; const s = Math.round((Date.now() - ms) / 1000); if (s < 60) return 'قبل ' + s + ' ثانية'; const m = Math.round(s / 60); if (m < 60) return 'قبل ' + m + ' دقيقة'; const h = Math.round(m / 60); return h < 48 ? 'قبل ' + h + ' ساعة' : 'قبل ' + Math.round(h / 24) + ' يوم'; };
+const since = (ms) => { const m = Math.round((Date.now() - ms) / 60000); if (m < 60) return m + ' دقيقة'; const h = Math.floor(m / 60); return h < 48 ? h + ' ساعة' : Math.floor(h / 24) + ' يوم'; };
+function card(id, tone, value, detail, extra) {
+  const c = $(id); c.className = 'card ' + tone; c.querySelector('.v').textContent = value;
+  const d = c.querySelector('.detail'); d.textContent = detail || '';
+  if (extra) { const e = document.createElement('div'); e.className = 'code'; e.textContent = extra; d.appendChild(e); }
+}
+function show(s) {
+  restartable = s.restartable;
+  $('sub').textContent = 'النسخة \u2066' + s.version + '\u2069 · \u2068' + s.host + '\u2069';
+  card('c-bot', 'good', 'شغال', 'من ' + since(s.startedAt) + (s.grok ? ' · Grok: ' + s.grok : ''));
+  const wa = { starting: ['warn', 'يبدأ…', 'يفتح واتساب ويب'], link: ['bad', 'يحتاج ربط', s.code ? 'في الجوال: واتساب ← الأجهزة المرتبطة ← ربط جهاز ← الربط برقم الهاتف، واكتب:' : 'امسح الرمز اللي في نافذة الطرفية من: واتساب ← الأجهزة المرتبطة'], linked: ['warn', 'مربوط', 'يجهّز المحادثات…'], ready: ['good', 'شغال', 'يستقبل الرسائل'], lost: ['bad', 'انفصل', 'يعيد المحاولة خلال 30 ثانية'] }[s.wa] || ['warn', s.wa, ''];
+  card('c-wa', wa[0], wa[1], wa[2], s.wa === 'link' && s.code ? s.code.slice(0, 4) + '-' + s.code.slice(4) : '');
+  const fresh = s.maaiAt && Date.now() - s.maaiAt < 3 * 60000;
+  card('c-maai', fresh ? 'good' : s.maaiAt ? 'warn' : 'bad', fresh ? 'متصل' : s.maaiAt ? 'متأخر' : 'غير متصل', s.maaiError ? 'آخر خطأ: ' + s.maaiError : 'آخر رد ' + ago(s.maaiAt) + ' · آخر سحب أوامر ' + ago(s.commandsAt));
+  card('c-queue', s.queue ? 'warn' : 'good', s.queue ? s.queue + ' تنتظر' : 'ما فيه انتظار', 'آخر إرسال لمعي ' + ago(s.syncAt));
+  $('restart').disabled = !restartable;
+  $('restart').title = restartable ? '' : 'شغّل البوت بـ npm start عشان يقدر يعيد تشغيل نفسه';
+}
+function drawLog() {
+  const only = $('only').checked, box = $('log');
+  const shown = only ? lines.filter((l) => l.level !== 'log') : lines;
+  box.textContent = '';
+  const frag = document.createDocumentFragment();
+  for (const l of shown) {
+    const row = document.createElement('div'); if (l.level !== 'log') row.className = l.level;
+    const t = document.createElement('span'); t.className = 't'; t.textContent = new Date(l.at).toLocaleTimeString('en-GB');
+    row.append(t, l.text); frag.appendChild(row);
+  }
+  box.appendChild(frag);
+  if ($('follow').checked) box.scrollTop = box.scrollHeight;
+}
+async function call(path, opts) {
+  const r = await fetch(path, { ...opts, headers: { 'x-panel-token': TOKEN } });
+  if (r.status === 403) { location.reload(); throw new Error('reload'); }
+  if (!r.ok) throw new Error(await r.text());
+  return r.json();
+}
+async function tick() {
+  try {
+    const s = await call('/api/state?after=' + after);
+    failures = 0; $('down').classList.remove('show');
+    show(s);
+    if (s.lines.length) { lines = lines.concat(s.lines).slice(-${PANEL_KEEP}); after = lines[lines.length - 1].n; drawLog(); }
+  } catch (e) {
+    if (++failures > 1) { $('down').classList.add('show'); card('c-bot', 'bad', 'متوقف', 'يرجع لحاله إذا كان شغال بـ npm start'); }
+  }
+  setTimeout(tick, 2000);
+}
+$('restart').onclick = async () => {
+  if (!confirm('إعادة تشغيل البوت؟ واتساب يرجع خلال دقيقة تقريباً.')) return;
+  $('restart').disabled = true; $('msg').textContent = 'يعيد التشغيل بعد ما يخلّص اللي بيده…';
+  try { await call('/api/restart', { method: 'POST' }); } catch {}
+};
+$('sync').onclick = async () => {
+  $('sync').disabled = true; $('msg').textContent = 'يرسل…';
+  try { await call('/api/sync', { method: 'POST' }); $('msg').textContent = 'تم الإرسال.'; } catch (e) { $('msg').textContent = 'ما تم: ' + e.message; }
+  $('sync').disabled = false;
+};
+$('only').onchange = drawLog;
+$('copy').onclick = async () => { await navigator.clipboard.writeText(lines.map((l) => new Date(l.at).toLocaleTimeString('en-GB') + ' ' + l.text).join('\\n')); $('msg').textContent = 'نُسخ السجل.'; };
+tick();
+</script>
+</body>
+</html>`;
+}
+
+/** What the page shows. `extra` gives what is known only further down (the queue, Grok, whether it can restart). */
+function panelState(after, extra) {
+  return {
+    version: VERSION,
+    host: os.hostname(),
+    startedAt: panel.startedAt,
+    wa: panel.wa,
+    code: panel.code,
+    maaiAt: panel.maaiAt,
+    maaiError: panel.maaiError,
+    syncAt: panel.syncAt,
+    commandsAt: panel.commandsAt,
+    ...extra(),
+    lines: panel.lines.filter((l) => l.n > after),
+  };
+}
+
+/** Starts the page. `actions` are called lazily: what they use is defined further down the file. */
+function startPanel(actions) {
+  if (/^(off|no|false|0)$/i.test(process.env.PANEL ?? '')) return;
+  const port = Number(process.env.PANEL_PORT) || 4747;
+  const token = crypto.randomBytes(18).toString('base64url');
+  const server = http.createServer((req, res) => {
+    const send = (status, type, body) => {
+      res.writeHead(status, { 'content-type': type, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer' });
+      res.end(body);
+    };
+    // Only this computer, by its own name for itself (a website pointing another name here is turned away).
+    if (!/^(127\.0\.0\.1|localhost)(:\d+)?$/.test(req.headers.host ?? '')) return send(403, 'text/plain', 'Not here.');
+    const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+    if (req.method === 'GET' && url.pathname === '/') return send(200, 'text/html; charset=utf-8', panelPage(token));
+    if (req.method === 'GET' && url.pathname === '/logo.svg') return send(200, 'image/svg+xml', LOGO_SVG);
+    if (!url.pathname.startsWith('/api/')) return send(404, 'text/plain', 'Not found.');
+    if (req.headers['x-panel-token'] !== token) return send(403, 'text/plain', 'Open the panel again.');
+    if (req.method === 'GET' && url.pathname === '/api/state') {
+      const after = Number(url.searchParams.get('after'));
+      return send(200, 'application/json', JSON.stringify(panelState(Number.isFinite(after) ? after : -1, actions.extra)));
+    }
+    if (req.method === 'POST' && url.pathname === '/api/restart') {
+      if (!process.env.MAAI_LAUNCHER) return send(409, 'text/plain', 'Started without npm start: it cannot start itself again.');
+      log('Restart asked from the panel.');
+      send(200, 'application/json', '{"ok":true}');
+      void actions.restart();
+      return;
+    }
+    if (req.method === 'POST' && url.pathname === '/api/sync') {
+      void Promise.resolve(actions.sync()).then(
+        () => send(200, 'application/json', '{"ok":true}'),
+        (error) => send(500, 'text/plain', why(error)),
+      );
+      return;
+    }
+    send(404, 'text/plain', 'Not found.');
+  });
+  server.on('error', (error) => log(`⚠ The panel could not start on port ${port} (${why(error)}). Set PANEL_PORT in .env to another number.`));
+  server.listen(port, '127.0.0.1', () => {
+    log(`Panel: http://127.0.0.1:${port}`);
+    openPanelOnce(`http://127.0.0.1:${port}`);
+  });
+}
+
+/**
+ * Opens the panel in its own window, once after the computer starts (not again on each restart of the bot): in
+ * Chrome or Edge as an app window when there is one, else in the default browser.
+ */
+function openPanelOnce(address) {
+  if (/^(off|no|false|0)$/i.test(process.env.PANEL_OPEN ?? '')) return;
+  const marker = path.join(HERE, '.panel-opened');
+  const bootedAt = String(Math.round((Date.now() - os.uptime() * 1000) / 600_000)); // to the 10 minutes
+  try {
+    if (fs.readFileSync(marker, 'utf8') === bootedAt) return;
+  } catch {}
+  try {
+    writePrivate(marker, bootedAt);
+  } catch {}
+  const chrome = findBrowser();
+  const profile = path.join(HERE, '.panel-browser');
+  try {
+    if (chrome) spawn(chrome, [`--app=${address}`, `--user-data-dir=${profile}`, '--window-size=1100,800', '--no-first-run', '--no-default-browser-check'], { detached: true, stdio: 'ignore' }).unref();
+    else if (process.platform === 'darwin') spawn('open', [address], { detached: true, stdio: 'ignore' }).unref();
+    else if (process.platform === 'win32') spawn('cmd', ['/c', 'start', '', address], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+    else spawn('xdg-open', [address], { detached: true, stdio: 'ignore' }).unref();
+  } catch (error) {
+    log(`⚠ Could not open the panel (${why(error)}). Open ${address} in a browser.`);
+  }
+}
+
+startPanel({
+  extra: () => {
+    try {
+      return { queue: queue.length, grok: grokModel, restartable: Boolean(process.env.MAAI_LAUNCHER) };
+    } catch {
+      return { queue: 0, grok: '', restartable: Boolean(process.env.MAAI_LAUNCHER) };
+    }
+  },
+  sync: () => sync(),
+  restart: async () => {
+    await whenIdle();
+    await closeWhatsApp();
+    process.exit(UPDATED);
+  },
+});
+
 /**
  * On Windows the bot starts by itself when the user signs in: a small "MAAI bot.cmd" in the Startup folder
  * opens it in a minimised window. START_WITH_WINDOWS=off in .env removes it.
@@ -176,6 +464,17 @@ const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 // ---------- MAAI ----------
 
 async function maai(method, route, body) {
+  try {
+    const out = await askMaai(method, route, body);
+    panel.maaiAt = Date.now();
+    panel.maaiError = '';
+    return out;
+  } catch (error) {
+    panel.maaiError = why(error);
+    throw error;
+  }
+}
+async function askMaai(method, route, body) {
   const res = await fetch(`${BASE}${route}`, {
     method,
     headers: { authorization: `Bearer ${KEY}`, 'content-type': 'application/json' },
@@ -421,6 +720,7 @@ const deliverSoon = (ms) => {
 
 let qrTold = false;
 wa.on('qr', (qr) => {
+  panel.wa = 'link';
   console.log('\nOpen WhatsApp on the phone → Linked devices → Link a device, and scan this:\n');
   qrcode.generate(qr, { small: true });
   console.log('Tip: put MY_PHONE=9665XXXXXXXX in .env and MAAI shows you a code to type instead of scanning.\n');
@@ -428,18 +728,26 @@ wa.on('qr', (qr) => {
   qrTold = true;
 });
 wa.on('code', (code) => {
+  panel.wa = 'link';
+  panel.code = code;
   const shown = `${code.slice(0, 4)}-${code.slice(4)}`;
   console.log(`\nWhatsApp needs linking. On the phone: WhatsApp → Linked devices → Link a device → Link with phone number instead, and type:\n\n    ${shown}\n\n(also shown in MAAI; a new code comes every 3 minutes)\n`);
   void tellLink({ code });
 });
-wa.on('authenticated', () => log('WhatsApp linked.'));
+wa.on('authenticated', () => {
+  panel.wa = 'linked';
+  panel.code = '';
+  log('WhatsApp linked.');
+});
 // A lost link is not the end: the watcher starts the bot again in 30 seconds, and if WhatsApp was signed out
 // it asks for a new code (shown in MAAI) instead of stopping for good.
 wa.on('auth_failure', (m) => {
+  panel.wa = 'lost';
   log(`⚠ WhatsApp sign-in failed (${m}). Starting again to link anew…`);
   void closeWhatsApp().finally(() => process.exit(2));
 });
 wa.on('disconnected', (reason) => {
+  panel.wa = 'lost';
   log(`⚠ WhatsApp disconnected (${reason}). Starting again in 30 seconds…`);
   void Promise.all([tellLink({ lost: String(reason).slice(0, 60) }), closeWhatsApp()]).finally(() => process.exit(2));
 });
@@ -1285,6 +1593,7 @@ async function listenForCommands() {
   for (;;) {
     try {
       const r = await maai('GET', `/commands?wait=25&device=${encodeURIComponent(DEVICE)}`);
+      panel.commandsAt = Date.now();
       newestIs(r.latest);
       await handle(r.commands);
     } catch (error) {
@@ -1305,6 +1614,7 @@ async function sync() {
       orderPhone = typeof out.orderPhone === 'string' ? out.orderPhone : '';
       if (Array.isArray(out.english)) englishPhones = new Set(out.english.filter((x) => typeof x === 'string').slice(0, 500));
       newestIs(out.latest);
+      panel.syncAt = Date.now();
       queue = queue.slice(batch.length);
       for (const m of batch) queued.delete(m.id);
       keepQueue();
@@ -1325,6 +1635,8 @@ async function sync() {
 // a second set would ask MAAI for commands twice and could carry one out twice.
 let started = false;
 wa.on('ready', async () => {
+  panel.wa = 'ready';
+  panel.code = '';
   if (started) return log('WhatsApp ready again (WhatsApp Web reloaded). Still listening.');
   started = true;
   log('WhatsApp ready. Reading recent chats…');
