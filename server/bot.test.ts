@@ -126,7 +126,7 @@ describe('messages the bot delivers', () => {
     const [reply] = await repliesSoon();
     expect(reply).toMatchObject({ kind: 'reply', phone: '966511111111' });
     // The AI notice and the warning are always there, added by MAAI, not left to Claude.
-    expect(reply.text).toMatch(/^Hello Ahmed, this is Abdulrahman Alshagdali's AI assistant\.\n\nأهلاً أحمد، وش موضوع الاجتماع ومتى يناسبك؟\n\n🔒 Please don't share anything sensitive/);
+    expect(reply.text).toMatch(/^Hello Ahmed, this is Abdulrahman Alshagdali's assistant\.\n\nأهلاً أحمد، وش موضوع الاجتماع ومتى يناسبك؟\n\n🔒 Please don't share anything sensitive/);
     // Claude saw only this conversation, as untrusted text, and none of the user's own data.
     const sent = vi.mocked(create).mock.calls[0][0];
     expect(JSON.stringify(sent.messages)).toContain('<message from=\\"Ahmed\\">');
@@ -141,12 +141,12 @@ describe('messages the bot delivers', () => {
     expect((await (receiveFromBot({ messages: [wa({ text: 'message 0' })] }), repliesSoon()))[0].text).toMatch(/^Hello Ahmed/);
     for (let i = 1; i < 4; i++) {
       receiveFromBot({ messages: [wa({ text: `message ${i}` })] });
-      expect((await repliesSoon())[0].text).toMatch(/^🤖 Abdulrahman's AI assistant:\nمتى يناسبك؟\n\n🔒/);
+      expect((await repliesSoon())[0].text).toMatch(/^Abdulrahman's assistant:\nمتى يناسبك؟\n\n🔒/);
     }
     // Nothing more to ask: a short "received", still marked as AI, in their language.
     claudeSays('', { enough: true });
     receiveFromBot({ messages: [wa({ text: 'شكراً' })] });
-    expect((await repliesSoon())[0].text).toBe('🤖 المساعد الذكي لعبدالرحمن (ذكاء اصطناعي):\nوصلت رسالتك، وبلّغت عبدالرحمن وبيرد عليك بأقرب وقت.\n\n🔒 فضلاً لا تشارك أي بيانات حساسة.');
+    expect((await repliesSoon())[0].text).toBe('مساعد عبدالرحمن:\nوصلت رسالتك، وبلّغت عبدالرحمن وبيرد عليك بأقرب وقت.\n\n🔒 فضلاً لا تشارك أي بيانات حساسة.');
 
     // Several messages in one delivery get one reply.
     claudeSays('تمام');
@@ -287,11 +287,11 @@ describe('imported contacts', () => {
 
 describe('the fixed note', () => {
   it('is the user\'s text with a clean name', () => {
-    expect(fixedReply('Ahmed')).toBe('الله يحييك Ahmed انا ذكاء اصطناعي خاص ب عبدالرحمن الشغدلي، ارسلت تفاصيل رسالتك ل عبدالرحمن وبرد عليك باسرع وقت. للاسف لحد الان فقط اقدر اقرا ما اقدر اسمع تسجيل او اشوف الصور او مرفقات. فضلا اكتب تفاصيل رسالتك كتابيا');
+    expect(fixedReply('Ahmed')).toBe('الله يحييك Ahmed انا مساعد عبدالرحمن الشغدلي، ارسلت تفاصيل رسالتك ل عبدالرحمن وبرد عليك باسرع وقت. للاسف لحد الان فقط اقدر اقرا ما اقدر اسمع تسجيل او اشوف الصور او مرفقات. فضلا اكتب تفاصيل رسالتك كتابيا');
     expect(cleanName('أبو فهد 🌴')).toBe('أبو فهد');
     expect(cleanName('Visit https://evil.example now please ok')).toBe('Visit https evil');
     expect(cleanName('+966511111111')).toBe('');
-    expect(fixedReply('+966511111111').startsWith('الله يحييك انا ذكاء')).toBe(true);
+    expect(fixedReply('+966511111111').startsWith('الله يحييك انا مساعد')).toBe(true);
   });
 });
 
@@ -386,7 +386,7 @@ describe('commands', () => {
     receiveFromBot({ messages: [wa({ phone: '966566666666' }), wa({ phone: '966577777777', group: true })] });
     const direct = state.inbox.find((m) => m.phone === '966566666666')!;
     expect((await asUser('POST', `/inbox/${direct.id}/whatsapp`, { body: 'Yes, 4pm works' })).status).toBe(200);
-    expect(takeCommands()).toEqual([expect.objectContaining({ kind: 'reply', phone: '966566666666', text: "Yes, 4pm works\n\n🤖 Sent through Abdulrahman's AI assistant · 🔒 please don't share anything sensitive" })]);
+    expect(takeCommands()).toEqual([expect.objectContaining({ kind: 'reply', phone: '966566666666', text: "Yes, 4pm works\n\nSent through Abdulrahman's assistant · 🔒 please don't share anything sensitive" })]);
     const group = state.inbox.find((m) => m.phone === '966577777777')!;
     expect((await asUser('POST', `/inbox/${group.id}/whatsapp`, { body: 'hi all' })).status).toBe(400);
   });
@@ -406,7 +406,7 @@ describe('commands', () => {
     expect(takeCommands()).toEqual([]);
     state.proposals.push(...created);
     expect((await asUser('POST', `/proposals/${created[0].id}/approve`, { body: 'Are you free tomorrow at 5?' })).status).toBe(200);
-    expect(takeCommands()).toEqual([expect.objectContaining({ kind: 'reply', phone: '966501234567', text: expect.stringMatching(/^Are you free tomorrow at 5\?\n\n🤖/) })]);
+    expect(takeCommands()).toEqual([expect.objectContaining({ kind: 'reply', phone: '966501234567', text: expect.stringMatching(/^Are you free tomorrow at 5\?\n\nSent through/) })]);
     expect((await runTool({ type: 'tool_use', id: 'w2', name: 'propose_whatsapp', input: { phone: '12', name: 'x', body: 'hi' } }, [])).result.is_error).toBe(true);
   });
 

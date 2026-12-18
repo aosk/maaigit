@@ -102,7 +102,7 @@ describe('the WhatsApp webhook', () => {
     const first = await fromTwilio(message());
     expect(first.headers['content-type']).toMatch(/xml/);
     expect(first.body).toContain(`<Message>${fixedReply('Ahmed')}</Message>`);
-    expect(fixedReply('Ahmed')).toMatch(/^الله يحييك Ahmed انا ذكاء اصطناعي خاص ب عبدالرحمن الشغدلي، .* فضلا اكتب تفاصيل رسالتك كتابيا$/);
+    expect(fixedReply('Ahmed')).toMatch(/^الله يحييك Ahmed انا مساعد عبدالرحمن الشغدلي، .* فضلا اكتب تفاصيل رسالتك كتابيا$/);
     expect(state.audit[0].event).toMatch(/automatic "received" note/);
     // more messages from the same person, and Twilio delivering the first one again, get no second note
     expect((await fromTwilio(message())).body).not.toContain('<Message>');
