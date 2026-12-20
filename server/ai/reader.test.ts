@@ -6,7 +6,7 @@ vi.hoisted(() => {
 
 import { state } from '../store';
 import { spentToday } from '../usage';
-import { MODEL, READER_MODEL, ReadingPaused, create, resetReader } from './claude';
+import { MODEL, READER_MODEL, REPLY_MODEL, ReadingPaused, create, resetReader } from './claude';
 
 interface Sent {
   model: string;
@@ -129,5 +129,33 @@ describe("past the day's ceiling", () => {
     await create({ ...reading, purpose: 'trading-decision', reader: undefined, tools: undefined });
     await create({ ...reading, purpose: 'chat', reader: undefined, tools: undefined });
     expect(sent).toHaveLength(2);
+  });
+});
+
+describe('WhatsApp on the middle model', () => {
+  const whatsapp = { purpose: 'whatsapp' as const, system: 'Reply.', messages: [{ role: 'user' as const, content: 'Hi' }], effort: 'low' as const, maxTokens: 500 };
+
+  it('asks the reply model with the prompt cache only, and counts it at half the main price', async () => {
+    const sent = api([message(REPLY_MODEL)]);
+    const answer = await create(whatsapp);
+    expect(answer.model).toBe(REPLY_MODEL);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ model: REPLY_MODEL, cache_control: { type: 'ephemeral' } });
+    expect(sent[0].fallbacks).toBeUndefined();
+    // 40,000 in at $2 and 1,000 out at $10 per million, plus two searches at a cent each.
+    expect(spentToday()).toBeCloseTo(0.08 + 0.01 + 0.02, 5);
+  });
+
+  it('lets the main model answer when the reply model turns the request down', async () => {
+    const sent = api([badRequest('model: claude-sonnet-5-5 is not available'), message(MODEL)]);
+    const answer = await create(whatsapp);
+    expect(answer.model).toBe(MODEL);
+    expect(sent.map((s) => s.model)).toEqual([REPLY_MODEL, MODEL]);
+  });
+
+  it('keeps everything else on the main model', async () => {
+    const sent = api([message(MODEL)]);
+    await create({ ...whatsapp, purpose: 'chat' as const });
+    expect(sent[0].model).toBe(MODEL);
   });
 });

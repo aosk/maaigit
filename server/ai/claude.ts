@@ -24,6 +24,13 @@ export const MODEL = 'claude-opus-5-5';
  * answers the user stays on MODEL. Chosen by the user on 2026-12-02 to keep the monthly cost down.
  */
 export const READER_MODEL = 'claude-haiku-5-5';
+/**
+ * The middle model for WhatsApp: the automatic replies in the user's voice and the inbox digest. Half MODEL's price per
+ * token and plenty for short replies. Chosen by the user on 2026-12-20. It is sent the prompt cache only (not the
+ * server-side fallback), and when it cannot take a request MODEL answers that one instead.
+ */
+export const REPLY_MODEL = 'claude-sonnet-5-5';
+const onReplyModel = (req: Request) => req.purpose === 'whatsapp';
 
 /** Present only when an API key is set; otherwise MAAI runs in demo mode. */
 // Every answer from Anthropic carries the key's current rate limits in its headers; keep the latest for the admin portal.
@@ -88,9 +95,9 @@ function toolsFor(req: Request, reader: boolean) {
   return req.tools.map((t) => ('type' in t && t.type && BASIC_TOOL[t.type] ? ({ ...t, type: BASIC_TOOL[t.type] } as unknown as ServerTool) : t));
 }
 
-function params(req: Request, reader = false) {
+function params(req: Request, reader = false, model = reader ? READER_MODEL : onReplyModel(req) ? REPLY_MODEL : MODEL) {
   return {
-    model: reader ? READER_MODEL : MODEL,
+    model,
     max_tokens: req.maxTokens,
     system: req.system,
     messages: req.messages,
@@ -273,7 +280,20 @@ export async function create(req: Request): Promise<Message> {
       return answer;
     }
   }
+  if (onReplyModel(req)) return answered(req, () => replyAnswer(req));
   return answered(req, () => withExtras(req.purpose, (extras) => api().create({ ...params(req), ...extras })));
+}
+
+/** A WhatsApp request on REPLY_MODEL; if that model turns it down as unknown or badly formed, MODEL answers it. */
+async function replyAnswer(req: Request): Promise<Message> {
+  try {
+    return await withExtras(req.purpose, () => api().create({ ...params(req), cache_control: EXTRAS.cache_control }));
+  } catch (error) {
+    const refused = (error instanceof Anthropic.NotFoundError || error instanceof Anthropic.BadRequestError) && !accountProblem(error);
+    if (!refused) throw error;
+    console.warn(`Claude ${REPLY_MODEL}: cannot take a ${req.purpose} request (${apiErrorMessage(error)}); the main model answers it.`);
+    return withExtras(req.purpose, (extras) => api().create({ ...params(req, false, MODEL), ...extras }));
+  }
 }
 
 /**
