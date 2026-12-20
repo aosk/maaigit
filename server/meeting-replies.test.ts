@@ -37,6 +37,7 @@ beforeEach(() => {
   state.waBudget = undefined;
   state.contacts = [];
   state.addressBook = { cards: [] };
+  state.profile = { enabled: true, facts: [] };
   state.replyMode = 'smart';
   state.replyWaitSeconds = 0;
   state.replyRules = { knowContacts: true, shareBusy: true, quiet: [] };
@@ -135,5 +136,31 @@ describe('past the month\'s WhatsApp AI limit', () => {
     await vi.advanceTimersByTimeAsync(50);
     expect(create).not.toHaveBeenCalled();
     expect(replies()[0].text).toBe(fixedReply('Sara'));
+  });
+});
+
+describe('people who matter to the user', () => {
+  it('gives the reply what the user said about a saved contact, and the time of day', async () => {
+    state.contacts = [{ name: 'لجين', phone: PHONE }];
+    state.profile = { enabled: true, facts: [
+      { id: 'f1', text: 'زوجتي اسمها لجين', category: 'person', source: 'user', createdAt: NOW.toISOString(), updatedAt: NOW.toISOString(), uses: 0 },
+      { id: 'f2', text: 'أخوي فيصل يشتغل في جدة', category: 'person', source: 'user', createdAt: NOW.toISOString(), updatedAt: NOW.toISOString(), uses: 0 },
+    ] };
+    receiveFromBot({ messages: [wa('شلونك')] });
+    await vi.advanceTimersByTimeAsync(50);
+    const content = asked().messages[0].content;
+    expect(content).toMatch(/Who this is to him/);
+    expect(content).toContain('زوجتي اسمها لجين');
+    expect(content).not.toContain('فيصل');
+    expect(content).toMatch(/Now: Monday morning, 10:00 AM/);
+    expect(asked().system).toMatch(/never one fixed opening/);
+  });
+
+  it('tells a stranger nothing from those notes, even with the same name', async () => {
+    state.contacts = [];
+    state.profile = { enabled: true, facts: [{ id: 'f1', text: 'زوجتي اسمها سارة', category: 'person', source: 'user', createdAt: NOW.toISOString(), updatedAt: NOW.toISOString(), uses: 0 }] };
+    receiveFromBot({ messages: [wa('السلام عليكم')] });
+    await vi.advanceTimersByTimeAsync(50);
+    expect(asked().messages[0].content).not.toMatch(/Who this is to him|زوجتي/);
   });
 });

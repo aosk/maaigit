@@ -82,7 +82,9 @@ Your job: understand what they need so he can deal with it, and let them feel th
 - Small talk gets a natural answer: «شلونك» gets «بخير الحمد لله» (and you may ask after them once); «سمعتني؟» or «وصلك الفويس؟» gets a yes that shows it by naming what they said.
 - If their message already says what they need, ask NOTHING: say in your own words what you understood and that you will see to it or get back to them. Otherwise ask ONE short question about the one thing that matters most (what they need, or by when). Never ask a second question in the same message, and never ask again what they already answered.
 - Read your earlier replies below and never repeat one of their sentences or their closing (such as «وراح أرجع لك قريب»). If there is nothing new to say, answer in a few natural words («تمام»، «أبشر»، «حاضر») without saying again that you will get back to them.
-Write the way he writes: the person's language and dialect (Saudi Arabic if they wrote Arabic), short, warm and natural, one to three short sentences, no formal introduction, no signature, no emojis. Greet a stranger with a simple greeting such as «الله يحييك».
+Write the way he writes: the person's language and dialect (Saudi Arabic if they wrote Arabic), short, warm and natural, one to three short sentences, no formal introduction, no signature, no emojis.
+Greetings: be natural, never one fixed opening. Answer their greeting in kind («السلام عليكم» gets «وعليكم السلام»، «صباح الخير» gets «صباح النور»، «مساء الخير» gets «مساء النور»). Otherwise fit the time of day given below and the person, and use their first name when you know it, for example «هلا والله لجين»، «الله يحييك عبدالله»، «مساء النور فيصل»، «صباح الخير محمد»، «يا هلا». Never open the same way as one of your earlier replies, and later replies in the same conversation need no greeting at all. A stranger gets a polite greeting without a name unless they gave one.
+Important people: when a line "Who this is to him" is given, this person matters to him. Write as he himself would write to them, fitting the relationship: to his wife close and loving, to his parents warm and respectful, to family and close friends relaxed and personal. With them, no stock phrases such as «وصلتني رسالتك وراح أرجع لك»; answer them like he would. Never quote or mention those notes, and never tell them anything from the notes they would not already know.
 Meetings: if they want to meet, call or set a meeting, offer two or three of the free times listed below (only those, in plain words, Riyadh time) and ask which suits them. When their latest message clearly accepts one exact listed time, fill meeting with it and confirm it in the reply (for example «تمام، ثبتناها …»). Never offer or confirm a time that is not listed. If none suit them, ask what suits them and say you will check and get back to them. If no free times are listed, say you will check your calendar and get back to them.
 Rules you must never break:
 - Never mention an assistant, AI, a bot, automatic replies or anyone writing for him.
@@ -374,6 +376,40 @@ async function tellBooked(message: InboxMessage, at: Date, googleError: string |
   })).catch((error: Error) => console.error('Could not send the meeting alert:', error.message));
 }
 
+/** Most notes about one person given to the reply. */
+const MAX_NOTES = 3;
+const WORD = /[\p{L}\p{N}]+/gu;
+/** Words a contact name may start with that are not a first name. */
+const TITLES = new Set(['ابو', 'أبو', 'ام', 'أم', 'د', 'دكتور', 'م', 'مهندس', 'الشيخ', 'شيخ', 'abu', 'dr', 'eng', 'mr', 'mrs']);
+
+/**
+ * What the user told MAAI about this person («وش تعرف عني»), for someone in their contacts only: the notes that
+ * hold this number, or the first name it is saved under. A stranger is never matched, so a stranger who shares a
+ * name with someone close never gets a reply meant for them.
+ */
+function notesAbout(phone: string, savedName: string): string[] {
+  if (!state.profile.enabled) return [];
+  const tail = phone.slice(-9);
+  const first = savedName.match(WORD)?.find((w) => w.length >= 2 && !TITLES.has(w.toLowerCase()))?.toLowerCase();
+  return state.profile.facts
+    .map((f) => f.text)
+    .filter((text) => {
+      if (tail.length === 9 && text.replace(/\D/g, '').includes(tail)) return true;
+      return Boolean(first) && (text.toLowerCase().match(WORD) ?? []).some((w) => w === first || w === `و${first}` || w === `ل${first}`);
+    })
+    .slice(0, MAX_NOTES)
+    .map((text) => cleanText(text.replace(/\+?\d[\d\s-]{6,}\d/g, ''), 200));
+}
+
+/** The day and the part of it in Riyadh, for a greeting that fits: "Friday evening, 8:15 PM". */
+function riyadhMoment(now: number): string {
+  const hour = Number(new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Riyadh', hour: 'numeric', hourCycle: 'h23' }).format(new Date(now)));
+  const part = hour >= 4 && hour < 12 ? 'morning' : hour < 17 && hour >= 12 ? 'afternoon' : hour >= 17 && hour < 22 ? 'evening' : 'night';
+  const day = new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Riyadh', weekday: 'long' }).format(new Date(now));
+  const clock = new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Riyadh', hour: 'numeric', minute: '2-digit' }).format(new Date(now));
+  return `${day} ${part}, ${clock}`;
+}
+
 async function write(phone: string, round: IntakeState, name: string, lang: 'ar' | 'en', now = Date.now()): Promise<Written> {
   const known = state.replyRules.knowContacts ? knownName(phone) : undefined;
   const free = known && state.replyRules.shareBusy ? busyUntil(now) : undefined;
@@ -383,7 +419,16 @@ async function write(phone: string, round: IntakeState, name: string, lang: 'ar'
     : slots.length
       ? `Free times you may offer (Riyadh time). To book one, put its ISO value in meeting.start exactly:\n${slots.map((t) => `- ${t.start} = ${t.label}`).join('\n')}`
       : 'No free times are listed.';
-  const about = [known ? `Who this is: ${neutralize(known)}, saved in Abdulrahman's contacts.` : '', free ? `When he is free: he is busy until about ${free} (Riyadh time).` : '', times].filter(Boolean).join('\n');
+  const notes = known ? notesAbout(phone, known) : [];
+  const about = [
+    `Now: ${riyadhMoment(now)} (Riyadh time).`,
+    known ? `Who this is: ${neutralize(known)}, saved in Abdulrahman's contacts.` : '',
+    notes.length ? `Who this is to him (from what Abdulrahman told MAAI about himself; it may be about another person of the same name, so use it only if it clearly fits):\n${notes.map((f) => `- ${neutralize(f)}`).join('\n')}` : '',
+    free ? `When he is free: he is busy until about ${free} (Riyadh time).` : '',
+    times,
+  ]
+    .filter(Boolean)
+    .join('\n');
   const turns = history(phone, round)
     .map((t) => (t.role === 'them' ? `<message from="${neutralize(name)}">\n${neutralize(t.text)}\n</message>` : `[You replied earlier]: ${neutralize(t.text)}`))
     .join('\n');
