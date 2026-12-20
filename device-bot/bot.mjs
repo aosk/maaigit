@@ -62,7 +62,7 @@ const XAI_BASE = (process.env.XAI_BASE_URL || 'https://api.x.ai/v1').replace(/\/
 const SYNC_MS = Math.max(5, Number(process.env.SYNC_MINUTES) || 60) * 60_000;
 const DEVICE = 'WhatsApp bot';
 /** Shown in MAAI's server log, so it is clear which copy of the bot is running. */
-const VERSION = '2026-12-20a';
+const VERSION = '2026-12-20b';
 if (!/^https:\/\//.test(BASE) && !/^http:\/\/localhost(:\d+)?\//.test(BASE)) {
   const found = fs.readdirSync(HERE).filter((f) => f.startsWith('.env'));
   const where = !envUsed
@@ -159,7 +159,15 @@ const panel = {
   next: 0,
   /** Since the bot started (the log keeps only the last lines): messages in, replies out, voice notes, warnings. */
   counts: { in: 0, out: 0, voice: 0, problems: 0 },
+  /** MAAI's monthly limit on the WhatsApp AI, as MAAI last sent it. */
+  budget: null,
 };
+/** Keeps what MAAI says about the WhatsApp AI limit (only plain numbers and flags). */
+function keepBudget(b) {
+  if (!b || typeof b !== 'object') return;
+  const n = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
+  panel.budget = { month: String(b.month ?? '').slice(0, 7), spent: n(b.spent), first: n(b.first), second: n(b.second), stop: n(b.stop), max: n(b.max), cap: n(b.cap), approved: b.approved === true, paused: b.paused === true, needsApproval: b.needsApproval === true };
+}
 const PANEL_KEEP = 800;
 /** What a log line is about, for the panel's colours, filters and office. */
 function lineKind(text) {
@@ -290,6 +298,10 @@ main { min-height: 0; display: grid; gap: 12px; padding: 12px; grid-template-col
 .row .name { color: var(--soft); width: 92px; flex: none; font-size: 12px; }
 .row .val { font-weight: 600; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .row .when { color: var(--soft); font-size: 11px; white-space: nowrap; }
+.row.budget { flex-wrap: wrap; }
+.meter { position: relative; flex: 1 0 100%; height: 6px; border-radius: 3px; background: var(--line); }
+.meter i { position: absolute; inset: 0 auto 0 0; border-radius: 3px; background: var(--good); width: 0; transition: width .5s, background .5s; }
+.meter b { position: absolute; top: -2px; bottom: -2px; width: 2px; background: var(--soft); opacity: .6; }
 #chart-box svg { width: 100%; flex: 1; min-height: 60px; display: block; }
 .legend { display: flex; gap: 10px; flex-wrap: wrap; padding: 0 14px 10px; font-size: 11px; color: var(--soft); }
 .legend span { display: inline-flex; align-items: center; gap: 4px; } .legend i { width: 8px; height: 8px; border-radius: 2px; display: inline-block; }
@@ -387,6 +399,7 @@ main { min-height: 0; display: grid; gap: 12px; padding: 12px; grid-template-col
 <main>
   <section class="box" id="office" aria-label="المكتب: كل جزء من البوت موظف على مكتبه">
     <div class="banner bad" id="linkbanner" role="alert"></div>
+    <div class="banner bad" id="budgetbanner" role="alert"></div>
     <div class="banner warn" id="down" role="status">البوت يعيد التشغيل… المكتب يرجع لحاله خلال ثواني.</div>
     <svg viewBox="0 0 900 470" preserveAspectRatio="xMidYMid meet" id="scene" role="img" aria-labelledby="scene-title">
       <title id="scene-title">مكتب معي</title>
@@ -446,6 +459,7 @@ main { min-height: 0; display: grid; gap: 12px; padding: 12px; grid-template-col
         <div class="row"><span class="led" id="l-maai"></span><span class="name">الاتصال بمعي</span><span class="val" id="v-maai">…</span><span class="when" id="w-maai"></span></div>
         <div class="row"><span class="led" id="l-queue"></span><span class="name">الطابور</span><span class="val" id="v-queue">…</span><span class="when" id="w-sync"></span></div>
         <div class="row"><span class="led" id="l-grok"></span><span class="name">Grok</span><span class="val" id="v-grok">…</span></div>
+        <div class="row budget"><span class="led" id="l-budget"></span><span class="name">حد واتساب الذكي</span><span class="val" id="v-budget">…</span><span class="when" id="w-budget"></span><span class="meter" aria-hidden="true"><i id="m-budget"></i><b style="left:33.3%"></b><b style="left:50%"></b><b style="left:83.3%"></b></span></div>
       </div>
     </section>
     <section class="box" id="chart-box" aria-label="النشاط في آخر ساعة">
@@ -629,6 +643,16 @@ function show(s) {
   $('l-queue').className = 'led ' + (s.queue ? 'warn' : 'good');
   $('v-queue').textContent = s.queue ? s.queue + ' رسالة تنتظر الإرسال' : 'ما فيه انتظار';
   $('w-sync').textContent = 'آخر إرسال ' + ago(s.syncAt);
+  var bg = s.budget;
+  function d(n) { return '\u2066$' + (Math.round(n * 100) / 100).toFixed(2) + '\u2069'; }
+  if (bg && bg.max) {
+    var tone = bg.paused ? 'bad' : bg.spent >= bg.first ? 'warn' : 'good';
+    $('l-budget').className = 'led ' + tone;
+    $('v-budget').textContent = d(bg.spent) + ' من ' + d(bg.cap) + (bg.paused ? (bg.needsApproval ? ' · موقوف، يحتاج موافقتك في معي' : ' · موقوف لآخر الشهر') : '');
+    $('w-budget').textContent = 'تنبيه ' + bg.first + ' و' + bg.second + ' · يوقف ' + bg.stop + ' · أعلى ' + bg.max;
+    var m = $('m-budget'); m.style.width = Math.min(100, (bg.spent / bg.max) * 100) + '%'; m.style.background = 'var(--' + tone + ')';
+    var ticks = m.parentNode.querySelectorAll('b'); [bg.first, bg.second, bg.stop].forEach(function (v, i) { if (ticks[i]) ticks[i].style.left = (v / bg.max) * 100 + '%'; });
+  } else { $('v-budget').textContent = 'ينتظر من معي'; }
   $('l-grok').className = 'led ' + (s.grok ? 'good' : '');
   $('v-grok').textContent = s.grok || 'غير مفعّل (اختياري)';
   var lb = $('linkbanner');
@@ -638,6 +662,8 @@ function show(s) {
     if (s.code) { var cd = document.createElement('span'); cd.className = 'code'; cd.textContent = s.code.slice(0, 4) + '-' + s.code.slice(4); lb.append(cd); }
     lb.classList.add('show');
   } else lb.classList.remove('show');
+  var bb = $('budgetbanner');
+  if (bg && bg.paused) { bb.textContent = bg.needsApproval ? 'وقف الذكاء الاصطناعي لواتساب عند ' + d(bg.stop) + ' هذا الشهر. الردود بالرسالة الثابتة. للرفع إلى ' + d(bg.max) + ': وافق من معي ← الإدارة ← الاستخدام.' : 'وصل الذكاء الاصطناعي لواتساب الحد الأعلى ' + d(bg.max) + ' ووقف لآخر الشهر.'; bb.classList.toggle('show', s.wa !== 'link'); } else bb.classList.remove('show');
   $('restart').disabled = !restartable;
   $('restart').title = restartable ? 'يعيد تشغيل البوت بعد ما يخلّص اللي بيده' : 'شغّل البوت بـ npm start عشان يقدر يعيد تشغيل نفسه';
 }
@@ -782,6 +808,7 @@ function panelState(after, extra) {
     syncAt: panel.syncAt,
     commandsAt: panel.commandsAt,
     counts: panel.counts,
+    budget: panel.budget,
     ...extra(),
     lines: panel.lines.filter((l) => l.n > after),
   };
@@ -2044,6 +2071,7 @@ async function listenForCommands() {
     try {
       const r = await maai('GET', `/commands?wait=25&device=${encodeURIComponent(DEVICE)}`);
       panel.commandsAt = Date.now();
+      keepBudget(r.budget);
       newestIs(r.latest);
       await handle(r.commands);
     } catch (error) {
@@ -2064,6 +2092,7 @@ async function sync() {
       orderPhone = typeof out.orderPhone === 'string' ? out.orderPhone : '';
       if (Array.isArray(out.english)) englishPhones = new Set(out.english.filter((x) => typeof x === 'string').slice(0, 500));
       newestIs(out.latest);
+      keepBudget(out.budget);
       panel.syncAt = Date.now();
       queue = queue.slice(batch.length);
       for (const m of batch) queued.delete(m.id);

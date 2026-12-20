@@ -7,6 +7,7 @@ import { Keys, keysDue } from './Keys';
 import { Overview, markSeen } from './Overview';
 import { RenderUsage } from './RenderUsage';
 import { TokenUsage } from './TokenUsage';
+import { WhatsAppBudget } from './WhatsAppBudget';
 import { CloudUsage } from './CloudUsage';
 import { DeviceBot } from './DeviceBot';
 import { attentionCount, Health } from './Health';
@@ -228,6 +229,7 @@ export function Admin() {
               </div>
             </section>
           )}
+        {section === 'usage' && data?.whatsappBudget && <WhatsAppBudget budget={data.whatsappBudget} reload={() => load(true)} />}
         {section === 'usage' && data && <TokenUsage rows={data.usageLog} timeZone={data.status.location.timezone} allTime={data.usage} />}
         {section === 'usage' && data && <CloudUsage maaiThirtyDayTokens={data.usageLog.reduce((a, r) => a + r.input + r.cached + r.output, 0)} />}
 

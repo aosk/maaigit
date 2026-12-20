@@ -49,6 +49,7 @@ import type {
   TeamMember,
   TeamSettings,
   TeamsView,
+  WhatsAppBudget,
 } from '../shared/types';
 
 /** A new Asana task, as typed in a form. */
@@ -308,6 +309,7 @@ export const api = {
   sendBriefing: () => call<void>('POST', '/notify/briefing'),
   alerts: (since: string) => call<AppAlert[]>('GET', `/alerts?since=${encodeURIComponent(since)}`, undefined, true),
 
+  approveWhatsAppBudget: () => call<WhatsAppBudget>('POST', '/admin/whatsapp-budget/approve'),
   adminCloud: (refresh = false) => call<CloudUsage>('GET', `/admin/cloud${refresh ? '?refresh=1' : ''}`),
   adminKeys: () => call<ApiKeyView[]>('GET', '/admin/keys'),
   adminAddKey: (entry: Partial<ApiKeyEntry>) => call<ApiKeyView[]>('POST', '/admin/keys', entry),

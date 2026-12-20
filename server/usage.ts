@@ -32,6 +32,12 @@ const CACHE_READ = 0.1;
 /** Each web search Anthropic runs is charged on top of its tokens. */
 const SEARCH_USD = 0.01;
 
+/** Called after each request is counted (the WhatsApp limit listens here). */
+let spendWatcher: ((purpose: UsagePurpose, now: Date) => void) | undefined;
+export function watchSpend(fn: (purpose: UsagePurpose, now: Date) => void): void {
+  spendWatcher = fn;
+}
+
 /** The estimated cost of one answered request, in dollars. */
 export function costOf(model: string, usage: ApiUsage): number {
   const fresh = count(usage.input_tokens);
@@ -131,6 +137,7 @@ export function recordUsage(purpose: UsagePurpose, usage: ApiUsage, now = new Da
   const oldest = dayKey(new Date(now.getTime() - KEEP_DAYS * 86_400_000));
   state.usageLog = state.usageLog.filter((r) => r.day >= oldest);
   save();
+  spendWatcher?.(purpose, now);
 }
 
 /** An answer was reused from the cache instead of asking Claude again. */

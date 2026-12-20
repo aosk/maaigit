@@ -97,6 +97,8 @@ interface State {
   alerts: AppAlert[];
   /** When each WhatsApp number was last sent the automatic "received" note. */
   whatsappAcks: Record<string, string>;
+  /** This month's WhatsApp AI limit: which alerts went out, and when the higher limit was approved. */
+  waBudget?: { month: string; told: string[]; approved?: string };
   /** Sessions signed out on one device (an id, never the cookie), with when they would have expired anyway. */
   revokedSessions: Record<string, number>;
   /** Raised by Sign out: sessions signed before it no longer work (see server/auth.ts). */

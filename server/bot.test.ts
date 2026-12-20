@@ -298,7 +298,7 @@ describe('the fixed note', () => {
 describe('keeping the bot current', () => {
   it('tells the bot the newest version with every answer, and passes on a restart asked in Admin', async () => {
     const newest = /const VERSION = '([^']+)'/.exec(fs.readFileSync(new URL('../device-bot/bot.mjs', import.meta.url), 'utf8'))![1];
-    expect(JSON.parse((await asBot('GET', '/commands')).body)).toEqual({ commands: [], latest: newest });
+    expect(JSON.parse((await asBot('GET', '/commands')).body)).toMatchObject({ commands: [], latest: newest, budget: { stop: 25, max: 30 } });
     expect(JSON.parse((await asBot('POST', '/sync', { messages: [] })).body).latest).toBe(newest);
     expect((await raw(site.port, 'POST', '/api/admin/bot/restart', { body: '{}' })).status).toBe(401);
     expect((await asUser('POST', '/admin/bot/restart', {})).status).toBe(200);

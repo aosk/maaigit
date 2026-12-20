@@ -8,6 +8,7 @@ import { alertLink } from '../notify.js';
 import { fixVoiceNotes } from '../voice-fix.js';
 import { takeOrder, voiceFailed } from '../remote.js';
 import { state } from '../store.js';
+import { budgetStatus } from '../wa-budget.js';
 
 /**
  * The device bot's own door, /bot/v1, outside /api: the bot has no browser session, so instead of the
@@ -73,7 +74,7 @@ deviceApi.post('/sync', async (req, res, next) => {
     const delivered = receiveFromBot(req.body, Date.now(), (order) => takeOrder(order));
     // The order number goes back to the bot (its voice notes are orders); so do the numbers known to write English,
     // which the bot uses to choose the language a voice note is written out in.
-    res.json({ ...delivered, commands: takeCommands(), orderPhone: state.bot.orderPhone ?? '', english: state.teamMembers.filter((m) => m.lang === 'en').map((m) => m.phone), latest: latest() });
+    res.json({ ...delivered, commands: takeCommands(), orderPhone: state.bot.orderPhone ?? '', english: state.teamMembers.filter((m) => m.lang === 'en').map((m) => m.phone), latest: latest(), budget: budgetStatus() });
   } catch (error) {
     next(error);
   }
@@ -147,7 +148,7 @@ deviceApi.get('/commands', async (req, res) => {
   const wait = Math.min(Math.max(Number(req.query.wait) || 0, 0), 25) * 1000;
   // The response (not the request) closing early means the bot hung up.
   const commands = await waitForCommands(wait, (gone) => res.on('close', gone));
-  if (!res.headersSent && !res.writableEnded) res.json({ commands, latest: latest() });
+  if (!res.headersSent && !res.writableEnded) res.json({ commands, latest: latest(), budget: budgetStatus() });
 });
 
 /** What happened with one command: {"ok": true|false, "output": "..."}. */

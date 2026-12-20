@@ -524,6 +524,24 @@ export interface RenderUsage {
   };
 }
 
+/** The monthly limit on what the AI costs for WhatsApp (estimated dollars). */
+export interface WhatsAppBudget {
+  /** YYYY-MM. */
+  month: string;
+  spent: number;
+  /** Told at `first` and `second`; stops at `stop` until approved, then at `max`. */
+  first: number;
+  second: number;
+  stop: number;
+  max: number;
+  /** Where it stops now: `stop`, or `max` once approved. */
+  cap: number;
+  approved: boolean;
+  paused: boolean;
+  /** Stopped at `stop`, waiting for the user to agree to `max`. */
+  needsApproval: boolean;
+}
+
 export interface AdminOverview {
   counts: {
     events: number;
@@ -541,6 +559,7 @@ export interface AdminOverview {
   usage: { inputTokens: number; outputTokens: number; requests: number };
   /** Claude use per day and feature, the last 30 days. */
   usageLog: UsageRow[];
+  whatsappBudget: WhatsAppBudget;
 }
 
 /** Which alerts MAAI sends. */

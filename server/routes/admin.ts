@@ -6,6 +6,7 @@ import { healthReport } from '../health.js';
 import { allEvents, audit, state } from '../store.js';
 import { status } from '../status.js';
 import { recentUsage } from '../usage.js';
+import { approveTopLimit, budgetStatus } from '../wa-budget.js';
 import { cloudUsage } from '../anthropic-usage.js';
 import { renderUsage } from '../render-usage.js';
 import { KeyInputError, addKey, keysView, removeKey, updateKey } from '../keys.js';
@@ -33,9 +34,13 @@ admin.get('/admin', (_req, res) => {
     status: status(),
     usage: state.usage,
     usageLog: recentUsage(30),
+    whatsappBudget: budgetStatus(),
   };
   res.json(overview);
 });
+
+/** The user agrees to let the WhatsApp AI go on to the top limit this month. */
+admin.post('/admin/whatsapp-budget/approve', (_req, res) => res.json(approveTopLimit()));
 
 /** What Anthropic reports for the key MAAI uses: rate limits, and tokens and cost when an Admin API key is available. */
 admin.get('/admin/cloud', wrap(async (req, res) => res.json(await cloudUsage({ force: req.query.refresh === '1' }))));

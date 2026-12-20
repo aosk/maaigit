@@ -7,6 +7,7 @@ import { mirrorToGoogle } from './gwrite.js';
 import { bookable, freeSlots, slotLabel } from './meeting-slots.js';
 import { agentEnabled, allEvents, audit, id, save, state, type IntakeState } from './store.js';
 import { claimAck, fixedReply } from './whatsapp.js';
+import { whatsappAiAllowed } from './wa-budget.js';
 
 /**
  * MAAI's own first answer to someone who writes on WhatsApp, written as the user himself (first person, no
@@ -259,7 +260,8 @@ async function answerNow(message: InboxMessage, send: (text: string) => void, no
 
     let text: string;
     let result: Written | null = null;
-    if (state.replyMode === 'smart' && client) {
+    // Past the month's WhatsApp AI limit the fixed note goes out instead (it costs nothing).
+    if (state.replyMode === 'smart' && client && whatsappAiAllowed(new Date(now))) {
       result = await write(phone, round, message.from, lang, now).catch((error: Error) => {
         console.error('The AI first reply failed:', error.message);
         failed('replies', error);

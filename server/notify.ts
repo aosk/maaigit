@@ -258,6 +258,11 @@ export async function alertHealth(key: string, text: (lang: Lang) => Text): Prom
   await deliver({ key, kind: 'health', text }, '/#/admin');
 }
 
+/** The WhatsApp AI limit: always told, opening Admin → Usage where the higher limit is approved. */
+export async function alertBudget(key: string, text: (lang: Lang) => Text): Promise<void> {
+  await deliver({ key, kind: 'health', text }, '/#/admin/usage');
+}
+
 /** A key about to expire (or expired): told even with health alerts off, since a key that lapses stops a service. Opens Admin → Keys. */
 export async function alertKey(key: string, text: (lang: Lang) => Text): Promise<void> {
   await deliver({ key, kind: 'health', text }, '/#/admin/audit');

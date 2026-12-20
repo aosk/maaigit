@@ -3,6 +3,7 @@ import { config } from '../config.js';
 import { agentEnabled, state } from '../store.js';
 import { canAnswer, pruneWhatsApp } from '../whatsapp.js';
 import { canSendByBot, pruneBotMessages } from '../bot.js';
+import { whatsappAiAllowed } from '../wa-budget.js';
 import { client, create, textOf } from './claude.js';
 import { dayTime, withContext } from './context.js';
 import { remember } from './memo.js';
@@ -80,6 +81,9 @@ export async function digestWhatsApp(lang: Lang): Promise<WhatsAppDigest> {
 
   if (!list.length) {
     return { ...base, source: client ? 'claude' : 'demo', summary: ar ? `لا رسائل واتساب خلال آخر ${keepDays} أيام.` : `No WhatsApp messages in the last ${keepDays} days.`, threads: [] };
+  }
+  if (client && !whatsappAiAllowed()) {
+    return { ...base, source: 'demo', summary: ar ? `${list.length} محادثات. التلخيص موقوف: وصل استخدام الذكاء الاصطناعي لواتساب حد هذا الشهر (الإدارة ← الاستخدام).` : `${list.length} conversations. Summaries are paused: WhatsApp AI reached this month's limit (Admin → Usage).`, threads: list };
   }
   if (!client) {
     return { ...base, source: 'demo', summary: ar ? `${list.length} محادثات. أضف مفتاح Claude لتلخيصها وترتيبها.` : `${list.length} conversations. Add a Claude API key to have them summarised and ranked.`, threads: list };

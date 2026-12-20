@@ -11,6 +11,7 @@ import { clearInbound } from './inbound';
 import { dropWaitingReplies, whyNot } from './intake';
 import { bookable, freeSlots } from './meeting-slots';
 import { state } from './store';
+import { fixedReply } from './whatsapp';
 
 const PHONE = '966522222222';
 const NOW = new Date('2026-11-16T07:00:00Z'); // Monday 10:00 in Riyadh
@@ -32,6 +33,8 @@ beforeEach(() => {
   state.intake = {};
   state.whatsappAcks = {};
   state.events = [];
+  state.usageLog = [];
+  state.waBudget = undefined;
   state.contacts = [];
   state.addressBook = { cards: [] };
   state.replyMode = 'smart';
@@ -122,5 +125,15 @@ describe('asking whether it is really the user', () => {
     expect(replies()).toEqual([]);
     expect(whyNot({ id: 'x', from: 'Sara', phone: PHONE, channel: 'whatsapp', via: 'bot', text: 'hi', receivedAt: NOW.toISOString(), replied: false })).toMatch(/really you/);
     expect(asked().system).toMatch(/never claim to be human/);
+  });
+});
+
+describe('past the month\'s WhatsApp AI limit', () => {
+  it('asks the AI nothing and sends the fixed note instead', async () => {
+    state.usageLog = [{ day: '2026-11-16', purpose: 'whatsapp', input: 0, cached: 0, output: 0, requests: 9, cost: 25.5 }];
+    receiveFromBot({ messages: [wa('السلام عليكم')] });
+    await vi.advanceTimersByTimeAsync(50);
+    expect(create).not.toHaveBeenCalled();
+    expect(replies()[0].text).toBe(fixedReply('Sara'));
   });
 });
