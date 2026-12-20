@@ -62,7 +62,7 @@ const XAI_BASE = (process.env.XAI_BASE_URL || 'https://api.x.ai/v1').replace(/\/
 const SYNC_MS = Math.max(5, Number(process.env.SYNC_MINUTES) || 60) * 60_000;
 const DEVICE = 'WhatsApp bot';
 /** Shown in MAAI's server log, so it is clear which copy of the bot is running. */
-const VERSION = '2026-12-17b';
+const VERSION = '2026-12-20a';
 if (!/^https:\/\//.test(BASE) && !/^http:\/\/localhost(:\d+)?\//.test(BASE)) {
   const found = fs.readdirSync(HERE).filter((f) => f.startsWith('.env'));
   const where = !envUsed
@@ -142,7 +142,7 @@ process.on('exit', () => {
 
 /**
  * A small page on this computer only (http://127.0.0.1:4747, PANEL_PORT in .env; PANEL=off to turn it off): how
- * the bot is doing, its log as it is written, and buttons to restart it or deliver now. It opens by itself in its
+ * the bot is doing, its log as it is written, and buttons to restart it or deliver now. It opens by itself, full screen, in its
  * own window once after the computer starts (PANEL_OPEN=off to stop that). It answers only this computer, and
  * its buttons only the page it served (a token per run), so no website can press them.
  */
@@ -157,8 +157,21 @@ const panel = {
   commandsAt: 0,
   lines: [],
   next: 0,
+  /** Since the bot started (the log keeps only the last lines): messages in, replies out, voice notes, warnings. */
+  counts: { in: 0, out: 0, voice: 0, problems: 0 },
 };
 const PANEL_KEEP = 800;
+/** What a log line is about, for the panel's colours, filters and office. */
+function lineKind(text) {
+  if (/^New message from|^Caught \d+ message/.test(text)) return 'in';
+  if (/^Sent to |^Sent .+ to your own WhatsApp/.test(text)) return 'out';
+  if (/voice|speech model/i.test(text)) return 'voice';
+  if (/^(Task: |Action \S+: |Opened )/.test(text)) return 'task';
+  if (/updat|newer bot|restart|starting it again|stopping/i.test(text)) return 'update';
+  if (/MAAI|commands|Delivery failed|internet/i.test(text)) return 'maai';
+  if (/WhatsApp|chats|link|browser|scan this/i.test(text)) return 'wa';
+  return 'other';
+}
 const plain = (text) => String(text).replace(/\x1b\[[0-9;]*m/g, '');
 for (const level of ['log', 'warn', 'error']) {
   const original = console[level].bind(console);
@@ -169,7 +182,13 @@ for (const level of ['log', 'warn', 'error']) {
     const text = plain(parts.map((a) => (typeof a === 'string' ? a : a instanceof Error ? a.message : JSON.stringify(a))).join(' '));
     for (const line of text.split('\n')) {
       if (!line.trim()) continue;
-      panel.lines.push({ n: panel.next++, at: Date.now(), level: level === 'log' && /⚠/.test(line) ? 'warn' : level === 'log' && /✗/.test(line) ? 'error' : level, text: line.slice(0, 2000) });
+      const lvl = level === 'log' && /⚠/.test(line) ? 'warn' : level === 'log' && /✗/.test(line) ? 'error' : level;
+      const kind = lineKind(line.trim());
+      panel.lines.push({ n: panel.next++, at: Date.now(), level: lvl, kind, text: line.slice(0, 2000) });
+      if (lvl !== 'log') panel.counts.problems++;
+      else if (kind === 'in' && /^New message from/.test(line.trim())) panel.counts.in++;
+      else if (kind === 'out') panel.counts.out++;
+      else if (kind === 'voice' && /^Wrote out a voice note/.test(line.trim())) panel.counts.voice++;
     }
     if (panel.lines.length > PANEL_KEEP) panel.lines.splice(0, panel.lines.length - PANEL_KEEP);
   };
@@ -184,172 +203,570 @@ const PANEL_MANIFEST = JSON.stringify({
   id: '/',
   name: 'بوت معي',
   short_name: 'بوت معي',
-  description: 'حالة بوت واتساب وسجله على هذا الجهاز',
+  description: 'مكتب بوت واتساب: الحالة والسجل على هذا الجهاز',
   lang: 'ar',
   dir: 'rtl',
   start_url: '/',
   scope: '/',
-  display: 'standalone',
-  background_color: '#f4f7f5',
-  theme_color: '#204c33',
+  display: 'fullscreen',
+  display_override: ['fullscreen', 'standalone'],
+  background_color: '#0c1511',
+  theme_color: '#0c1511',
   icons: [
     { src: '/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
     { src: '/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
   ],
 });
 
-function panelPage(token) {
-  return `<!doctype html>
+/**
+ * The panel's page: a live "office" where each part of the bot is someone at a desk (WhatsApp, voice notes, the
+ * outbox, and MAAI's server), status tiles, an activity chart and a coloured, searchable log. Written with
+ * String.raw, so the page's own script uses no backticks and no dollar-brace.
+ */
+const PANEL_PAGE = String.raw`<!doctype html>
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>بوت معي</title>
+<title>مكتب معي</title>
 <link rel="icon" href="/logo.svg" type="image/svg+xml">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/icon-192.png">
-<meta name="theme-color" content="#204c33">
+<meta name="theme-color" content="#0c1511">
 <style>
-:root { --bg: #f4f7f5; --card: #ffffff; --ink: #17241d; --soft: #5b6b62; --line: #dde5e0; --brand: #204c33; --mint: #75e0a7; --good: #1f8a4c; --warn: #a86200; --bad: #c0392b; --logbg: #0f1a14; --logink: #d7e5dc; }
-@media (prefers-color-scheme: dark) { :root { --bg: #0d1410; --card: #152019; --ink: #e6efe9; --soft: #9fb2a7; --line: #24332a; --good: #5fd08f; --warn: #f0b35a; --bad: #ff7b6b; --logbg: #08100b; } }
+:root {
+  --bg: #0c1511; --panel: #121e18; --panel2: #18271f; --line: #23362b; --ink: #e8f1ec; --soft: #93a89c; --brand: #204c33; --mint: #75e0a7;
+  --in: #5aa9ff; --out: #75e0a7; --voice: #c58cff; --maai: #4fd1c5; --task: #ffcf5a; --wa: #34c759; --update: #8fa3ff; --other: #93a89c;
+  --good: #3ddc84; --warn: #ffb547; --bad: #ff6b5e;
+  --wall: #172a20; --wall2: #1d3328; --floor: #101c16; --floorline: #1a2b22; --desk: #6b4f3a; --desktop: #8a6a4f; --screen: #0b2a1c;
+}
+@media (prefers-color-scheme: light) {
+  :root { --bg: #eef3f0; --panel: #ffffff; --panel2: #f5f8f6; --line: #dbe4df; --ink: #14211a; --soft: #5b6b62; --wall: #e3ede7; --wall2: #d6e5dc; --floor: #cfdcd4; --floorline: #c2d1c8; --screen: #13382a; --good: #1f9a52; --warn: #b86e00; --bad: #d23c2e; --in: #2a7ae2; --out: #1f9a6a; --voice: #8a4fd8; --maai: #128a80; --task: #a77a00; --wa: #1f9a52; --update: #4b5fd6; }
+}
 * { box-sizing: border-box; }
-body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif; }
-header { display: flex; align-items: center; gap: 12px; padding: 16px 20px; background: var(--brand); color: #fff; }
-header img { width: 40px; height: 40px; border-radius: 10px; box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.35); }
-header h1 { margin: 0; font-size: 20px; }
-header .sub { font-size: 13px; opacity: 0.8; }
-header .spacer { flex: 1; }
-header button { background: #fff; color: var(--brand); border-color: #fff; }
-main { max-width: 1100px; margin: 0 auto; padding: 16px; display: grid; gap: 16px; }
-.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
-.card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; }
-.card h2 { margin: 0 0 6px; font-size: 13px; color: var(--soft); font-weight: 600; }
-.state { display: flex; align-items: center; gap: 8px; font-size: 18px; font-weight: 700; }
-.dot { width: 10px; height: 10px; border-radius: 50%; background: var(--soft); flex: none; }
-.good .dot { background: var(--good); } .warn .dot { background: var(--warn); } .bad .dot { background: var(--bad); }
-.detail { color: var(--soft); font-size: 13px; margin-top: 4px; }
-.code { font: 700 28px ui-monospace, Menlo, Consolas, monospace; letter-spacing: 3px; direction: ltr; margin-top: 6px; }
-.actions { display: flex; flex-wrap: wrap; gap: 10px; }
-button { font: inherit; font-weight: 600; min-height: 44px; padding: 0 18px; border-radius: 10px; border: 1px solid var(--line); background: var(--card); color: var(--ink); cursor: pointer; }
+html, body { height: 100%; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.5 system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif; display: grid; grid-template-rows: auto 1fr; overflow: hidden; }
+button { font: inherit; font-weight: 600; min-height: 38px; padding: 0 14px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel2); color: var(--ink); cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+button:hover { border-color: var(--mint); }
 button.primary { background: var(--brand); border-color: var(--brand); color: #fff; }
-button:disabled { opacity: 0.5; cursor: default; }
-button:focus-visible { outline: 3px solid var(--mint); outline-offset: 2px; }
-.logbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; justify-content: space-between; }
-.logbar h2 { margin: 0; font-size: 16px; }
-.logbar label { display: inline-flex; align-items: center; gap: 6px; color: var(--soft); font-size: 14px; }
-#log { background: var(--logbg); color: var(--logink); border-radius: 14px; padding: 12px 14px; height: 52vh; min-height: 260px; overflow: auto; direction: ltr; text-align: left; font: 12.5px/1.55 ui-monospace, Menlo, Consolas, monospace; white-space: pre-wrap; word-break: break-word; }
-#log .t { color: #6f8a7a; margin-right: 8px; }
-#log .warn { color: #f0b35a; } #log .error { color: #ff7b6b; }
-.banner { background: #fff4e0; color: #6b3d00; border: 1px solid #f0c27a; border-radius: 12px; padding: 10px 14px; display: none; }
-.banner.show { display: block; }
-.msg { color: var(--soft); font-size: 13px; min-height: 1.5em; }
+button:disabled { opacity: 0.45; cursor: default; }
+button:focus-visible, input:focus-visible, .desk:focus-visible { outline: 3px solid var(--mint); outline-offset: 2px; }
+header { display: flex; align-items: center; gap: 12px; padding: 10px 16px; background: var(--panel); border-bottom: 1px solid var(--line); }
+header img { width: 36px; height: 36px; border-radius: 9px; }
+header h1 { margin: 0; font-size: 18px; }
+header .sub { color: var(--soft); font-size: 12px; }
+header .spacer { flex: 1; }
+.pill { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; background: var(--panel2); border: 1px solid var(--line); font-size: 12px; color: var(--soft); white-space: nowrap; }
+.pill b { color: var(--ink); font-weight: 600; }
+.led { width: 8px; height: 8px; border-radius: 50%; background: var(--soft); box-shadow: 0 0 0 3px color-mix(in srgb, currentColor 0%, transparent); flex: none; }
+.led.good { background: var(--good); box-shadow: 0 0 8px var(--good); } .led.warn { background: var(--warn); box-shadow: 0 0 8px var(--warn); } .led.bad { background: var(--bad); box-shadow: 0 0 8px var(--bad); animation: blink 1s infinite; }
+@keyframes blink { 50% { opacity: 0.3; } }
+main { min-height: 0; display: grid; gap: 12px; padding: 12px; grid-template-columns: minmax(0, 1.55fr) minmax(300px, 1fr); grid-template-rows: minmax(0, 1.3fr) minmax(0, 1fr); grid-template-areas: "office side" "log log"; }
+.box { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+.box > h2 { margin: 0; padding: 10px 14px 0; font-size: 13px; color: var(--soft); font-weight: 600; display: flex; align-items: center; gap: 8px; }
+#office { grid-area: office; position: relative; }
+#office svg { width: 100%; height: 100%; display: block; }
+#side { grid-area: side; display: flex; flex-direction: column; gap: 10px; min-height: 0; overflow: auto; }
+#log-box { grid-area: log; }
+#side > * { flex: none; }
+#side > #chart-box { flex: 1 0 150px; }
+.banner { position: absolute; inset: 10px 10px auto 10px; z-index: 3; padding: 10px 14px; border-radius: 12px; font-weight: 600; display: none; align-items: center; gap: 10px; flex-wrap: wrap; }
+.banner.show { display: flex; }
+.banner.bad { background: color-mix(in srgb, var(--bad) 18%, var(--panel)); border: 1px solid var(--bad); }
+.banner.warn { background: color-mix(in srgb, var(--warn) 18%, var(--panel)); border: 1px solid var(--warn); }
+.banner .code { font: 700 26px ui-monospace, Menlo, Consolas, monospace; letter-spacing: 4px; direction: ltr; background: var(--panel); padding: 2px 12px; border-radius: 8px; }
+.tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.tile { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 8px 12px 6px; position: relative; overflow: hidden; cursor: pointer; }
+.tile:hover { border-color: currentColor; }
+.tile .k { font-size: 12px; color: var(--soft); display: flex; align-items: center; gap: 6px; }
+.tile .k i { width: 9px; height: 9px; border-radius: 3px; background: currentColor; display: inline-block; }
+.tile .n { font-size: 22px; font-weight: 800; color: var(--ink); line-height: 1.15; font-variant-numeric: tabular-nums; }
+.tile .s { font-size: 11px; color: var(--soft); }
+.tile svg { position: absolute; inset: auto 0 0 0; width: 100%; height: 34px; opacity: 0.55; }
+.tile.bump .n { animation: bump 0.6s; }
+@keyframes bump { 30% { transform: scale(1.18); color: currentColor; } }
+.status { padding: 6px 12px 10px; display: grid; gap: 4px; }
+.row { display: flex; align-items: center; gap: 10px; padding: 5px 10px; border-radius: 10px; background: var(--panel2); }
+.row .name { color: var(--soft); width: 92px; flex: none; font-size: 12px; }
+.row .val { font-weight: 600; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row .when { color: var(--soft); font-size: 11px; white-space: nowrap; }
+#chart-box svg { width: 100%; flex: 1; min-height: 60px; display: block; }
+.legend { display: flex; gap: 10px; flex-wrap: wrap; padding: 0 14px 10px; font-size: 11px; color: var(--soft); }
+.legend span { display: inline-flex; align-items: center; gap: 4px; } .legend i { width: 8px; height: 8px; border-radius: 2px; display: inline-block; }
+.logbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+.logbar h2 { margin: 0; font-size: 14px; margin-inline-end: 6px; }
+.search { flex: 1 1 200px; min-width: 160px; max-width: 340px; height: 36px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel2); color: var(--ink); padding: 0 12px; font: inherit; }
+.chips { display: flex; gap: 6px; flex-wrap: wrap; }
+.chip { min-height: 30px; padding: 0 10px; border-radius: 999px; font-size: 12px; font-weight: 600; background: transparent; }
+.chip[aria-pressed="true"] { background: color-mix(in srgb, currentColor 18%, transparent); border-color: currentColor; }
+.chip .c { color: var(--soft); font-weight: 500; }
+.tog { display: inline-flex; align-items: center; gap: 6px; color: var(--soft); font-size: 12px; }
+#log { flex: 1; overflow: auto; direction: ltr; text-align: left; font: 12.5px/1.6 ui-monospace, Menlo, Consolas, monospace; padding: 6px 0; }
+.l { display: grid; grid-template-columns: 76px 88px 1fr; gap: 10px; padding: 2px 14px; border-left: 3px solid transparent; align-items: start; }
+.l:hover { background: var(--panel2); }
+.l .t { color: var(--soft); font-variant-numeric: tabular-nums; }
+.l .tag { font: 600 11px system-ui, sans-serif; padding: 1px 8px; border-radius: 999px; text-align: center; color: var(--bg); align-self: center; direction: rtl; }
+.l .x { white-space: pre-wrap; word-break: break-word; }
+.l.warn { border-left-color: var(--warn); background: color-mix(in srgb, var(--warn) 7%, transparent); }
+.l.error { border-left-color: var(--bad); background: color-mix(in srgb, var(--bad) 10%, transparent); }
+.l.warn .x { color: var(--warn); } .l.error .x { color: var(--bad); }
+.l.new { animation: arrive 1.2s; }
+@keyframes arrive { from { background: color-mix(in srgb, var(--mint) 25%, transparent); } }
+.l mark { background: var(--task); color: #000; border-radius: 3px; }
+.minute { color: var(--soft); font: 600 11px system-ui, sans-serif; padding: 8px 14px 2px; opacity: 0.7; }
+.empty { color: var(--soft); padding: 24px; text-align: center; font-family: system-ui, sans-serif; }
+#toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%) translateY(120px); background: var(--panel); border: 1px solid var(--line); padding: 10px 16px; border-radius: 12px; transition: transform 0.3s; z-index: 10; box-shadow: 0 10px 30px rgba(0,0,0,.35); }
+#toast.show { transform: translateX(-50%) translateY(0); }
+/* The office */
+.wall { fill: var(--wall); } .wall2 { fill: var(--wall2); } .floor { fill: var(--floor); } .fl { stroke: var(--floorline); stroke-width: 1; }
+.desk { cursor: pointer; }
+.desk .top { fill: var(--desktop); } .desk .leg { fill: var(--desk); }
+.desk .mon { fill: #263a30; } .desk .scr { fill: var(--screen); transition: fill 0.4s; }
+.desk .skin { fill: #d9a57a; } .desk .hair { fill: #2b211b; } .desk .shirt { transition: fill 0.4s; }
+.desk .plate { fill: var(--panel); stroke: var(--line); }
+.desk .nm { fill: var(--ink); font: 700 15px system-ui, sans-serif; text-anchor: middle; }
+.desk .st { fill: var(--soft); font: 12px system-ui, sans-serif; text-anchor: middle; }
+.desk .lamp { transition: fill 0.4s; }
+.desk:hover .plate, .desk:focus .plate { stroke: var(--mint); }
+.desk.picked .plate { stroke: var(--mint); stroke-width: 2.5; }
+.desk .hand { transform-box: fill-box; }
+.desk.busy .hand.a { animation: type 0.28s infinite alternate; } .desk.busy .hand.b { animation: type 0.28s 0.14s infinite alternate; }
+@keyframes type { to { transform: translateY(-5px); } }
+.desk.busy .scr { fill: #1d6b47; }
+.desk.busy .code-line { animation: scroll 1.2s linear infinite; }
+@keyframes scroll { from { transform: translateY(0); } to { transform: translateY(-8px); } }
+.desk .head { transform-box: fill-box; transform-origin: 50% 100%; transition: transform 0.6s; }
+.desk.sleep .head { transform: rotate(18deg) translate(4px, 4px); }
+.desk .zz { opacity: 0; font: 700 14px system-ui, sans-serif; fill: var(--soft); }
+.desk.sleep .zz { animation: zz 2.4s infinite; }
+@keyframes zz { 0% { opacity: 0; transform: translate(0, 0); } 30% { opacity: 1; } 100% { opacity: 0; transform: translate(14px, -26px); } }
+.desk .alert { opacity: 0; }
+.desk.alarm .alert { opacity: 1; animation: blink 0.8s infinite; }
+.desk.alarm .scr { fill: #5a1a16; }
+.bubble { transition: opacity 0.3s; }
+.bubble rect { fill: var(--panel); stroke: var(--line); }
+.bubble text { fill: var(--ink); font: 600 12px system-ui, sans-serif; text-anchor: middle; }
+.rack .body { fill: #1e2b25; stroke: #34483e; }
+.rack .slot { fill: #121b17; }
+.rack .led2 { fill: #27443a; transition: fill 0.3s; }
+.rack.good .led2:nth-child(odd) { fill: var(--good); animation: blink 1.3s infinite; } .rack.good .led2:nth-child(even) { fill: var(--good); animation: blink 0.9s 0.3s infinite; }
+.rack.warn .led2 { fill: var(--warn); animation: blink 2s infinite; } .rack.bad .led2 { fill: var(--bad); animation: blink 0.6s infinite; }
+.rack .nm { fill: var(--ink); font: 700 15px system-ui, sans-serif; text-anchor: middle; }
+.rack .st { fill: var(--soft); font: 12px system-ui, sans-serif; text-anchor: middle; }
+.cable { fill: none; stroke: var(--line); stroke-width: 3; stroke-dasharray: 2 6; }
+.cable.flow { stroke: var(--maai); animation: flow 1s linear infinite; }
+@keyframes flow { to { stroke-dashoffset: -16; } }
+.offline .desk, .offline .rack { filter: grayscale(1) brightness(0.6); }
+.env { pointer-events: none; }
+.wave { fill: none; stroke: var(--voice); stroke-width: 3; stroke-linecap: round; opacity: 0; }
+.desk.listening .wave { animation: wave 1s infinite; }
+@keyframes wave { 0% { opacity: 0; transform: scale(0.6); } 40% { opacity: 1; } 100% { opacity: 0; transform: scale(1.3); } }
+.pile rect { fill: #f3efe6; stroke: #cfc7b4; }
+.sky { transition: fill 2s; }
+@media (max-width: 980px) {
+  body { overflow: auto; display: block; }
+  main { grid-template-columns: 1fr; grid-template-rows: 380px auto 520px; grid-template-areas: "office" "side" "log"; }
+  #side { overflow: visible; }
+  .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 </style>
 </head>
 <body>
 <header>
   <img src="/logo.svg" alt="">
-  <div><h1>بوت معي</h1><div class="sub" id="sub">واتساب على هذا الجهاز</div></div>
+  <div><h1>مكتب معي</h1><div class="sub" id="sub">واتساب على هذا الجهاز</div></div>
+  <span class="pill" id="p-up"><span class="led good"></span><span>شغال من <b id="uptime">…</b></span></span>
   <div class="spacer"></div>
+  <span class="pill" id="clock-pill"><b id="now">…</b></span>
+  <button id="sync" type="button" title="يرسل الرسائل المنتظرة لمعي الحين">⇪ أرسل الحين</button>
+  <button class="primary" id="restart" type="button">↻ إعادة تشغيل</button>
+  <button id="full" type="button" title="ملء الشاشة (F)">⛶</button>
   <button id="install" type="button" hidden>تثبيت كتطبيق</button>
 </header>
 <main>
-  <div class="banner" id="down" role="status">البوت يعيد التشغيل… الصفحة ترجع لحالها خلال ثواني.</div>
-  <section class="cards" aria-label="الحالة">
-    <div class="card" id="c-bot"><h2>البوت</h2><div class="state"><span class="dot"></span><span class="v">…</span></div><div class="detail"></div></div>
-    <div class="card" id="c-wa"><h2>واتساب</h2><div class="state"><span class="dot"></span><span class="v">…</span></div><div class="detail"></div></div>
-    <div class="card" id="c-maai"><h2>الاتصال بمعي</h2><div class="state"><span class="dot"></span><span class="v">…</span></div><div class="detail"></div></div>
-    <div class="card" id="c-queue"><h2>الرسائل</h2><div class="state"><span class="dot"></span><span class="v">…</span></div><div class="detail"></div></div>
+  <section class="box" id="office" aria-label="المكتب: كل جزء من البوت موظف على مكتبه">
+    <div class="banner bad" id="linkbanner" role="alert"></div>
+    <div class="banner warn" id="down" role="status">البوت يعيد التشغيل… المكتب يرجع لحاله خلال ثواني.</div>
+    <svg viewBox="0 0 900 470" preserveAspectRatio="xMidYMid meet" id="scene" role="img" aria-labelledby="scene-title">
+      <title id="scene-title">مكتب معي</title>
+      <defs>
+        <linearGradient id="skyg" x1="0" y1="0" x2="0" y2="1"><stop id="sky1" offset="0" stop-color="#7ec8ff"/><stop id="sky2" offset="1" stop-color="#d9f1ff"/></linearGradient>
+        <g id="envelope"><rect x="-13" y="-9" width="26" height="18" rx="3" fill="#fff" stroke="#9aa"/><path d="M-13 -8 L0 2 L13 -8" fill="none" stroke="#9aa" stroke-width="1.5"/></g>
+      </defs>
+      <rect class="wall" x="-800" y="-400" width="2500" height="625"/>
+      <rect class="wall2" x="-800" y="205" width="2500" height="20"/>
+      <rect class="floor" x="-800" y="225" width="2500" height="600"/>
+      <g id="floorlines"></g>
+      <!-- window: messages come and go through it -->
+      <g transform="translate(40 30)">
+        <rect x="-6" y="-6" width="192" height="132" rx="8" fill="#3a2c22"/>
+        <rect class="sky" x="0" y="0" width="180" height="120" rx="4" fill="url(#skyg)"/>
+        <circle id="sun" cx="140" cy="34" r="14" fill="#ffd34d"/>
+        <path d="M0 96 L30 70 L52 84 L84 52 L120 88 L150 66 L180 90 L180 120 L0 120 Z" fill="#2f5d47" opacity="0.8"/>
+        <rect x="88" y="0" width="4" height="120" fill="#3a2c22"/><rect x="0" y="58" width="180" height="4" fill="#3a2c22"/>
+        <text x="90" y="146" text-anchor="middle" fill="var(--soft)" font-size="12">واتساب</text>
+      </g>
+      <!-- wall clock -->
+      <g transform="translate(450 82)">
+        <circle r="40" fill="var(--panel)" stroke="var(--line)" stroke-width="4"/>
+        <g id="ticks"></g>
+        <line id="hh" x1="0" y1="0" x2="0" y2="-20" stroke="var(--ink)" stroke-width="4" stroke-linecap="round"/>
+        <line id="mh" x1="0" y1="0" x2="0" y2="-30" stroke="var(--ink)" stroke-width="3" stroke-linecap="round"/>
+        <line id="sh" x1="0" y1="4" x2="0" y2="-32" stroke="var(--bad)" stroke-width="1.5"/>
+        <circle r="3" fill="var(--ink)"/>
+      </g>
+      <!-- poster -->
+      <g transform="translate(590 40)"><rect width="96" height="96" rx="14" fill="#204c33"/><image href="/logo.svg" x="8" y="8" width="80" height="80"/></g>
+      <!-- cables to the server -->
+      <path id="cab-wa" class="cable" d="M210 330 C 400 440, 640 440, 790 360"/>
+      <path id="cab-out" class="cable" d="M640 330 C 700 380, 740 380, 790 330"/>
+      <!-- server rack: MAAI -->
+      <g class="rack" id="rack" transform="translate(800 120)" tabindex="0" role="button" aria-label="الاتصال بمعي">
+        <rect class="body" x="-38" y="0" width="76" height="240" rx="8"/>
+        <g id="slots"></g>
+        <rect class="plate" x="-56" y="252" width="112" height="46" rx="10" fill="var(--panel)" stroke="var(--line)"/>
+        <text class="nm" x="0" y="272">معي</text><text class="st" x="0" y="290" id="rack-st">…</text>
+      </g>
+      <g id="desks"></g>
+      <g id="flying"></g>
+    </svg>
   </section>
-  <section class="actions" aria-label="إجراءات">
-    <button class="primary" id="restart" type="button">إعادة تشغيل البوت</button>
-    <button id="sync" type="button">أرسل الرسائل الحين</button>
-    <span class="msg" id="msg" role="status" aria-live="polite"></span>
-  </section>
-  <section class="card" aria-label="السجل">
+  <aside id="side">
+    <div class="tiles">
+      <div class="tile" data-kind="in" style="color: var(--in)"><div class="k"><i></i>رسائل وصلت</div><div class="n" id="n-in">0</div><div class="s">منذ التشغيل</div><svg viewBox="0 0 60 20" preserveAspectRatio="none"><path id="sp-in" fill="currentColor"/></svg></div>
+      <div class="tile" data-kind="out" style="color: var(--out)"><div class="k"><i></i>ردود أُرسلت</div><div class="n" id="n-out">0</div><div class="s">منذ التشغيل</div><svg viewBox="0 0 60 20" preserveAspectRatio="none"><path id="sp-out" fill="currentColor"/></svg></div>
+      <div class="tile" data-kind="voice" style="color: var(--voice)"><div class="k"><i></i>رسائل صوتية</div><div class="n" id="n-voice">0</div><div class="s">منذ التشغيل</div><svg viewBox="0 0 60 20" preserveAspectRatio="none"><path id="sp-voice" fill="currentColor"/></svg></div>
+      <div class="tile" data-kind="problems" style="color: var(--bad)"><div class="k"><i></i>تنبيهات ومشاكل</div><div class="n" id="n-problems">0</div><div class="s">منذ التشغيل</div><svg viewBox="0 0 60 20" preserveAspectRatio="none"><path id="sp-problems" fill="currentColor"/></svg></div>
+    </div>
+    <section class="box" aria-label="الحالة">
+      <h2>الحالة</h2>
+      <div class="status">
+        <div class="row"><span class="led" id="l-wa"></span><span class="name">واتساب</span><span class="val" id="v-wa">…</span></div>
+        <div class="row"><span class="led" id="l-maai"></span><span class="name">الاتصال بمعي</span><span class="val" id="v-maai">…</span><span class="when" id="w-maai"></span></div>
+        <div class="row"><span class="led" id="l-queue"></span><span class="name">الطابور</span><span class="val" id="v-queue">…</span><span class="when" id="w-sync"></span></div>
+        <div class="row"><span class="led" id="l-grok"></span><span class="name">Grok</span><span class="val" id="v-grok">…</span></div>
+      </div>
+    </section>
+    <section class="box" id="chart-box" aria-label="النشاط في آخر ساعة">
+      <h2>النشاط · آخر ٦٠ دقيقة</h2>
+      <svg id="chart" viewBox="0 0 600 120" preserveAspectRatio="none" role="img" aria-label="عدد الأحداث في كل دقيقة"></svg>
+      <div class="legend"><span><i style="background:var(--in)"></i>وصلت</span><span><i style="background:var(--out)"></i>أُرسلت</span><span><i style="background:var(--voice)"></i>صوت</span><span><i style="background:var(--maai)"></i>معي</span><span><i style="background:var(--bad)"></i>مشاكل</span></div>
+    </section>
+  </aside>
+  <section class="box" id="log-box" aria-label="السجل">
     <div class="logbar">
       <h2>السجل</h2>
-      <div class="actions">
-        <label><input type="checkbox" id="only"> المشاكل فقط</label>
-        <label><input type="checkbox" id="follow" checked> تابع الجديد</label>
-        <button id="copy" type="button">نسخ السجل</button>
-      </div>
+      <input class="search" id="q" type="search" placeholder="ابحث في السجل… ( / )" aria-label="ابحث في السجل">
+      <div class="chips" id="chips" role="group" aria-label="نوع السطور"></div>
+      <span class="spacer" style="flex:1"></span>
+      <label class="tog"><input type="checkbox" id="follow" checked> تابع الجديد</label>
+      <button id="copy" type="button">نسخ</button>
     </div>
-    <div id="log" tabindex="0" aria-label="سطور السجل"></div>
+    <div id="log" tabindex="0" aria-label="سطور السجل" aria-live="off"></div>
   </section>
 </main>
+<div id="toast" role="status" aria-live="polite"></div>
 <script>
-const TOKEN = ${JSON.stringify(token)};
-let after = -1, lines = [], restartable = false, failures = 0;
-const $ = (id) => document.getElementById(id);
-const ago = (ms) => { if (!ms) return 'ما صار'; const s = Math.round((Date.now() - ms) / 1000); if (s < 60) return 'قبل ' + s + ' ثانية'; const m = Math.round(s / 60); if (m < 60) return 'قبل ' + m + ' دقيقة'; const h = Math.round(m / 60); return h < 48 ? 'قبل ' + h + ' ساعة' : 'قبل ' + Math.round(h / 24) + ' يوم'; };
-const since = (ms) => { const m = Math.round((Date.now() - ms) / 60000); if (m < 60) return m + ' دقيقة'; const h = Math.floor(m / 60); return h < 48 ? h + ' ساعة' : Math.floor(h / 24) + ' يوم'; };
-function card(id, tone, value, detail, extra) {
-  const c = $(id); c.className = 'card ' + tone; c.querySelector('.v').textContent = value;
-  const d = c.querySelector('.detail'); d.textContent = detail || '';
-  if (extra) { const e = document.createElement('div'); e.className = 'code'; e.textContent = extra; d.appendChild(e); }
+var TOKEN = __PANEL_TOKEN__, KEEP = __PANEL_KEEP__;
+var KINDS = {
+  all: { ar: 'الكل', color: 'var(--ink)' },
+  in: { ar: 'وصلت', color: 'var(--in)' },
+  out: { ar: 'أُرسلت', color: 'var(--out)' },
+  voice: { ar: 'صوت', color: 'var(--voice)' },
+  maai: { ar: 'معي', color: 'var(--maai)' },
+  wa: { ar: 'واتساب', color: 'var(--wa)' },
+  task: { ar: 'مهام', color: 'var(--task)' },
+  update: { ar: 'تحديث', color: 'var(--update)' },
+  other: { ar: 'عام', color: 'var(--other)' },
+  problems: { ar: 'المشاكل', color: 'var(--bad)' }
+};
+var after = -1, lines = [], restartable = false, failures = 0, filter = 'all', query = '', first = true, state = null, picked = '';
+var lastAct = { wa: 0, voice: 0, out: 0, maai: 0 }, alarmUntil = { wa: 0, voice: 0, out: 0, maai: 0 };
+function $(id) { return document.getElementById(id); }
+var NS = 'http://www.w3.org/2000/svg';
+function el(name, attrs, parent) { var e = document.createElementNS(NS, name); for (var k in attrs) e.setAttribute(k, attrs[k]); if (parent) parent.appendChild(e); return e; }
+function ago(ms) { if (!ms) return 'ما صار'; var s = Math.round((Date.now() - ms) / 1000); if (s < 60) return 'قبل ' + s + ' ث'; var m = Math.round(s / 60); if (m < 60) return 'قبل ' + m + ' د'; var h = Math.round(m / 60); return h < 48 ? 'قبل ' + h + ' س' : 'قبل ' + Math.round(h / 24) + ' يوم'; }
+function since(ms) { var m = Math.round((Date.now() - ms) / 60000); if (m < 60) return m + ' دقيقة'; var h = Math.floor(m / 60); return h < 48 ? h + ' ساعة ' + (m % 60) + ' د' : Math.floor(h / 24) + ' يوم'; }
+function toast(text) { var t = $('toast'); t.textContent = text; t.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(function () { t.classList.remove('show'); }, 3200); }
+
+/* ---------- The office ---------- */
+var DESKS = [
+  { id: 'wa', x: 170, name: 'واتساب', shirt: '#34c759', kind: 'wa' },
+  { id: 'voice', x: 400, name: 'الصوت', shirt: '#a77bff', kind: 'voice' },
+  { id: 'out', x: 630, name: 'المرسل', shirt: '#4fa3ff', kind: 'out' }
+];
+var deskEls = {};
+(function build() {
+  var fl = $('floorlines');
+  for (var i = 1; i < 14; i++) el('line', { class: 'fl', x1: -800, y1: 225 + i * 30, x2: 1700, y2: 225 + i * 30 }, fl);
+  for (var j = -16; j < 17; j++) el('line', { class: 'fl', x1: 450 + j * 80, y1: 225, x2: 450 + j * 240, y2: 820 }, fl);
+  var ticks = $('ticks');
+  for (var t = 0; t < 12; t++) { var a = t * Math.PI / 6; el('line', { x1: Math.sin(a) * 32, y1: -Math.cos(a) * 32, x2: Math.sin(a) * 36, y2: -Math.cos(a) * 36, stroke: 'var(--soft)', 'stroke-width': 2 }, ticks); }
+  var slots = $('slots');
+  for (var s = 0; s < 7; s++) { var g = el('g', { transform: 'translate(0 ' + (16 + s * 31) + ')' }, slots); el('rect', { class: 'slot', x: -28, y: 0, width: 56, height: 22, rx: 3 }, g); for (var d = 0; d < 4; d++) el('circle', { class: 'led2', cx: -18 + d * 9, cy: 11, r: 2.6 }, g); el('rect', { x: 12, y: 8, width: 12, height: 6, rx: 1, fill: '#27443a' }, g); }
+  var desks = $('desks');
+  DESKS.forEach(function (d) {
+    var g = el('g', { class: 'desk', transform: 'translate(' + d.x + ' 300)', tabindex: 0, role: 'button', 'aria-label': d.name }, desks);
+    // the person (behind the desk)
+    var p = el('g', { class: 'person' }, g);
+    el('rect', { x: -20, y: -70, width: 40, height: 22, rx: 10, fill: '#3d2f27' }, p); // chair back
+    var head = el('g', { class: 'head' }, p);
+    el('circle', { class: 'skin', cx: 12, cy: -64, r: 14 }, head);
+    el('path', { class: 'hair', d: 'M-2 -66 a14 14 0 0 1 28 0 q-6 -6 -14 -5 q-8 -1 -14 5 z' }, head);
+    if (d.id === 'voice') { el('path', { d: 'M-3 -64 a15 15 0 0 1 30 0', fill: 'none', stroke: '#222', 'stroke-width': 3 }, head); el('rect', { x: -6, y: -68, width: 6, height: 10, rx: 2, fill: '#222' }, head); el('rect', { x: 24, y: -68, width: 6, height: 10, rx: 2, fill: '#222' }, head); }
+    el('path', { class: 'shirt', d: 'M-10 -48 q22 -10 44 0 l4 40 h-52 z', fill: d.shirt }, p);
+    el('text', { class: 'zz', x: 30, y: -80 }, p).textContent = 'z';
+    // the desk
+    el('rect', { class: 'leg', x: -78, y: 6, width: 8, height: 50, rx: 2 }, g);
+    el('rect', { class: 'leg', x: 70, y: 6, width: 8, height: 50, rx: 2 }, g);
+    el('rect', { class: 'top', x: -88, y: -8, width: 176, height: 16, rx: 4 }, g);
+    // monitor
+    el('rect', { class: 'mon', x: -72, y: -62, width: 62, height: 44, rx: 4 }, g);
+    el('rect', { class: 'scr', x: -68, y: -58, width: 54, height: 36, rx: 2 }, g);
+    var clip = 'clip-' + d.id; var cp = el('clipPath', { id: clip }, g); el('rect', { x: -68, y: -58, width: 54, height: 36 }, cp);
+    var lines2 = el('g', { 'clip-path': 'url(#' + clip + ')' }, g); var cl = el('g', { class: 'code-line' }, lines2);
+    for (var k = 0; k < 8; k++) el('rect', { x: -64, y: -54 + k * 8, width: 14 + ((k * 13) % 30), height: 3, rx: 1.5, fill: '#75e0a7', opacity: 0.7 }, cl);
+    el('rect', { class: 'leg', x: -45, y: -18, width: 8, height: 10 }, g);
+    // hands typing
+    el('rect', { class: 'hand a skin', x: -2, y: -14, width: 12, height: 8, rx: 4 }, g);
+    el('rect', { class: 'hand b skin', x: 18, y: -14, width: 12, height: 8, rx: 4 }, g);
+    // a small thing on each desk
+    if (d.id === 'wa') { el('rect', { x: 44, y: -30, width: 16, height: 26, rx: 3, fill: '#1b1b1b' }, g); el('rect', { x: 46, y: -27, width: 12, height: 19, rx: 1, fill: '#34c759' }, g); }
+    if (d.id === 'voice') { for (var w = 0; w < 3; w++) el('path', { class: 'wave', d: 'M48 ' + (-40 - w * 2) + ' a' + (8 + w * 6) + ' ' + (8 + w * 6) + ' 0 0 1 0 ' + (16 + w * 4), style: 'transform-origin: 48px -32px; animation-delay:' + w * 0.25 + 's' }, g); el('rect', { x: 40, y: -36, width: 8, height: 26, rx: 4, fill: '#cfcfcf' }, g); }
+    if (d.id === 'out') { var pile = el('g', { class: 'pile', id: 'pile' }, g); for (var q = 0; q < 6; q++) el('rect', { x: 36, y: -14 - q * 5, width: 34, height: 6, rx: 1, style: 'display:none' }, pile); }
+    // lamp
+    el('circle', { class: 'lamp', cx: 76, cy: -16, r: 6, fill: 'var(--soft)' }, g);
+    // alert sign
+    var al = el('g', { class: 'alert' }, g); el('circle', { cx: 12, cy: -104, r: 13, fill: 'var(--bad)' }, al); el('text', { x: 12, y: -99, 'text-anchor': 'middle', fill: '#fff', 'font-weight': 800, 'font-size': 16 }, al).textContent = '!';
+    // speech bubble
+    var b = el('g', { class: 'bubble', opacity: 0 }, g); var br = el('rect', { x: -70, y: -150, width: 164, height: 28, rx: 12 }, b); el('path', { d: 'M8 -122 l6 8 l6 -8', fill: 'var(--panel)', stroke: 'var(--line)' }, b); var bt = el('text', { x: 12, y: -131 }, b);
+    // name plate
+    el('rect', { class: 'plate', x: -70, y: 62, width: 140, height: 46, rx: 10 }, g);
+    el('text', { class: 'nm', x: 0, y: 82 }, g).textContent = d.name;
+    var st = el('text', { class: 'st', x: 0, y: 100 }, g);
+    g.addEventListener('click', function () { pick(d.kind); });
+    g.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(d.kind); } });
+    deskEls[d.id] = { g: g, st: st, bubble: b, bt: bt, br: br, lamp: g.querySelector('.lamp') };
+  });
+  $('rack').addEventListener('click', function () { pick('maai'); });
+  $('rack').addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick('maai'); } });
+})();
+function say(id, text) { var d = deskEls[id]; if (!d) return; d.bt.textContent = text || ''; d.bubble.setAttribute('opacity', text ? 1 : 0); if (text) { var w = Math.max(80, Math.min(230, text.length * 7 + 24)); d.br.setAttribute('width', w); d.br.setAttribute('x', 12 - w / 2); } }
+function mood(id, cls, status, lampColor) { var d = deskEls[id]; ['busy', 'sleep', 'alarm', 'listening'].forEach(function (c) { d.g.classList.toggle(c, cls.indexOf(c) >= 0); }); d.st.textContent = status; d.lamp.setAttribute('fill', lampColor); }
+function point(id) { if (id === 'window') return [130, 90]; if (id === 'rack') return [800, 200]; var d = DESKS.filter(function (x) { return x.id === id; })[0]; return [d.x + 12, 250]; }
+function fly(path, color) {
+  var g = el('g', { class: 'env' }, $('flying')); var u = el('use', { href: '#envelope' }, g); if (color) el('circle', { cx: 11, cy: -8, r: 4, fill: color }, g);
+  var pts = path.map(point), seg = pts.length - 1, dur = 900 * seg, t0 = performance.now();
+  (function step(now) {
+    var f = Math.max(0, Math.min(1, (now - t0) / dur)), i = Math.min(seg - 1, Math.floor(f * seg)), lf = f * seg - i, a = pts[i], b = pts[i + 1], e = lf < 0.5 ? 2 * lf * lf : 1 - Math.pow(-2 * lf + 2, 2) / 2;
+    var x = a[0] + (b[0] - a[0]) * e, y = a[1] + (b[1] - a[1]) * e - Math.sin(e * Math.PI) * 50;
+    g.setAttribute('transform', 'translate(' + x + ' ' + y + ') rotate(' + (Math.sin(now / 120) * 8) + ')');
+    if (f < 1) requestAnimationFrame(step); else g.remove();
+  })(t0);
 }
-function show(s) {
-  restartable = s.restartable;
-  $('sub').textContent = 'النسخة \u2066' + s.version + '\u2069 · \u2068' + s.host + '\u2069';
-  card('c-bot', 'good', 'شغال', 'من ' + since(s.startedAt) + (s.grok ? ' · Grok: ' + s.grok : ''));
-  const wa = { starting: ['warn', 'يبدأ…', 'يفتح واتساب ويب'], link: ['bad', 'يحتاج ربط', s.code ? 'في الجوال: واتساب ← الأجهزة المرتبطة ← ربط جهاز ← الربط برقم الهاتف، واكتب:' : 'امسح الرمز اللي في نافذة الطرفية من: واتساب ← الأجهزة المرتبطة'], linked: ['warn', 'مربوط', 'يجهّز المحادثات…'], ready: ['good', 'شغال', 'يستقبل الرسائل'], lost: ['bad', 'انفصل', 'يعيد المحاولة خلال 30 ثانية'] }[s.wa] || ['warn', s.wa, ''];
-  card('c-wa', wa[0], wa[1], wa[2], s.wa === 'link' && s.code ? s.code.slice(0, 4) + '-' + s.code.slice(4) : '');
-  const fresh = s.maaiAt && Date.now() - s.maaiAt < 3 * 60000;
-  card('c-maai', fresh ? 'good' : s.maaiAt ? 'warn' : 'bad', fresh ? 'متصل' : s.maaiAt ? 'متأخر' : 'غير متصل', s.maaiError ? 'آخر خطأ: ' + s.maaiError : 'آخر رد ' + ago(s.maaiAt) + ' · آخر سحب أوامر ' + ago(s.commandsAt));
-  card('c-queue', s.queue ? 'warn' : 'good', s.queue ? s.queue + ' تنتظر' : 'ما فيه انتظار', 'آخر إرسال لمعي ' + ago(s.syncAt));
-  $('restart').disabled = !restartable;
-  $('restart').title = restartable ? '' : 'شغّل البوت بـ npm start عشان يقدر يعيد تشغيل نفسه';
-}
-function drawLog() {
-  const only = $('only').checked, box = $('log');
-  const shown = only ? lines.filter((l) => l.level !== 'log') : lines;
-  box.textContent = '';
-  const frag = document.createDocumentFragment();
-  for (const l of shown) {
-    const row = document.createElement('div'); if (l.level !== 'log') row.className = l.level;
-    const t = document.createElement('span'); t.className = 't'; t.textContent = new Date(l.at).toLocaleTimeString('en-GB');
-    row.append(t, l.text); frag.appendChild(row);
+function react(l) {
+  var now = Date.now(), problem = l.level !== 'log';
+  if (l.kind === 'in') { lastAct.wa = now; fly(['window', 'wa', 'rack'], 'var(--in)'); say('wa', 'وصلت رسالة، أرسلتها لمعي'); }
+  if (l.kind === 'out') { lastAct.out = now; fly(['rack', 'out', 'window'], 'var(--out)'); say('out', 'أرسلت الرد ✓'); }
+  if (l.kind === 'voice') { lastAct.voice = now; say('voice', problem ? 'ما قدرت أسمعها' : 'كتبت الرسالة الصوتية'); }
+  if (l.kind === 'maai') { lastAct.maai = now; }
+  if (l.kind === 'task') { lastAct.out = now; say('out', 'أنفّذ مهمة'); }
+  if (problem) {
+    var who = l.kind === 'voice' ? 'voice' : l.kind === 'out' || l.kind === 'task' ? 'out' : l.kind === 'maai' ? 'maai' : 'wa';
+    alarmUntil[who] = now + 20000;
+    if (l.level === 'error' || /⚠/.test(l.text)) toast('⚠ ' + l.text.slice(0, 120));
   }
+}
+function drawOffice() {
+  var s = state, now = Date.now();
+  if (!s) return;
+  var wa = s.wa;
+  var waAlarm = wa === 'link' || wa === 'lost' || alarmUntil.wa > now;
+  mood('wa', waAlarm ? ['alarm'] : wa === 'ready' ? (now - lastAct.wa < 8000 ? ['busy'] : []) : ['busy'], { starting: 'يفتح واتساب…', link: 'يحتاج ربط', linked: 'يجهّز المحادثات', ready: 'يستقبل الرسائل', lost: 'انفصل' }[wa] || wa, waAlarm ? 'var(--bad)' : wa === 'ready' ? 'var(--good)' : 'var(--warn)');
+  if (wa === 'link') say('wa', 'اربطني من الجوال!'); else if (wa === 'lost') say('wa', 'انقطع واتساب، أرجع خلال ٣٠ ث'); else if (now - lastAct.wa > 6000 && wa !== 'ready') say('wa', wa === 'starting' ? 'لحظة، أفتح واتساب…' : 'أقرأ المحادثات…');
+  var voiceBusy = now - lastAct.voice < 10000;
+  mood('voice', alarmUntil.voice > now ? ['alarm'] : voiceBusy ? ['busy', 'listening'] : ['sleep'], voiceBusy ? 'يسمع ويكتب' : 'ينتظر رسالة صوتية', alarmUntil.voice > now ? 'var(--bad)' : voiceBusy ? 'var(--voice)' : 'var(--soft)');
+  var outBusy = now - lastAct.out < 8000 || s.queue > 0;
+  mood('out', alarmUntil.out > now ? ['alarm'] : outBusy ? ['busy'] : ['sleep'], s.queue ? s.queue + ' تنتظر' : outBusy ? 'يرسل' : 'ما فيه شي ينتظر', alarmUntil.out > now ? 'var(--bad)' : outBusy ? 'var(--out)' : 'var(--soft)');
+  var pile = $('pile'); if (pile) Array.prototype.forEach.call(pile.children, function (r, i) { r.style.display = i < Math.min(6, s.queue || 0) ? '' : 'none'; });
+  ['wa', 'voice', 'out'].forEach(function (id) { var g = deskEls[id]; if (now - Math.max(lastAct[id] || 0, 0) > 7000 && !(id === 'wa' && (wa === 'link' || wa === 'lost' || wa === 'starting' || wa === 'linked'))) say(id, ''); });
+  var fresh = s.maaiAt && now - s.maaiAt < 3 * 60000;
+  var rk = $('rack'); rk.setAttribute('class', 'rack ' + (alarmUntil.maai > now || !s.maaiAt ? 'bad' : fresh ? 'good' : 'warn'));
+  $('rack-st').textContent = !s.maaiAt ? 'غير متصل' : fresh ? 'متصل' : 'متأخر';
+  $('cab-wa').classList.toggle('flow', fresh && now - lastAct.wa < 8000);
+  $('cab-out').classList.toggle('flow', fresh && now - lastAct.out < 8000);
+  Array.prototype.forEach.call(document.querySelectorAll('.desk'), function (g, i) { g.classList.toggle('picked', picked === DESKS[i].kind); });
+}
+function clock() {
+  var d = new Date(), h = d.getHours(), m = d.getMinutes(), sec = d.getSeconds();
+  $('hh').setAttribute('transform', 'rotate(' + ((h % 12) * 30 + m / 2) + ')');
+  $('mh').setAttribute('transform', 'rotate(' + (m * 6 + sec / 10) + ')');
+  $('sh').setAttribute('transform', 'rotate(' + sec * 6 + ')');
+  $('now').textContent = d.toLocaleTimeString('ar-SA-u-nu-latn', { hour: 'numeric', minute: '2-digit' });
+  var sky = h < 5 || h >= 20 ? ['#0b1b3a', '#28406e'] : h < 7 ? ['#f7a96b', '#ffd9a8'] : h < 17 ? ['#5fb4ff', '#d9f1ff'] : ['#ff8a5c', '#ffcf9e'];
+  $('sky1').setAttribute('stop-color', sky[0]); $('sky2').setAttribute('stop-color', sky[1]);
+  var night = h < 5 || h >= 20; $('sun').setAttribute('fill', night ? '#f2f2e6' : '#ffd34d');
+  $('sun').setAttribute('cy', night ? 30 : h < 7 || h >= 17 ? 70 : 34);
+}
+
+/* ---------- Tiles, status and chart ---------- */
+var shownCounts = {};
+function show(s) {
+  state = s; restartable = s.restartable;
+  $('sub').textContent = 'النسخة \u2066' + s.version + '\u2069 · \u2068' + s.host + '\u2069';
+  $('uptime').textContent = since(s.startedAt);
+  var c = s.counts || {};
+  ['in', 'out', 'voice', 'problems'].forEach(function (k) { var n = c[k] || 0; var e = $('n-' + k); if (shownCounts[k] !== undefined && n > shownCounts[k]) { var t = e.parentNode; t.classList.remove('bump'); void t.offsetWidth; t.classList.add('bump'); } shownCounts[k] = n; e.textContent = n.toLocaleString('en'); });
+  var waTone = s.wa === 'ready' ? 'good' : s.wa === 'link' || s.wa === 'lost' ? 'bad' : 'warn';
+  $('l-wa').className = 'led ' + waTone;
+  $('v-wa').textContent = { starting: 'يفتح واتساب ويب…', link: 'يحتاج ربط من الجوال', linked: 'مربوط، يجهّز المحادثات', ready: 'شغال ويستقبل الرسائل', lost: 'انفصل، يعيد المحاولة' }[s.wa] || s.wa;
+  var fresh = s.maaiAt && Date.now() - s.maaiAt < 3 * 60000;
+  $('l-maai').className = 'led ' + (fresh ? 'good' : s.maaiAt ? 'warn' : 'bad');
+  $('v-maai').textContent = s.maaiError ? 'خطأ: ' + s.maaiError : fresh ? 'متصل' : s.maaiAt ? 'متأخر' : 'غير متصل';
+  $('v-maai').title = s.maaiError || '';
+  $('w-maai').textContent = ago(s.maaiAt);
+  $('l-queue').className = 'led ' + (s.queue ? 'warn' : 'good');
+  $('v-queue').textContent = s.queue ? s.queue + ' رسالة تنتظر الإرسال' : 'ما فيه انتظار';
+  $('w-sync').textContent = 'آخر إرسال ' + ago(s.syncAt);
+  $('l-grok').className = 'led ' + (s.grok ? 'good' : '');
+  $('v-grok').textContent = s.grok || 'غير مفعّل (اختياري)';
+  var lb = $('linkbanner');
+  if (s.wa === 'link') {
+    lb.textContent = '';
+    lb.append(s.code ? 'اربط واتساب: في الجوال ← الأجهزة المرتبطة ← ربط جهاز ← الربط برقم الهاتف، واكتب:' : 'اربط واتساب: امسح الرمز اللي في نافذة الطرفية من الجوال ← الأجهزة المرتبطة');
+    if (s.code) { var cd = document.createElement('span'); cd.className = 'code'; cd.textContent = s.code.slice(0, 4) + '-' + s.code.slice(4); lb.append(cd); }
+    lb.classList.add('show');
+  } else lb.classList.remove('show');
+  $('restart').disabled = !restartable;
+  $('restart').title = restartable ? 'يعيد تشغيل البوت بعد ما يخلّص اللي بيده' : 'شغّل البوت بـ npm start عشان يقدر يعيد تشغيل نفسه';
+}
+function buckets(kind) {
+  var out = new Array(60).fill(0), now = Date.now();
+  for (var i = lines.length - 1; i >= 0; i--) {
+    var l = lines[i], m = Math.floor((now - l.at) / 60000); if (m >= 60) break;
+    var k = l.level !== 'log' ? 'problems' : l.kind;
+    if (kind === k) out[59 - m]++;
+  }
+  return out;
+}
+function spark(id, data) { var max = Math.max(1, Math.max.apply(null, data)), d = 'M0 20'; data.forEach(function (v, i) { d += ' L' + i + ' ' + (20 - (v / max) * 18); }); d += ' L59 20 Z'; $(id).setAttribute('d', d); }
+function drawChart() {
+  var svg = $('chart'); svg.textContent = '';
+  var series = [['in', 'var(--in)'], ['out', 'var(--out)'], ['voice', 'var(--voice)'], ['maai', 'var(--maai)'], ['problems', 'var(--bad)']];
+  var data = series.map(function (s) { return buckets(s[0]); });
+  var max = 1; for (var i = 0; i < 60; i++) { var sum = 0; data.forEach(function (d) { sum += d[i]; }); max = Math.max(max, sum); }
+  for (var g = 0; g <= 3; g++) el('line', { x1: 0, x2: 600, y1: 10 + g * 33, y2: 10 + g * 33, stroke: 'var(--line)', 'stroke-width': 1 }, svg);
+  for (var x = 0; x < 60; x++) {
+    var y = 110;
+    data.forEach(function (d, si) { if (!d[x]) return; var h = (d[x] / max) * 96; y -= h; el('rect', { x: x * 10 + 1.5, y: y, width: 7, height: h, rx: 2, fill: series[si][1] }, svg); });
+  }
+  el('text', { x: 596, y: 118, 'text-anchor': 'end', fill: 'var(--soft)', 'font-size': 10 }, svg).textContent = 'الحين';
+  el('text', { x: 4, y: 118, fill: 'var(--soft)', 'font-size': 10 }, svg).textContent = 'قبل ساعة';
+  ['in', 'out', 'voice', 'problems'].forEach(function (k) { spark('sp-' + k, buckets(k)); });
+}
+
+/* ---------- The log ---------- */
+function kindOf(l) { return l.level !== 'log' ? 'problems' : l.kind || 'other'; }
+function drawChips() {
+  var counts = { all: lines.length }; lines.forEach(function (l) { var k = kindOf(l); counts[k] = (counts[k] || 0) + 1; if (k === 'problems') counts[l.kind || 'other'] = (counts[l.kind || 'other'] || 0) + 1; });
+  var box = $('chips'); box.textContent = '';
+  Object.keys(KINDS).forEach(function (k) {
+    if (k !== 'all' && k !== 'problems' && !counts[k]) return;
+    var b = document.createElement('button'); b.type = 'button'; b.className = 'chip'; b.style.color = KINDS[k].color; b.setAttribute('aria-pressed', filter === k);
+    b.append(KINDS[k].ar + ' '); var c = document.createElement('span'); c.className = 'c'; c.textContent = counts[k] || 0; b.append(c);
+    b.onclick = function () { pick(filter === k ? 'all' : k); };
+    box.appendChild(b);
+  });
+}
+function pick(k) { filter = k; picked = k === 'all' || k === 'problems' ? '' : k; drawChips(); drawLog(); drawOffice(); }
+function matches(l) {
+  if (filter === 'problems' && l.level === 'log') return false;
+  if (filter !== 'all' && filter !== 'problems' && (l.kind || 'other') !== filter) return false;
+  return !query || l.text.toLowerCase().indexOf(query) >= 0;
+}
+function textWithMarks(text) {
+  var span = document.createElement('span'); span.className = 'x';
+  if (!query) { span.textContent = text; return span; }
+  var low = text.toLowerCase(), i = 0, at;
+  while ((at = low.indexOf(query, i)) >= 0) { span.append(text.slice(i, at)); var m = document.createElement('mark'); m.textContent = text.slice(at, at + query.length); span.append(m); i = at + query.length; }
+  span.append(text.slice(i)); return span;
+}
+function row(l, fresh) {
+  var r = document.createElement('div'); r.className = 'l' + (l.level !== 'log' ? ' ' + l.level : '') + (fresh ? ' new' : '');
+  var t = document.createElement('span'); t.className = 't'; t.textContent = new Date(l.at).toLocaleTimeString('en-GB');
+  var k = l.kind || 'other', tag = document.createElement('span'); tag.className = 'tag'; tag.style.background = KINDS[k] ? KINDS[k].color : 'var(--other)'; tag.textContent = KINDS[k] ? KINDS[k].ar : k;
+  r.append(t, tag, textWithMarks(l.text)); return r;
+}
+function drawLog(freshFrom) {
+  var box = $('log'), frag = document.createDocumentFragment(), shown = 0, lastMin = '';
+  lines.forEach(function (l) {
+    if (!matches(l)) return;
+    var min = new Date(l.at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+    if (min !== lastMin && shown) { var sep = document.createElement('div'); sep.className = 'minute'; sep.textContent = min; frag.appendChild(sep); }
+    lastMin = min; shown++;
+    frag.appendChild(row(l, freshFrom !== undefined && l.n >= freshFrom));
+  });
+  box.textContent = '';
+  if (!shown) { var e = document.createElement('div'); e.className = 'empty'; e.textContent = lines.length ? 'ما فيه سطور تطابق.' : 'السجل فاضي لين يكتب البوت شي.'; box.appendChild(e); }
   box.appendChild(frag);
   if ($('follow').checked) box.scrollTop = box.scrollHeight;
 }
-async function call(path, opts) {
-  const r = await fetch(path, { ...opts, headers: { 'x-panel-token': TOKEN } });
-  if (r.status === 403) { location.reload(); throw new Error('reload'); }
-  if (!r.ok) throw new Error(await r.text());
-  return r.json();
+
+/* ---------- Talking to the bot ---------- */
+function call(path, opts) {
+  return fetch(path, Object.assign({}, opts, { headers: { 'x-panel-token': TOKEN } })).then(function (r) {
+    if (r.status === 403) { location.reload(); throw new Error('reload'); }
+    if (!r.ok) return r.text().then(function (t) { throw new Error(t); });
+    return r.json();
+  });
 }
-async function tick() {
-  try {
-    const s = await call('/api/state?after=' + after);
-    failures = 0; $('down').classList.remove('show');
+function tick() {
+  call('/api/state?after=' + after).then(function (s) {
+    failures = 0; $('down').classList.remove('show'); document.body.classList.remove('offline');
     show(s);
-    if (s.lines.length) { lines = lines.concat(s.lines).slice(-${PANEL_KEEP}); after = lines[lines.length - 1].n; drawLog(); }
-  } catch (e) {
-    if (++failures > 1) { $('down').classList.add('show'); card('c-bot', 'bad', 'متوقف', 'يرجع لحاله إذا كان شغال بـ npm start'); }
-  }
-  setTimeout(tick, 2000);
+    if (s.lines.length) {
+      var fresh = first ? undefined : s.lines[0].n;
+      lines = lines.concat(s.lines).slice(-KEEP); after = lines[lines.length - 1].n;
+      if (!first) s.lines.forEach(react);
+      drawChips(); drawLog(fresh);
+    }
+    first = false; drawOffice(); drawChart();
+  }).catch(function () {
+    if (++failures > 1) { $('down').classList.add('show'); document.body.classList.add('offline'); $('p-up').querySelector('.led').className = 'led bad'; }
+  }).then(function () { setTimeout(tick, 1500); });
 }
-$('restart').onclick = async () => {
+$('restart').onclick = function () {
   if (!confirm('إعادة تشغيل البوت؟ واتساب يرجع خلال دقيقة تقريباً.')) return;
-  $('restart').disabled = true; $('msg').textContent = 'يعيد التشغيل بعد ما يخلّص اللي بيده…';
-  try { await call('/api/restart', { method: 'POST' }); } catch {}
+  $('restart').disabled = true; toast('يعيد التشغيل بعد ما يخلّص اللي بيده…');
+  call('/api/restart', { method: 'POST' }).catch(function () {});
 };
-$('sync').onclick = async () => {
-  $('sync').disabled = true; $('msg').textContent = 'يرسل…';
-  try { await call('/api/sync', { method: 'POST' }); $('msg').textContent = 'تم الإرسال.'; } catch (e) { $('msg').textContent = 'ما تم: ' + e.message; }
-  $('sync').disabled = false;
+$('sync').onclick = function () {
+  $('sync').disabled = true; toast('يرسل…');
+  call('/api/sync', { method: 'POST' }).then(function () { toast('تم الإرسال ✓'); }, function (e) { toast('ما تم: ' + e.message); }).then(function () { $('sync').disabled = false; });
 };
-$('only').onchange = drawLog;
-$('copy').onclick = async () => { await navigator.clipboard.writeText(lines.map((l) => new Date(l.at).toLocaleTimeString('en-GB') + ' ' + l.text).join('\\n')); $('msg').textContent = 'نُسخ السجل.'; };
-let installer = null;
-addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installer = e; $('install').hidden = false; });
-addEventListener('appinstalled', () => { $('install').hidden = true; $('msg').textContent = 'تثبّت: تلقاه في التطبيقات وتقدر تسحبه لسطح المكتب.'; });
-$('install').onclick = async () => { if (!installer) return; installer.prompt(); await installer.userChoice; installer = null; $('install').hidden = true; };
-tick();
+$('q').oninput = function () { query = $('q').value.trim().toLowerCase(); drawLog(); };
+$('copy').onclick = function () { var text = lines.filter(matches).map(function (l) { return new Date(l.at).toLocaleTimeString('en-GB') + ' [' + (l.kind || 'other') + '] ' + l.text; }).join('\n'); navigator.clipboard.writeText(text).then(function () { toast('نُسخت السطور الظاهرة.'); }); };
+Array.prototype.forEach.call(document.querySelectorAll('.tile'), function (t) { t.onclick = function () { pick(t.dataset.kind); }; });
+function fullscreen() { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen().catch(function () { toast('اضغط F11 لملء الشاشة'); }); }
+$('full').onclick = fullscreen;
+addEventListener('keydown', function (e) {
+  if (e.target.tagName === 'INPUT') { if (e.key === 'Escape') { e.target.value = ''; query = ''; drawLog(); e.target.blur(); } return; }
+  if (e.key === '/') { e.preventDefault(); $('q').focus(); }
+  if (e.key === 'f' || e.key === 'F') fullscreen();
+});
+var installer = null;
+addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); installer = e; $('install').hidden = false; });
+addEventListener('appinstalled', function () { $('install').hidden = true; toast('تثبّت: تلقاه في التطبيقات وتقدر تسحبه لسطح المكتب.'); });
+$('install').onclick = function () { if (!installer) return; installer.prompt(); installer.userChoice.then(function () { installer = null; $('install').hidden = true; }); };
+clock(); setInterval(clock, 1000); setInterval(drawOffice, 1000);
+drawChips(); drawLog(); tick();
 </script>
 </body>
 </html>`;
+
+function panelPage(token) {
+  return PANEL_PAGE.replace('__PANEL_TOKEN__', JSON.stringify(token)).replace('__PANEL_KEEP__', String(PANEL_KEEP));
 }
 
 /** What the page shows. `extra` gives what is known only further down (the queue, Grok, whether it can restart). */
@@ -364,6 +781,7 @@ function panelState(after, extra) {
     maaiError: panel.maaiError,
     syncAt: panel.syncAt,
     commandsAt: panel.commandsAt,
+    counts: panel.counts,
     ...extra(),
     lines: panel.lines.filter((l) => l.n > after),
   };
@@ -432,7 +850,7 @@ function openPanelOnce(address) {
   const chrome = findBrowser();
   const profile = path.join(HERE, '.panel-browser');
   try {
-    if (chrome) spawn(chrome, [`--app=${address}`, `--user-data-dir=${profile}`, '--window-size=1100,800', '--no-first-run', '--no-default-browser-check'], { detached: true, stdio: 'ignore' }).unref();
+    if (chrome) spawn(chrome, [`--app=${address}`, `--user-data-dir=${profile}`, '--start-fullscreen', '--no-first-run', '--no-default-browser-check'], { detached: true, stdio: 'ignore' }).unref();
     else if (process.platform === 'darwin') spawn('open', [address], { detached: true, stdio: 'ignore' }).unref();
     else if (process.platform === 'win32') spawn('cmd', ['/c', 'start', '', address], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
     else spawn('xdg-open', [address], { detached: true, stdio: 'ignore' }).unref();
