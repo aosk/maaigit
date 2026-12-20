@@ -84,7 +84,7 @@ inbox.post('/inbox/:id/whatsapp', wrap(async (req, res) => {
     if (!canSendByBot(message)) throw new HttpError(400, message.group ? 'MAAI does not answer in groups. Open WhatsApp and write there yourself.' : 'The device bot is not connected, so MAAI cannot send this reply. Use "Open WhatsApp" instead.');
     const body = text(req.body.body, 1500);
     if (!body) throw new HttpError(400, 'The reply is empty');
-    queueCommand({ kind: 'reply', phone: message.phone, toName: message.from, text: signed(body, message.text) });
+    queueCommand({ kind: 'reply', phone: message.phone, toName: message.from, text: signed(body) });
     for (const m of state.inbox) if (m.phone === message.phone && m.receivedAt <= message.receivedAt) m.replied = true;
     audit(`Sent a WhatsApp reply to ${message.from} through the device bot`, 'User', 'approved');
     return res.json(message);

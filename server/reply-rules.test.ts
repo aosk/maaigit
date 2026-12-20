@@ -69,12 +69,11 @@ describe('someone in the contacts', () => {
     expect(knownName('123')).toBeUndefined();
   });
 
-  it('is greeted by the saved name, and Claude is told who they are; a stranger is not', async () => {
+  it('Claude is told who they are (to greet them by name); a stranger is not', async () => {
     state.contacts = [{ name: 'سارة العتيبي', phone: SARA }];
     receiveFromBot({ messages: [wa('السلام عليكم')] });
     await vi.advanceTimersByTimeAsync(50);
     expect(asked().messages[0].content).toContain("Who this is: سارة العتيبي, saved in Abdulrahman's contacts.");
-    expect(replies()[0].text).toContain('سارة');
     receiveFromBot({ messages: [wa('hello', '966544444444')] });
     await vi.advanceTimersByTimeAsync(50);
     expect(asked().messages[0].content).not.toContain('Who this is');
@@ -123,7 +122,7 @@ describe('fewer questions, and a reply ready for the user', () => {
     receiveFromBot({ messages: [wa('hello')] });
     await vi.advanceTimersByTimeAsync(50);
     expect(asked().system).toMatch(/ask NOTHING/);
-    expect(asked().system).toMatch(/ONE short, polite question/);
+    expect(asked().system).toMatch(/ONE short question/);
     expect(asked().system).not.toMatch(/one or two short, polite questions/);
   });
 

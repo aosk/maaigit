@@ -34,7 +34,7 @@ async function carryOut(p: Proposal, body: Record<string, unknown>): Promise<str
       if (!reply) throw new HttpError(400, 'The reply is empty');
       // Someone who wrote to the user's own number is answered from it, through the device bot.
       if (botReplyTarget(p.phone) || (botConnected() && !canAnswer(p.phone))) {
-        queueCommand({ kind: 'reply', phone: p.phone, toName: p.toName, text: signed(reply, botReplyTarget(p.phone)?.text) });
+        queueCommand({ kind: 'reply', phone: p.phone, toName: p.toName, text: signed(reply) });
         for (const m of state.inbox) if (m.phone === p.phone) m.replied = true;
         Object.assign(p, { body: reply });
         return `Sent a WhatsApp reply to ${p.toName} through the device bot`;

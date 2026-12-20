@@ -71,10 +71,10 @@ export function cleanName(name: string): string {
   return plain.split(' ').slice(0, 3).join(' ').slice(0, 30).trim();
 }
 
-/** The fixed note, in the user's own words, with the sender's name. Nothing a sender writes can change the rest of it. */
+/** The fixed note, in the user's own voice (no mention of an assistant or AI), with the sender's name. Nothing a sender writes can change the rest of it. */
 export function fixedReply(name: string): string {
   const who = cleanName(name);
-  return `الله يحييك${who ? ` ${who}` : ''} انا مساعد عبدالرحمن الشغدلي، ارسلت تفاصيل رسالتك ل عبدالرحمن وبرد عليك باسرع وقت. للاسف لحد الان فقط اقدر اقرا ما اقدر اسمع تسجيل او اشوف الصور او مرفقات. فضلا اكتب تفاصيل رسالتك كتابيا`;
+  return `الله يحييك${who ? ` ${who}` : ''}، مشغول الحين وما اقدر اسمع تسجيل او اشوف صور او مرفقات. فضلا اكتب لي تفاصيل رسالتك وبرد عليك باسرع وقت`;
 }
 
 /** Records that this number gets the note now; false if it already got one in the last 6 hours (from either the business number or the device bot). */

@@ -46,6 +46,10 @@ export interface IntakeState {
   summary?: string;
   /** A reply the user could send themselves, written with the summary, so it is ready when they open the message. */
   draft?: string;
+  /** The calendar event booked in this conversation (one per conversation). */
+  booked?: string;
+  /** When they asked whether it is really the user: no automatic replies to them for a day after. */
+  handoverAt?: string;
 }
 
 export interface Conversation {

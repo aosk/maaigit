@@ -774,7 +774,7 @@ const en = {
   replyModeTitle: 'Automatic WhatsApp replies',
   replyModes: { smart: 'Smart', fixed: 'Fixed note', off: 'Off' } as Record<'smart' | 'fixed' | 'off', string>,
   replyModeHint: {
-    smart: 'MAAI answers every private message itself: introduces itself as your assistant (never mentioning AI), asks what it needs to understand the request, and warns them not to share sensitive data. Several messages sent together get one reply. It answers even when you are writing in the conversation yourself, and sends at most 10 replies an hour to one person. Never in groups.',
+    smart: 'MAAI answers every private message itself, written as you (no mention of an assistant or AI): it asks what it needs to understand the request, offers free times from your calendar when someone wants to meet and books the one they accept. If someone asks whether it is really you, nothing is sent and you are told. Several messages sent together get one reply. It answers even when you are writing in the conversation yourself, and sends at most 10 replies an hour to one person. Never in groups.',
     fixed: 'Your fixed note, once per person every 6 hours, with the warning about sensitive data. Never in groups.',
     off: 'MAAI does not answer anyone by itself. You are still told about new messages.',
   } as Record<'smart' | 'fixed' | 'off', string>,
@@ -1820,7 +1820,7 @@ const ar: Strings = {
   replyModeTitle: 'الرد الآلي على الواتساب',
   replyModes: { smart: 'ذكي', fixed: 'رد ثابت', off: 'إيقاف' },
   replyModeHint: {
-    smart: '«معي» يرد على كل رسالة خاصة بنفسه: يعرّف أنه مساعدك (بدون ذكر الذكاء الاصطناعي)، ويسأل عن اللي يحتاجه ليفهم الطلب، وينبّه ألا يشاركوا بيانات حساسة. الرسائل المتتالية يرد عليها رداً واحداً. يرد حتى لو كنت تكتب في المحادثة بنفسك، وحده الأقصى ١٠ ردود في الساعة لكل شخص. لا يرد في القروبات.',
+    smart: '«معي» يرد على كل رسالة خاصة بنفسه وكأنك أنت (بدون ذكر مساعد أو ذكاء اصطناعي): يسأل عن اللي يحتاجه ليفهم الطلب، ويقترح أوقات فاضية من تقويمك لمن يطلب لقاء ويحجز الوقت اللي يختاره. لو أحد سأل إذا كان يكلمك أنت فعلاً، ما يرد وينبهك. الرسائل المتتالية يرد عليها رداً واحداً. يرد حتى لو كنت تكتب في المحادثة بنفسك، وحده الأقصى ١٠ ردود في الساعة لكل شخص. لا يرد في القروبات.',
     fixed: 'ردك الثابت، مرة لكل شخص كل ٦ ساعات، مع تنبيه البيانات الحساسة. لا يرد في القروبات.',
     off: '«معي» لا يرد على أحد بنفسه. تبقى التنبيهات بالرسائل الجديدة.',
   },

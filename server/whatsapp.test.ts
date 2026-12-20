@@ -102,7 +102,7 @@ describe('the WhatsApp webhook', () => {
     const first = await fromTwilio(message());
     expect(first.headers['content-type']).toMatch(/xml/);
     expect(first.body).toContain(`<Message>${fixedReply('Ahmed')}</Message>`);
-    expect(fixedReply('Ahmed')).toMatch(/^الله يحييك Ahmed انا مساعد عبدالرحمن الشغدلي، .* فضلا اكتب تفاصيل رسالتك كتابيا$/);
+    expect(fixedReply('Ahmed')).toMatch(/^الله يحييك Ahmed، مشغول الحين .* وبرد عليك باسرع وقت$/);
     expect(state.audit[0].event).toMatch(/automatic "received" note/);
     // more messages from the same person, and Twilio delivering the first one again, get no second note
     expect((await fromTwilio(message())).body).not.toContain('<Message>');
@@ -114,7 +114,7 @@ describe('the WhatsApp webhook', () => {
 
   it('sends the note again after six hours, not before', async () => {
     const arabic = await fromTwilio(message({ From: 'whatsapp:+966544444444', Body: 'هل الاجتماع الساعة ٤؟' }));
-    expect(arabic.body).toContain('عبدالرحمن الشغدلي');
+    expect(arabic.body).toContain('مشغول الحين');
     expect((await fromTwilio(message({ From: 'whatsapp:+966544444444', Body: 'hello' }))).body).not.toContain('<Message>');
     state.whatsappAcks['966544444444'] = new Date(Date.now() - ACK_EVERY_MS - 60_000).toISOString();
     expect((await fromTwilio(message({ From: 'whatsapp:+966544444444', Body: 'hello again' }))).body).toContain('<Message>');
