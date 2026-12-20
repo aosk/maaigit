@@ -135,7 +135,9 @@ inbox.post('/inbox/feed/label', (req, res) => {
 inbox.get('/mail/count', wrap(async (_req, res) => {
   if (!inboxConfigured) return res.json({ unread: null });
   const mails = await fetchInbox().catch(() => null);
-  res.json(mails ? { unread: mails.filter((m) => m.unread).length, total: mails.length } : { unread: null });
+  const unread = mails?.filter((m) => m.unread) ?? [];
+  // Which ones, so the app leaves out those already opened in maai (that is kept on the phone, not here).
+  res.json(mails ? { unread: unread.length, total: mails.length, unreadMail: unread.map((m) => ({ key: `mail:${m.uid}`, at: m.date })) } : { unread: null });
 }));
 
 /** The user deletes one email from the list: it goes to Gmail's Trash (kept there 30 days). */

@@ -300,7 +300,7 @@ export const api = {
   approveAsanaNew: (id: string, task: NewAsanaTask) => call<Proposal>('POST', `/proposals/${id}/approve`, task),
   /** Moves one inbox email to Gmail's Trash. */
   trashMail: (uid: number) => call<{ ok: boolean }>('POST', `/mail/${uid}/trash`),
-  mailCount: () => call<{ unread: number | null; total?: number }>('GET', '/mail/count', undefined, true),
+  mailCount: () => call<{ unread: number | null; total?: number; unreadMail?: { key: string; at: string }[] }>('GET', '/mail/count', undefined, true),
   news: (lang: Lang) => call<NewsDigest>('GET', `/news?lang=${lang}`),
   refreshNews: (lang: Lang) => call<NewsDigest>('POST', '/news/refresh', { lang }),
   notify: () => call<NotifyStatus>('GET', '/notify'),

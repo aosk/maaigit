@@ -47,9 +47,20 @@ export function isUnread(item: FeedItem): boolean {
   return !item.handled && item.at > seen.since;
 }
 
+/** Something opened, marked or deleted in maai changed what is unread: the tab's number follows at once. */
+export const SEEN_CHANGED = 'maai:seen-changed';
+export const seenChanged = () => window.dispatchEvent(new Event(SEEN_CHANGED));
+
 export function markSeen(item: FeedItem, read: boolean): void {
   seen = { ...seen, read: { ...seen.read, [item.key]: read ? item.at : null } };
   keep();
+  seenChanged();
+}
+
+/** An email Gmail says is unread, unless it was opened in maai since it arrived. */
+export function emailStillUnread(key: string, at: string): boolean {
+  const mark = seen.read[key];
+  return mark === null || !mark || mark < at;
 }
 
 /** Forgets everything (on sign-out). */

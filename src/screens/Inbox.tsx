@@ -3,7 +3,7 @@ import { useBackCloses } from '../back';
 import type { FeedItem, InboxFeed, InboxMessage, Lang, StatusInfo, Tone } from '../../shared/types';
 import { api } from '../api';
 import { cachedFeed, keepFeed, whenConfirmed, whenForgotten } from '../inboxCache';
-import { isUnread, markSeen } from '../inboxSeen';
+import { isUnread, markSeen, seenChanged } from '../inboxSeen';
 import { ago, dayHeading, dayTime, sameDay, time } from '../format';
 import { askAssistant, useOnRetap } from '../nav';
 import { useSettings } from '../settings';
@@ -383,7 +383,10 @@ export function Inbox() {
     setGone((g) => new Set(g).add(item.key));
     api
       .trashMail(item.uid)
-      .then(() => load(false))
+      .then(() => {
+        seenChanged();
+        load(false);
+      })
       .catch(() => {
         setGone((g) => {
           const next = new Set(g);
