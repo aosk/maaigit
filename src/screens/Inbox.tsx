@@ -190,6 +190,8 @@ function Reply({ message, ready, gmail, whatsapp, device, clash, onBack, onChang
 
 /** How often the open Inbox looks again: the device bot delivers about once an hour. */
 const RELOAD_MS = 10 * 60_000;
+/** How long a deleted email can be brought back before it goes to Gmail's Trash. */
+const UNDO_MS = 6000;
 /** The attention card names at most this many messages. */
 const ATTENTION_MAX = 3;
 
@@ -270,6 +272,10 @@ export function Inbox() {
     }
   });
   const [showSummary, setShowSummary] = useState(false);
+  // An email the user deleted: hidden at once, sent to Gmail's Trash after a few seconds unless they undo.
+  const [deleting, setDeleting] = useState<{ item: FeedItem; timer: ReturnType<typeof setTimeout> } | null>(null);
+  const [gone, setGone] = useState<Set<string>>(() => new Set());
+  const [deleteError, setDeleteError] = useState(false);
   // Closing a message shows the list where it was, not at its top.
   const listY = useRef(0);
   useLayoutEffect(() => {
@@ -338,7 +344,7 @@ export function Inbox() {
   if (sentOpen) return <SentMessages onBack={() => setSentOpen(false)} />;
   if (adding) return <Messages onBack={() => { setAdding(false); load(false); }} gmail={gmail} whatsapp={whatsapp} device={Boolean(feed?.bot.connected)} />;
 
-  const items = feed?.items ?? [];
+  const items = (feed?.items ?? []).filter((i) => !gone.has(i.key) && i.key !== deleting?.item.key);
   const has = { email: items.some((i) => i.channel === 'email') || feed?.sources.email === 'ok', whatsapp: items.some((i) => i.channel === 'whatsapp') || feed?.sources.whatsapp === 'ok' };
   const nothingConnected = feed !== null && feed.sources.email === 'off' && feed.sources.whatsapp === 'off' && items.length === 0;
   const q = query.trim().toLowerCase();
@@ -368,6 +374,41 @@ export function Inbox() {
   function setRead(item: FeedItem, read: boolean) {
     markSeen(item, read);
     setReadTick((x) => x + 1);
+  }
+
+  /** Sends the email waiting to be deleted to Gmail's Trash now. */
+  function trashNow(item: FeedItem) {
+    setDeleting((d) => (d?.item.key === item.key ? null : d));
+    if (item.uid === undefined) return;
+    setGone((g) => new Set(g).add(item.key));
+    api
+      .trashMail(item.uid)
+      .then(() => load(false))
+      .catch(() => {
+        setGone((g) => {
+          const next = new Set(g);
+          next.delete(item.key);
+          return next;
+        });
+        setDeleteError(true);
+      });
+  }
+
+  function remove(item: FeedItem) {
+    if (item.uid === undefined) return;
+    // Only one waits at a time: the one before goes now.
+    if (deleting) {
+      clearTimeout(deleting.timer);
+      trashNow(deleting.item);
+    }
+    setDeleteError(false);
+    if (openKey === item.key) setOpenKey(null);
+    setDeleting({ item, timer: setTimeout(() => trashNow(item), UNDO_MS) });
+  }
+
+  function undoRemove() {
+    if (deleting) clearTimeout(deleting.timer);
+    setDeleting(null);
   }
 
   async function label(item: FeedItem, needsReply: 'yes' | 'no' | null) {
@@ -494,13 +535,21 @@ export function Inbox() {
               </div>
             )}
 
+            {deleting && (
+              <div className="undo-bar" role="status">
+                <span>✓ {t.emailDeleted}</span>
+                <button className="link-btn" onClick={undoRemove}>{t.undo}</button>
+              </div>
+            )}
+            {deleteError && <div className="error" role="alert">{t.emailDeleteFailed}</div>}
+
             {groups.map((g) => (
               <section key={g.key} aria-label={g.label}>
                 <h2 className="day-head">{g.label}</h2>
                 <ul className="inbox-rows">
                   {g.items.map((item) => (
                     <li key={item.key}>
-                      <FeedRow item={item} selected={item.key === openKey} clash={clashes.has(stripBidi(item.from).trim().toLowerCase())} onOpen={() => open(item)} />
+                      <FeedRow item={item} selected={item.key === openKey} clash={clashes.has(stripBidi(item.from).trim().toLowerCase())} onOpen={() => open(item)} onDelete={item.uid !== undefined && item.channel === 'email' ? () => remove(item) : undefined} />
                     </li>
                   ))}
                 </ul>
@@ -523,6 +572,7 @@ export function Inbox() {
             onReply={setReplying}
             onRead={(read) => setRead(opened, read)}
             onLabel={(v) => label(opened, v)}
+            onDelete={opened.uid !== undefined && opened.channel === 'email' ? () => remove(opened) : undefined}
           />
         ) : (
           <p className="sub inbox-pick">{t.pickMessage}</p>
@@ -533,12 +583,13 @@ export function Inbox() {
 }
 
 /** One email or conversation in the list: who, when, what about, the start of it, and where it came from. */
-function FeedRow({ item, selected, clash, onOpen }: { item: FeedItem; selected: boolean; clash: boolean; onOpen: () => void }) {
+function FeedRow({ item, selected, clash, onOpen, onDelete }: { item: FeedItem; selected: boolean; clash: boolean; onOpen: () => void; onDelete?: () => void }) {
   const { t, settings } = useSettings();
   const email = item.channel === 'email';
   const unread = isUnread(item);
   const phone = senderPhone(item);
   return (
+    <div className="inbox-row-wrap">
     <button type="button" className={`inbox-row${unread ? ' unread' : ''}`} onClick={onOpen} aria-current={selected || undefined}>
       <span className="avatar" aria-hidden="true">{initials(item.from)}</span>
       <span className="inbox-row-main">
@@ -557,11 +608,17 @@ function FeedRow({ item, selected, clash, onOpen }: { item: FeedItem; selected: 
         </span>
       </span>
     </button>
+    {onDelete && (
+      <button type="button" className="icon-btn row-delete" aria-label={t.deleteEmail(stripBidi(item.from))} title={t.delete} onClick={onDelete}>
+        <Trash size={18} />
+      </button>
+    )}
+    </div>
   );
 }
 
 /** One message opened: all of it, maai's read, and what can be done with it. */
-function Detail({ item, clash, unread, onBack, onReply, onRead, onLabel }: { item: FeedItem; clash: boolean; unread: boolean; onBack: () => void; onReply: (m: InboxMessage) => void; onRead: (read: boolean) => void; onLabel: (v: 'yes' | 'no' | null) => Promise<void> }) {
+function Detail({ item, clash, unread, onBack, onReply, onRead, onLabel, onDelete }: { item: FeedItem; clash: boolean; unread: boolean; onBack: () => void; onReply: (m: InboxMessage) => void; onRead: (read: boolean) => void; onLabel: (v: 'yes' | 'no' | null) => Promise<void>; onDelete?: () => void }) {
   const { t, settings } = useSettings();
   const lang = settings.lang;
   const { busy, error, run } = useAction();
@@ -635,6 +692,7 @@ function Detail({ item, clash, unread, onBack, onReply, onRead, onLabel }: { ite
         {error && <div className="error" role="alert">{error}</div>}
         <div className="between wrap">
           <button className="btn ghost" style={{ paddingInline: 0 }} onClick={() => onRead(unread)}>{unread ? t.markRead : t.markUnread}</button>
+          {onDelete && <button className="btn ghost danger-text" style={{ paddingInline: 0 }} onClick={onDelete}><Trash size={18} />{t.delete}</button>}
           <span className="sub">{t.readHereOnly}</span>
         </div>
       </div>

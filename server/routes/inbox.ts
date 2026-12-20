@@ -5,7 +5,7 @@ import { sentMessages } from '../sent.js';
 import { digestWhatsApp } from '../ai/whatsapp.js';
 import { ANSWER_WINDOW_MS, canAnswer, pruneWhatsApp, sendWhatsApp, whatsappConfigured } from '../whatsapp.js';
 import { isEmail, sendMail } from '../mail.js';
-import { fetchInbox, inboxConfigured } from '../gmail-inbox.js';
+import { fetchInbox, inboxConfigured, trashEmail } from '../gmail-inbox.js';
 import { agentEnabled, audit, id, save, state } from '../store.js';
 import { canSendByBot, pruneBotMessages, queueCommand } from '../bot.js';
 import { inboxFeed, labelFeedItem } from '../inbox-feed.js';
@@ -136,6 +136,15 @@ inbox.get('/mail/count', wrap(async (_req, res) => {
   if (!inboxConfigured) return res.json({ unread: null });
   const mails = await fetchInbox().catch(() => null);
   res.json(mails ? { unread: mails.filter((m) => m.unread).length, total: mails.length } : { unread: null });
+}));
+
+/** The user deletes one email from the list: it goes to Gmail's Trash (kept there 30 days). */
+inbox.post('/mail/:uid/trash', wrap(async (req, res) => {
+  const uid = Number(req.params.uid);
+  if (!Number.isInteger(uid) || uid <= 0) throw new HttpError(400, 'Unknown email');
+  const mail = await trashEmail(uid);
+  audit(`Deleted an email from ${mail.fromName} (moved to Gmail Trash)`, 'User', 'done');
+  res.json({ ok: true });
 }));
 
 inbox.get('/mail/digest', wrap(async (req, res) => res.json(await digestInbox(lang(req.query.lang), req.query.refresh === '1'))));

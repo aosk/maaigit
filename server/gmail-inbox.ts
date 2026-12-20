@@ -8,8 +8,9 @@ import { failed, ok } from './signals.js';
 
 /**
  * Reads recent Gmail messages over IMAP with the same App Password used for
- * sending. Read-only: the mailbox is opened read-only, so nothing is marked
- * as read, moved or deleted. Messages are kept in memory only, never on disk.
+ * sending. Reading opens the mailbox read-only, so nothing is marked as read.
+ * The one change ever made is the user's own «حذف»: that email goes to Gmail's
+ * Trash (Gmail keeps it there 30 days). Messages are kept in memory only.
  */
 
 const user = process.env.GMAIL_USER?.trim() ?? '';
@@ -153,6 +154,40 @@ export async function fetchInbox(opts: { days?: number; max?: number; refresh?: 
   cache = { at: Date.now(), days, items };
   ok('gmail', Date.now() - started);
   return items;
+}
+
+/**
+ * Moves one inbox email to Gmail's Trash, at the user's tap. Only an email MAAI listed in the inbox can be
+ * moved (never one found by a search, nor a number made up). Gmail empties its Trash after 30 days.
+ */
+export async function trashEmail(uid: number): Promise<MailItem> {
+  if (!inboxConfigured) throw new MailError('Gmail is not connected.');
+  const mail = cachedInbox().find((m) => m.uid === uid) ?? (await fetchInbox()).find((m) => m.uid === uid);
+  if (!mail) throw new MailError('That email is no longer in the inbox list. Refresh and try again.');
+  const drop = () => {
+    if (cache) cache = { ...cache, items: cache.items.filter((m) => m.uid !== uid) };
+  };
+  if (demo) {
+    drop();
+    return mail;
+  }
+  const client = await signIn();
+  try {
+    const boxes = await client.list();
+    const trash = boxes.find((b) => b.specialUse === '\\Trash')?.path;
+    if (!trash) throw new MailError('Could not find the Gmail Trash folder.');
+    const lock = await client.getMailboxLock('INBOX');
+    try {
+      const moved = await client.messageMove(String(uid), trash, { uid: true });
+      if (!moved) throw new MailError('Gmail did not move that email. Try again in a moment.');
+    } finally {
+      lock.release();
+    }
+  } finally {
+    await client.logout().catch(() => {});
+  }
+  drop();
+  return mail;
 }
 
 export async function getEmail(uid: number): Promise<MailItem | undefined> {

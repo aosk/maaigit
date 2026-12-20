@@ -724,6 +724,11 @@ html[dir='rtl'] .attention-list svg { transform: scaleX(-1); }
 .inbox-rows li + li { border-top: 1px solid var(--sep); }
 .inbox-row { display: flex; gap: 12px; width: 100%; padding: 14px 4px; border: 0; background: transparent; text-align: start; color: var(--text); align-items: flex-start; }
 .inbox-row:hover { background: var(--raised); }
+.inbox-row-wrap { position: relative; }
+.inbox-row-wrap .inbox-row { padding-inline-end: 44px; }
+.row-delete { position: absolute; inset-inline-end: 0; bottom: 10px; background: transparent; color: var(--text2); }
+.row-delete:hover { color: var(--danger); }
+.danger-text { color: var(--danger); }
 .inbox-row[aria-current='true'] { background: var(--tint-soft); }
 .avatar { width: 44px; height: 44px; border-radius: 22px; flex: none; display: grid; place-items: center; background: var(--seg-bg); color: var(--text2); font-weight: 700; font-size: 0.95em; }
 .inbox-row-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }

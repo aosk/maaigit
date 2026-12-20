@@ -298,6 +298,8 @@ export const api = {
   asanaControls: (gid: string) => call<AsanaControl[]>('GET', `/asana/tasks/${gid}/controls`),
   asanaSetStatus: (gid: string, change: { type: AsanaControl['type']; optionGid: string; fieldGid?: string }) => call<void>('POST', `/asana/tasks/${gid}/status`, change),
   approveAsanaNew: (id: string, task: NewAsanaTask) => call<Proposal>('POST', `/proposals/${id}/approve`, task),
+  /** Moves one inbox email to Gmail's Trash. */
+  trashMail: (uid: number) => call<{ ok: boolean }>('POST', `/mail/${uid}/trash`),
   mailCount: () => call<{ unread: number | null; total?: number }>('GET', '/mail/count', undefined, true),
   news: (lang: Lang) => call<NewsDigest>('GET', `/news?lang=${lang}`),
   refreshNews: (lang: Lang) => call<NewsDigest>('POST', '/news/refresh', { lang }),
