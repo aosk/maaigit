@@ -62,7 +62,7 @@ const XAI_BASE = (process.env.XAI_BASE_URL || 'https://api.x.ai/v1').replace(/\/
 const SYNC_MS = Math.max(5, Number(process.env.SYNC_MINUTES) || 60) * 60_000;
 const DEVICE = 'WhatsApp bot';
 /** Shown in MAAI's server log, so it is clear which copy of the bot is running. */
-const VERSION = '2026-12-20b';
+const VERSION = '2026-12-21a';
 if (!/^https:\/\//.test(BASE) && !/^http:\/\/localhost(:\d+)?\//.test(BASE)) {
   const found = fs.readdirSync(HERE).filter((f) => f.startsWith('.env'));
   const where = !envUsed
@@ -1989,6 +1989,26 @@ async function handle(commands) {
   }
 }
 
+/** Random whole milliseconds between two bounds. */
+const between = (low, high) => Math.round(low + Math.random() * (high - low));
+
+/** Waits a moment, shows "typing…" in the chat for about as long as typing the text takes, then stops. Never fails the send. */
+async function typeLikeAPerson(target, text) {
+  const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+  try {
+    await pause(between(1500, 6000));
+    const chat = await tryGet(() => wa.getChatById(target));
+    if (!chat) return;
+    await tryGet(() => chat.sendStateTyping());
+    // About 4 to 7 characters a second, at least 2 seconds and at most 14.
+    const typing = Math.min(14_000, Math.max(2000, String(text ?? '').length * between(140, 250)));
+    await pause(typing);
+    await tryGet(() => chat.clearState());
+  } catch {
+    // Showing "typing…" is a nicety: the message still goes.
+  }
+}
+
 async function handleAll(commands) {
   let restart = false;
   for (const c of commands ?? []) {
@@ -2007,6 +2027,9 @@ async function handleAll(commands) {
         if (!chatOf[c.phone] && found === null) throw new Error(`+${c.phone} is not on WhatsApp`);
         const target = chatOf[c.phone] || idText(found) || `${c.phone}@c.us`;
         rememberSent(target, c.text);
+        // An automatic reply to a person comes like one typed by hand: a short pause, then "typing…" for about as
+        // long as the text takes to type (never the same timing twice). Messages to the user himself go at once.
+        if (c.automatic && c.tag !== 'self') await typeLikeAPerson(target, c.text);
         // With a picture: the text is its caption. If the picture cannot be used, the text goes alone and the result says why.
         let media = null;
         let note = '';

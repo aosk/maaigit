@@ -8,7 +8,7 @@ vi.mock('./ai/claude.js', async (original) => ({ ...(await original<typeof impor
 import { create } from './ai/claude';
 import { createKey, receiveFromBot, resetLink } from './bot';
 import { clearInbound } from './inbound';
-import { dropWaitingReplies, whyNot } from './intake';
+import { PER_PERSON_DAY, dropWaitingReplies, holdWhy, whyNot } from './intake';
 import { bookable, freeSlots } from './meeting-slots';
 import { state } from './store';
 import { fixedReply } from './whatsapp';
@@ -162,5 +162,52 @@ describe('people who matter to the user', () => {
     receiveFromBot({ messages: [wa('السلام عليكم')] });
     await vi.advanceTimersByTimeAsync(50);
     expect(asked().messages[0].content).not.toMatch(/Who this is to him|زوجتي/);
+  });
+});
+
+describe('staying safe on WhatsApp', () => {
+  afterEach(() => {
+    process.env.MAAI_NIGHT_HOLD = 'off';
+  });
+
+  it('answers only saved contacts by itself: a stranger gets a draft for the user, and nothing is sent', async () => {
+    state.contacts = [{ name: 'لجين', phone: '966533333333' }];
+    claude({ reply: 'هلا والله، وش أقدر أخدمك؟', summary: 'يسأل عن موعد' });
+    receiveFromBot({ messages: [wa('السلام عليكم، عندي سؤال')] });
+    await vi.advanceTimersByTimeAsync(50);
+    expect(replies()).toEqual([]);
+    expect(state.intake[PHONE].draft).toBe('هلا والله، وش أقدر أخدمك؟');
+    expect(state.intake[PHONE].sent).toEqual([]);
+    // Saved: answered as before.
+    state.contacts.push({ name: 'Sara', phone: PHONE });
+    receiveFromBot({ messages: [wa('موجود؟')] });
+    await vi.advanceTimersByTimeAsync(50);
+    expect(replies()).toHaveLength(1);
+  });
+
+  it('does not judge "saved" before any contacts have arrived from the phone', () => {
+    expect(holdWhy(PHONE, NOW.getTime())).toBeNull();
+    state.contacts = [{ name: 'لجين', phone: '966533333333' }];
+    expect(holdWhy(PHONE, NOW.getTime())?.en).toBe('not saved in your contacts');
+  });
+
+  it('keeps replies as drafts from midnight to 6 AM in Riyadh', async () => {
+    process.env.MAAI_NIGHT_HOLD = 'on';
+    expect(holdWhy(PHONE, at('2026-11-17T00:30:00').getTime())?.en).toBe('night time');
+    expect(holdWhy(PHONE, at('2026-11-17T05:59:00').getTime())?.en).toBe('night time');
+    expect(holdWhy(PHONE, at('2026-11-17T06:00:00').getTime())).toBeNull();
+    expect(holdWhy(PHONE, at('2026-11-16T23:30:00').getTime())).toBeNull();
+    vi.setSystemTime(at('2026-11-17T02:00:00'));
+    receiveFromBot({ messages: [wa('نايم؟')] });
+    await vi.advanceTimersByTimeAsync(50);
+    expect(replies()).toEqual([]);
+    expect(state.intake[PHONE].draft).toBe('أبشر');
+  });
+
+  it(`stops at ${PER_PERSON_DAY} replies to one person in a day`, () => {
+    const spread = (i: number) => new Date(NOW.getTime() - (i + 1) * 70 * 60_000).toISOString();
+    state.intake[PHONE] = { since: spread(PER_PERSON_DAY), sent: Array.from({ length: PER_PERSON_DAY }, (_, i) => ({ text: 'x', at: spread(i) })) };
+    const message = { id: 'x', channel: 'whatsapp' as const, via: 'bot' as const, from: 'Sara', phone: PHONE, text: 'hi', receivedAt: NOW.toISOString(), replied: false };
+    expect(whyNot(message, NOW.getTime())).toBe(`${PER_PERSON_DAY} replies to this person today`);
   });
 });

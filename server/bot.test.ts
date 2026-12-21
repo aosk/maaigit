@@ -28,7 +28,7 @@ import { botStatus, createKey, keyMatches, queueCommand, receiveFromBot, receive
 import { cleanName, fixedReply } from './whatsapp';
 import { state } from './store';
 import { create } from './ai/claude';
-import { PER_PERSON_HOUR, cleanReply, dropWaitingReplies } from './intake';
+import { PER_HOUR, PER_PERSON_HOUR, cleanReply, dropWaitingReplies } from './intake';
 
 const PASSWORD = 'correct-horse-battery';
 let site: Awaited<ReturnType<typeof listen>>;
@@ -171,14 +171,14 @@ describe('messages the bot delivers', () => {
     expect(await repliesSoon()).toHaveLength(1);
   });
 
-  it('keeps to 60 replies an hour even when many people arrive in one delivery', async () => {
+  it(`keeps to ${PER_HOUR} replies an hour even when many people arrive in one delivery`, async () => {
     claudeSays('أهلاً');
-    const people = Array.from({ length: 75 }, (_, i) => wa({ phone: `9665${String(10_000_000 + i)}`, from: `P${i}` }));
-    receiveFromBot({ messages: people.slice(0, 60) });
-    receiveFromBot({ messages: people.slice(60) });
-    await vi.waitFor(() => expect(state.bot.commands.filter((c) => c.status === 'queued').length).toBe(60));
+    const people = Array.from({ length: PER_HOUR + 15 }, (_, i) => wa({ phone: `9665${String(10_000_000 + i)}`, from: `P${i}` }));
+    receiveFromBot({ messages: people.slice(0, PER_HOUR + 5) });
+    receiveFromBot({ messages: people.slice(PER_HOUR + 5) });
+    await vi.waitFor(() => expect(state.bot.commands.filter((c) => c.status === 'queued').length).toBe(PER_HOUR));
     await new Promise((r) => setTimeout(r, 50));
-    expect(state.bot.commands.filter((c) => c.status === 'queued')).toHaveLength(60);
+    expect(state.bot.commands.filter((c) => c.status === 'queued')).toHaveLength(PER_HOUR);
   });
 
   it('falls back to the fixed note when the AI cannot answer, and sends nothing when switched off', async () => {

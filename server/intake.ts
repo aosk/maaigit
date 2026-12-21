@@ -15,16 +15,23 @@ import { whatsappAiAllowed } from './wa-budget.js';
  * from the calendar when they want to meet and books the one they accept, and tells the user what it found out.
  * Written from that one conversation only, plus free times (never what is on the calendar). If someone sincerely
  * asks whether it is really the user, nothing is sent: the user is told and answers himself (it never claims to be human).
+ * Only saved contacts are answered by itself, and never at night: anyone else gets a draft the user sends himself.
+ * Limits are kept low so the number does not look like a bulk sender; the bot also shows "typing…" first.
  */
 
 /** At most this many replies to one person in an hour (stops two automatic responders answering each other for ever). */
-export const PER_PERSON_HOUR = 10;
+export const PER_PERSON_HOUR = 6;
+/** At most this many replies to one person in a day: past it, the user answers (an automatic chat that goes on and on looks like a bot). */
+export const PER_PERSON_DAY = 15;
 /** A new round with the same person starts after this long. */
 const ROUND_MS = 24 * 3_600_000;
 /** Only messages this fresh are answered (not ones read from older chats). */
 const FRESH_MS = 30 * 60_000;
-/** At most this many replies an hour, whoever writes. */
-const PER_HOUR = 60;
+/** At most this many replies an hour, whoever writes (kept low: many automatic messages an hour is what gets a number flagged). */
+export const PER_HOUR = 15;
+/** Night in Riyadh (from midnight to 6 AM): nobody is answered automatically; the reply waits as a draft for the user. */
+const NIGHT_FROM = 0;
+const NIGHT_TO = 6;
 /** The user is told about the same person at most this often (plus once when MAAI has the details). */
 const ALERT_EVERY_MS = 15 * 60_000;
 
@@ -177,11 +184,33 @@ export function whyNot(message: InboxMessage, now = Date.now()): string | null {
   if (Number.isFinite(handover) && now - handover < ROUND_MS) return 'they asked whether it is really you: waiting for you to answer yourself';
   if (now - Date.parse(message.receivedAt) > FRESH_MS) return 'older than 30 minutes';
   const hourAgoIso = new Date(now - 3_600_000).toISOString();
-  if ((state.intake[message.phone]?.sent ?? []).filter((x) => x.at > hourAgoIso).length >= PER_PERSON_HOUR) return `${PER_PERSON_HOUR} replies to this person in the last hour`;
+  const toThem = state.intake[message.phone]?.sent ?? [];
+  if (toThem.filter((x) => x.at > hourAgoIso).length >= PER_PERSON_HOUR) return `${PER_PERSON_HOUR} replies to this person in the last hour`;
+  const dayAgoIso = new Date(now - ROUND_MS).toISOString();
+  if (toThem.filter((x) => x.at > dayAgoIso).length >= PER_PERSON_DAY) return `${PER_PERSON_DAY} replies to this person today`;
   const hourAgo = new Date(now - 3_600_000).toISOString();
   // Replies being written count too: many people in one delivery must not all pass before any is recorded.
   const lastHour = Object.values(state.intake).reduce((n, r) => n + r.sent.filter((x) => x.at > hourAgo).length, 0) + busy.size;
   return lastHour >= PER_HOUR ? `${PER_HOUR} replies in the last hour` : null;
+}
+
+/** Whether it is night in Riyadh (see NIGHT_FROM). */
+function nightInRiyadh(now = Date.now()): boolean {
+  const hour = Number(new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Riyadh', hour: 'numeric', hourCycle: 'h23' }).format(new Date(now)));
+  return hour >= NIGHT_FROM && hour < NIGHT_TO;
+}
+
+/**
+ * Why the reply to this person is kept as a draft for the user instead of sent (null: it is sent). A number that
+ * is not saved in the user's contacts, and any message at night. Until any contacts have arrived from the phone
+ * (or an address book was imported), "not saved" is not judged: everyone would look unknown.
+ */
+export function holdWhy(phone: string, now = Date.now()): { en: string; ar: string } | null {
+  // The tests run at any hour, so they switch the night rule off (and on again where they test it).
+  if (process.env.MAAI_NIGHT_HOLD !== 'off' && nightInRiyadh(now)) return { en: 'night time', ar: 'وقت الليل' };
+  const haveContacts = state.contacts.length > 0 || state.addressBook.cards.length > 0;
+  if (haveContacts && !knownName(phone)) return { en: 'not saved in your contacts', ar: 'رقم مو محفوظ عندك' };
+  return null;
 }
 
 /** Whether MAAI should answer this person by itself now. */
@@ -272,6 +301,31 @@ async function answerNow(message: InboxMessage, send: (text: string) => void, no
     const round = roundFor(phone, now);
     const first = round.sent.length === 0;
     const lang = arabic(message.text) ? 'ar' : 'en';
+
+    // A stranger's number, or night time: nothing is sent. The reply is written as a draft the user can send or edit.
+    const held = holdWhy(phone, now);
+    if (held) {
+      audit(`Did not reply to ${cleanText(message.from, 60)} by itself (${held.en}): left for you`, 'MAAI', 'done');
+      if (state.replyMode !== 'smart' || !client || !whatsappAiAllowed(new Date(now))) {
+        // Told already when no summary was expected (see server/bot.ts); otherwise told here, in their own words.
+        if (summaryComes()) await tell(message, {}, now);
+        return;
+      }
+      const draft = await write(phone, round, message.from, lang, now).catch((error: Error) => {
+        console.error('The AI draft failed:', error.message);
+        failed('replies', error);
+        return null;
+      });
+      if (draft) {
+        ok('replies');
+        round.summary = draft.summary.slice(0, 400) || round.summary;
+        round.draft = draft.askedWhoIsWriting ? undefined : cleanReply(draft.reply) || cleanReply(draft.draft) || undefined;
+        save();
+      }
+      const note = lang === 'ar' ? `ما رديت (${held.ar})${round.draft ? '، الرد جاهز كمسودة' : ''}.` : `Not answered (${held.en})${round.draft ? '; a reply is ready as a draft' : ''}.`;
+      await tell(message, { summary: `${round.summary ? `${round.summary} ` : ''}${note}`, urgent: draft?.urgent }, now);
+      return;
+    }
 
     let text: string;
     let result: Written | null = null;
