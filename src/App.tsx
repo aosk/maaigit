@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { watchHistory } from './back';
 import { useSettings } from './settings';
-import { Calendar, ChartUp, Chat, Gear, Inbox as InboxIcon } from './components/Icons';
+import { Calendar, ChartUp, Chat, Gear, Inbox as InboxIcon, Key } from './components/Icons';
 import { Today } from './screens/Today';
 import { Assistant } from './screens/Assistant';
 import { Inbox } from './screens/Inbox';
@@ -177,6 +177,8 @@ export function App() {
     // StockSmart takes the news's place in the bar; the news opens from «يومك».
     { route: 'stocks', label: t.stocks, icon: <ChartUp size={26} /> },
     { route: 'settings', label: t.settings, icon: <Gear size={26} /> },
+    // The admin portal, next to the settings so it is one tap away (it opens full screen, with its own way back).
+    { route: 'admin', label: t.adminTab, icon: <Key size={26} /> },
   ];
 
   return (
