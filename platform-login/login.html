@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>الدخول إلى المنصة</title>
+<link rel="icon" type="image/svg+xml" href="logo.svg">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="login.css">
+</head>
+<body>
+<main>
+  <img src="logo.svg" alt="استراتيجية المرفق العدلي" width="180" height="122">
+  <form id="phoneForm" novalidate>
+    <h1>تسجيل الدخول</h1>
+    <p>اكتب رقم جوالك المسجّل لدينا، ويصلك رمز الدخول على واتساب.</p>
+    <label for="phone">رقم الجوال</label>
+    <input id="phone" type="tel" inputmode="tel" autocomplete="tel" dir="ltr" placeholder="05XXXXXXXX" maxlength="20" required>
+    <button type="submit" id="send">أرسل الرمز</button>
+  </form>
+  <form id="codeForm" novalidate hidden>
+    <h1>رمز الدخول</h1>
+    <p id="sent"></p>
+    <label for="code">الرمز المكوّن من 6 أرقام</label>
+    <input id="code" type="text" inputmode="numeric" autocomplete="one-time-code" dir="ltr" maxlength="6" required>
+    <button type="submit" id="enter">دخول</button>
+    <div class="row">
+      <button type="button" class="link" id="again" disabled>إعادة الإرسال</button>
+      <button type="button" class="link" id="change">تغيير الرقم</button>
+    </div>
+  </form>
+  <p id="error" role="alert"></p>
+</main>
+<script src="login.js"></script>
+</body>
+</html>

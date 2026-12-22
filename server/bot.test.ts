@@ -432,3 +432,13 @@ describe('commands', () => {
     expect(state.bot.commands[0].status).toBe('expired');
   });
 });
+
+describe('what the bot is told about a message', () => {
+  it('says which are automatic and for whom, so it can pause and show "typing…" first', () => {
+    queueCommand({ kind: 'reply', phone: '966511111111', text: 'أبشر', automatic: true, tag: 'reply' });
+    queueCommand({ kind: 'reply', phone: '966511111111', text: 'I wrote this' });
+    const [first, second] = takeCommands();
+    expect(first).toMatchObject({ automatic: true, tag: 'reply' });
+    expect(second.automatic).toBeUndefined();
+  });
+});

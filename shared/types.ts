@@ -381,6 +381,8 @@ export type UsagePurpose =
   | 'whatsapp'
   | 'team-replies'
   | 'courier'
+  /** A platform visitor's question to «افهم العدل» (see server/justice/ask.ts). */
+  | 'justice-ask'
   | 'voice-fix'
   | 'news'
   /** Before the trading agents were counted one by one (kept for older rows). */
@@ -737,7 +739,7 @@ export interface AsanaOverview extends AsanaStatus {
 /** What the bot can do on the device by itself, each approved one at a time: open a web link, open a file or folder, send a file to the user on WhatsApp. */
 export type DeviceAction = 'open_url' | 'open_path' | 'send_file';
 
-type SentTag = 'reply' | 'team' | 'courier' | 'self';
+type SentTag = 'reply' | 'team' | 'courier' | 'self' | 'otp';
 
 /** One WhatsApp message that went out (or is waiting to) through the device bot, for the user to look back at. */
 export interface SentMessage {
@@ -747,7 +749,7 @@ export interface SentMessage {
   text: string;
   at: string;
   /** approved: the user approved or wrote it; the others were sent by MAAI by itself. */
-  kind: 'approved' | SentTag;
+  kind: 'approved' | Exclude<SentTag, 'otp'>;
   status: BotCommand['status'];
   /** What the bot said when it could not send it. */
   problem?: string;
@@ -778,7 +780,7 @@ export interface BotCommand {
   attachment?: string;
   /** Sent by MAAI by itself (the fixed note), not approved one by one. */
   automatic?: boolean;
-  /** For a reply: what kind it is, for the list of sent messages. reply: MAAI's own first reply; team: a reminder or answer to a team member; courier: an address or note to a courier; self: a notice to the user's own number. Unset: a reply the user approved. */
+  /** For a reply: what kind it is, for the list of sent messages. reply: MAAI's own first reply; team: a reminder or answer to a team member; courier: an address or note to a courier; self: a notice to the user's own number; otp: a sign-in code for the justice platform (its text is never kept). Unset: a reply the user approved. */
   tag?: SentTag;
   status: 'queued' | 'sent' | 'done' | 'failed' | 'expired';
   createdAt: string;
@@ -1021,4 +1023,54 @@ export interface CourierLogEntry {
   name: string;
   stage: 'short' | 'details' | 'payment' | 'ignored';
   note: string;
+}
+
+// ---------- The justice platform's front door (/justice/) ----------
+
+/** Someone allowed into the platform. */
+export interface JusticePerson {
+  id: string;
+  name: string;
+  org: string;
+  /** Digits only, international form. */
+  phone: string;
+  enabled: boolean;
+  /** Last day they may enter (YYYY-MM-DD, Riyadh); absent: no end. */
+  expiresOn?: string;
+  lastLogin?: string;
+  logins: number;
+  /** Raised to end every session they have. */
+  rev: number;
+}
+
+/** One line of the sign-in log. Never holds a code. */
+export interface JusticeAttempt {
+  at: string;
+  phone: string;
+  name?: string;
+  what: 'sent' | 'not-allowed' | 'limited' | 'send-failed' | 'signed-in' | 'wrong-code';
+}
+
+export interface JusticeState {
+  open: boolean;
+  /** How long a visitor stays signed in. */
+  sessionHours: number;
+  people: JusticePerson[];
+  log: JusticeAttempt[];
+  /** Sessions signed out one by one: id → when it would have ended (ms). */
+  revoked: Record<string, number>;
+  ask: { perDay: number; monthlyUsd: number; used: Record<string, { day: string; count: number }> };
+  lastFailure?: { at: string; why: string };
+}
+
+/** What Admin → Platform access shows. */
+export interface JusticeView {
+  open: boolean;
+  sessionHours: number;
+  /** inContacts: the number is saved in the user's phone. */
+  people: (JusticePerson & { inContacts: boolean; active: boolean })[];
+  log: JusticeAttempt[];
+  ask: { perDay: number; monthlyUsd: number; spent: number; ready: boolean };
+  channel: { botOnline: boolean; twilio: boolean; lastFailure?: { at: string; why: string } };
+  files: { ready: boolean; count: number; uploadedAt?: string };
 }

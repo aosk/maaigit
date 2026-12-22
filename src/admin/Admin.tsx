@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import type { AdminOverview, AgentSetting, ApiKeyView, CloudUsage as Cloud, HealthReport, RenderUsage as Render } from '../../shared/types';
 import { api } from '../api';
 import { useSettings } from '../settings';
-import { Back, ChartUp, Chat, Gear, Key, Moon, Refresh, Sun } from '../components/Icons';
+import { Back, ChartUp, Chat, Gear, Key, Moon, Person, Refresh, Sun } from '../components/Icons';
 import { Keys, keysDue } from './Keys';
 import { Overview, markSeen } from './Overview';
 import { RenderUsage } from './RenderUsage';
@@ -11,6 +11,7 @@ import { WhatsAppBudget } from './WhatsAppBudget';
 import { CloudUsage } from './CloudUsage';
 import { DeviceBot } from './DeviceBot';
 import { attentionCount, Health } from './Health';
+import { PlatformAccess } from './PlatformAccess';
 import { SnbBot } from './SnbBot';
 import { Logo } from '../components/Logo';
 
@@ -31,13 +32,14 @@ function Badge({ outcome, label }: { outcome: string; label?: string }) {
 }
 
 /**
- * The admin portal, five sections picked in the side menu (#/admin/<section>). Overview is health first: what needs
+ * The admin portal, six sections picked in the side menu (#/admin/<section>). Overview is health first: what needs
  * you, then every part by area. The menu shows how many things need you, so a glance tells whether to open it.
  */
 const SECTIONS = [
   { id: '', label: 'Overview', short: 'Overview', icon: Sun },
   { id: 'usage', label: 'Usage & cost', short: 'Usage', icon: ChartUp },
   { id: 'bots', label: 'Bots', short: 'Bots', icon: Chat },
+  { id: 'platform', label: 'Platform access', short: 'Platform', icon: Person },
   { id: 'agents', label: 'Agents', short: 'Agents', icon: Gear },
   { id: 'audit', label: 'Keys & audit', short: 'Keys', icon: Key },
 ];
@@ -235,6 +237,8 @@ export function Admin() {
 
         {section === 'bots' && <DeviceBot />}
         {section === 'bots' && data?.status.trading && <SnbBot s={data.status.trading} />}
+
+        {section === 'platform' && <PlatformAccess />}
 
         {section === 'agents' && <section id="agents" aria-label="Agents" className="admin-card">
             <div className="between wrap">

@@ -5,7 +5,7 @@ import tseslint from 'typescript-eslint';
 
 /** One set of rules for the server, the shared code and the app. Type-aware rules catch forgotten awaits and unhandled promises. */
 export default tseslint.config(
-  { ignores: ['dist', 'node_modules', 'archive', 'data', '*.zip', 'public', 'scripts', 'device-bot', 'snb-bot', 'eslint.config.js'] },
+  { ignores: ['dist', 'node_modules', 'archive', 'data', '*.zip', 'public', 'scripts', 'device-bot', 'snb-bot', 'platform-login', 'eslint.config.js'] },
   js.configs.recommended,
   ...tseslint.configs.recommendedTypeChecked,
   {
@@ -34,7 +34,7 @@ export default tseslint.config(
   },
   {
     // Express gives request bodies the type `any`; every route reads them through text(), isGid() and friends, which check what they use.
-    files: ['server/routes/**/*.ts', 'server/passkeys.ts', 'server/auth.ts', 'server/whatsapp.ts', 'server/feed.ts'],
+    files: ['server/routes/**/*.ts', 'server/passkeys.ts', 'server/auth.ts', 'server/whatsapp.ts', 'server/feed.ts', 'server/justice/site.ts'],
     rules: {
       '@typescript-eslint/no-unsafe-assignment': 'off',
       '@typescript-eslint/no-unsafe-member-access': 'off',

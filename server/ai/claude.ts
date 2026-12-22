@@ -30,7 +30,7 @@ export const READER_MODEL = 'claude-haiku-5-5';
  * server-side fallback), and when it cannot take a request MODEL answers that one instead.
  */
 export const REPLY_MODEL = 'claude-sonnet-5-5';
-const onReplyModel = (req: Request) => req.purpose === 'whatsapp';
+const onReplyModel = (req: Request) => req.purpose === 'whatsapp' || req.purpose === 'justice-ask';
 
 /** Present only when an API key is set; otherwise MAAI runs in demo mode. */
 // Every answer from Anthropic carries the key's current rate limits in its headers; keep the latest for the admin portal.

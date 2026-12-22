@@ -24,6 +24,8 @@ export const MAX_BATCH = 200;
 const MAX_COMMANDS = 200;
 /** A command the bot has not picked up in this long is dropped: a reply a day late is worse than none. */
 const COMMAND_TTL_MS = 24 * 3_600_000;
+/** A sign-in code not picked up in this long has expired anyway. */
+const OTP_TTL_MS = 5 * 60_000;
 /** Only messages this recent are answered or alerted, so reading older chats does not answer weeks of messages. */
 const ACK_RECENT_MS = 30 * 60_000;
 /** Connected but silent longer than this: the Inbox says the bot looks stopped. */
@@ -435,10 +437,24 @@ export function deviceTarget(action: DeviceAction, value: unknown): string {
 const validAttachment = (value: unknown): value is string =>
   typeof value === 'string' && value.length > 0 && value.length <= 400 && !/\p{Cc}/u.test(value) && !value.includes('..') && /\.(jpe?g|png|webp)$/i.test(value);
 
-export function queueCommand(command: Pick<BotCommand, 'kind' | 'text' | 'phone' | 'toName' | 'automatic' | 'action' | 'attachment' | 'tag'>, now = Date.now()): BotCommand {
+/**
+ * The real text of a sign-in code message, by command id: kept in memory only, never in the saved data, and forgotten
+ * once the bot has it. The command itself only ever says "رمز دخول".
+ */
+const secretTexts = new Map<string, string>();
+/** Called when the bot says a sign-in code did not go out (see server/justice/send.ts). */
+let otpFailed: ((why: string) => void) | undefined;
+export function watchOtpFailures(fn: (why: string) => void): void {
+  otpFailed = fn;
+}
+/** Whether the bot is there now: it asks for work at least every half minute while it runs. */
+export const botOnline = (now = Date.now()): boolean => botConnected() && now - Date.parse(state.bot.lastSeen ?? '') < 2 * 60_000;
+
+export function queueCommand(command: Pick<BotCommand, 'kind' | 'text' | 'phone' | 'toName' | 'automatic' | 'action' | 'attachment' | 'tag'>, now = Date.now(), secretText?: string): BotCommand {
   if (!botConnected()) throw new BotInputError('The device bot is not connected. Make a device key in the admin page first.');
   if (command.attachment !== undefined && !validAttachment(command.attachment)) throw new BotInputError('The attachment must be a plain picture path (jpg, jpeg, png or webp, no "..").');
   const queued: BotCommand = { id: id(), ...command, status: 'queued', createdAt: new Date(now).toISOString() };
+  if (secretText !== undefined) secretTexts.set(queued.id, secretText);
   state.bot.commands.push(queued);
   queuedSignal.emit('queued');
   const finished = state.bot.commands.filter((c) => c.status !== 'queued');
@@ -451,22 +467,26 @@ export function queueCommand(command: Pick<BotCommand, 'kind' | 'text' | 'phone'
 }
 
 /** What the bot gets: each waiting command, once. A command handed over is never handed over again, so nothing is sent twice. */
-export function takeCommands(now = Date.now()): Pick<BotCommand, 'id' | 'kind' | 'phone' | 'toName' | 'text' | 'action' | 'attachment'>[] {
-  const out: Pick<BotCommand, 'id' | 'kind' | 'phone' | 'toName' | 'text' | 'action' | 'attachment'>[] = [];
+type HandedOver = Pick<BotCommand, 'id' | 'kind' | 'phone' | 'toName' | 'text' | 'action' | 'attachment' | 'automatic' | 'tag'>;
+export function takeCommands(now = Date.now()): HandedOver[] {
+  const out: HandedOver[] = [];
   for (const c of state.bot.commands) {
     if (c.status !== 'queued') continue;
-    if (now - Date.parse(c.createdAt) > COMMAND_TTL_MS) {
+    const secret = secretTexts.get(c.id);
+    secretTexts.delete(c.id);
+    // A code whose text was lost in a restart, or that came too late, is not sent.
+    if (now - Date.parse(c.createdAt) > (c.tag === 'otp' ? OTP_TTL_MS : COMMAND_TTL_MS) || (c.tag === 'otp' && secret === undefined)) {
       c.status = 'expired';
       continue;
     }
-    // A switch turned off after a command was queued still stops it.
-    if ((c.kind === 'reply' && !agentEnabled('messaging')) || (c.kind === 'task' && !agentEnabled('device'))) {
+    // A switch turned off after a command was queued still stops it (sign-in codes are not the messaging agent's).
+    if ((c.kind === 'reply' && c.tag !== 'otp' && !agentEnabled('messaging')) || (c.kind === 'task' && !agentEnabled('device'))) {
       c.status = 'expired';
       continue;
     }
     c.status = 'sent';
     c.sentAt = new Date(now).toISOString();
-    out.push({ id: c.id, kind: c.kind, phone: c.phone, toName: c.toName, text: c.text, ...(c.action ? { action: c.action } : {}), ...(c.attachment ? { attachment: c.attachment } : {}) });
+    out.push({ id: c.id, kind: c.kind, phone: c.phone, toName: c.toName, text: secret ?? c.text, ...(c.action ? { action: c.action } : {}), ...(c.attachment ? { attachment: c.attachment } : {}), ...(c.automatic ? { automatic: true } : {}), ...(c.tag ? { tag: c.tag } : {}) });
   }
   if (out.length) save();
   return out;
@@ -481,8 +501,11 @@ export function finishCommand(commandId: string, body: unknown, now = Date.now()
   c.status = b.ok ? 'done' : 'failed';
   c.finishedAt = new Date(now).toISOString();
   c.result = str(b.output, 4000) || undefined;
+  // The bot's words about a sign-in code are kept without any code in them.
+  if (c.tag === 'otp') c.result = c.result?.replace(/\d{4,}/g, '…');
   // Why something failed goes to the server log too (the bot's own error words: no message text is in them).
   if (!b.ok) console.log(`Device bot could not do ${c.kind}${c.action ? ` ${c.action}` : ''}${c.automatic ? ' (automatic)' : ''}: ${(c.result ?? 'no reason given').slice(0, 200)}`);
+  if (!b.ok && c.tag === 'otp') otpFailed?.(c.result ?? 'no reason given');
   if (!c.automatic) audit(`Device bot ${b.ok ? 'did' : 'could not do'}: ${c.kind === 'reply' ? `the WhatsApp reply to ${c.toName ?? c.phone}` : c.text.slice(0, 80)}`, 'Device bot', b.ok ? 'done' : 'error');
   save();
   return c;

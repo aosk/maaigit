@@ -7,7 +7,7 @@ import { state } from './store.js';
  * queued (the last 200 are kept); a message the user typed in WhatsApp themselves is not here, since MAAI never keeps those.
  */
 
-const kindOf = (c: BotCommand): SentMessage['kind'] => c.tag ?? (c.automatic ? 'reply' : 'approved');
+const kindOf = (c: BotCommand): SentMessage['kind'] => (c.tag === 'otp' ? undefined : c.tag) ?? (c.automatic ? 'reply' : 'approved');
 
 const toSent = (c: BotCommand): SentMessage => ({
   id: c.id,
@@ -24,7 +24,7 @@ const toSent = (c: BotCommand): SentMessage => ({
 /** Every WhatsApp message MAAI queued, newest first. */
 export function sentMessages(): SentMessage[] {
   return state.bot.commands
-    .filter((c) => c.kind === 'reply' && c.phone)
+    .filter((c) => c.kind === 'reply' && c.phone && c.tag !== 'otp') // sign-in codes are not messages to look back at
     .map(toSent)
     .sort((a, b) => b.at.localeCompare(a.at));
 }

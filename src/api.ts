@@ -20,6 +20,7 @@ import type {
   CalendarEvent,
   CloudUsage,
   RenderUsage,
+  JusticeView,
   ApiKeyEntry,
   ApiKeyView,
   ChatTurn,
@@ -60,6 +61,13 @@ export interface NewAsanaTask {
   projectGid: string;
 }
 
+interface JusticePersonInput {
+  name: string;
+  org: string;
+  phone: string;
+  expiresOn: string;
+}
+
 export const LOCKED_EVENT = 'maai:locked';
 
 /** `background` marks the app's own automatic refreshes, which must not count as someone using it (see the Face ID lock). */
@@ -71,8 +79,8 @@ async function request(method: string, url: string, body?: unknown, background =
     fetch(`/api${url}`, {
       method,
       signal,
-      headers: { ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...(background ? { 'X-Maai-Background': '1' } : {}) },
-      body: body === undefined ? undefined : JSON.stringify(body),
+      headers: { ...(body === undefined ? {} : { 'Content-Type': body instanceof Blob ? body.type : 'application/json' }), ...(background ? { 'X-Maai-Background': '1' } : {}) },
+      body: body === undefined ? undefined : body instanceof Blob ? body : JSON.stringify(body),
     });
   let res = await send();
   // Reading is safe to repeat: while MAAI restarts, wait and try again (up to about 40 seconds) instead of showing an error.
@@ -311,6 +319,13 @@ export const api = {
   sendBriefing: () => call<void>('POST', '/notify/briefing'),
   alerts: (since: string) => call<AppAlert[]>('GET', `/alerts?since=${encodeURIComponent(since)}`, undefined, true),
 
+  justice: (background = false) => call<JusticeView>('GET', '/admin/justice', undefined, background),
+  setJustice: (change: { open?: boolean; perDay?: number; monthlyUsd?: number }) => call<JusticeView>('PATCH', '/admin/justice', change),
+  addJusticePerson: (p: JusticePersonInput) => call<JusticeView>('POST', '/admin/justice/people', p),
+  updateJusticePerson: (id: string, p: Partial<JusticePersonInput> & { enabled?: boolean }) => call<JusticeView>('PATCH', `/admin/justice/people/${encodeURIComponent(id)}`, p),
+  removeJusticePerson: (id: string) => call<JusticeView>('DELETE', `/admin/justice/people/${encodeURIComponent(id)}`),
+  endJusticeSessions: (id: string) => call<JusticeView>('POST', `/admin/justice/people/${encodeURIComponent(id)}/end-sessions`),
+  uploadJusticeFiles: (zip: File) => call<JusticeView>('PUT', '/admin/justice/files', new Blob([zip], { type: 'application/zip' })),
   approveWhatsAppBudget: () => call<WhatsAppBudget>('POST', '/admin/whatsapp-budget/approve'),
   adminCloud: (refresh = false) => call<CloudUsage>('GET', `/admin/cloud${refresh ? '?refresh=1' : ''}`),
   adminKeys: () => call<ApiKeyView[]>('GET', '/admin/keys'),

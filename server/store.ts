@@ -17,6 +17,7 @@ import type {
   CalendarEvent,
   ChatTurn,
   CourierFlag,
+  JusticeState,
   ReplyRules,
   CourierLogEntry,
   CourierSettings,
@@ -162,6 +163,8 @@ interface State {
   intake: Record<string, IntakeState>;
   /** How the automatic replies treat people (see ReplyRules). */
   replyRules: ReplyRules;
+  /** Who may enter the justice platform at /justice/, and how (see server/justice/). */
+  justice: JusticeState;
   /** Reminders to renew API keys: names and expiry dates only, never a key (see server/keys.ts). */
   keys?: ApiKeyEntry[];
 }
@@ -253,6 +256,7 @@ function seed(): State {
     addressBook: { cards: [] },
     sessionEpoch: 0,
     revokedSessions: {},
+    justice: { open: false, sessionHours: 24, people: [], log: [], revoked: {}, ask: { perDay: 30, monthlyUsd: 10, used: {} } },
   };
 }
 
@@ -356,6 +360,8 @@ function load(): State {
   saved.mediaUse = saved.mediaUse && typeof saved.mediaUse === 'object' && !Array.isArray(saved.mediaUse) ? saved.mediaUse : {};
   saved.courierFlags = saved.courierFlags && typeof saved.courierFlags === 'object' && !Array.isArray(saved.courierFlags) ? saved.courierFlags : {};
   saved.revokedSessions = saved.revokedSessions ?? {};
+  const justice = seed().justice;
+  saved.justice = { ...justice, ...saved.justice, ask: { ...justice.ask, ...saved.justice?.ask } };
   saved.addressBook = { cards: saved.addressBook?.cards ?? [], importedAt: saved.addressBook?.importedAt };
   // Agents added after the file was saved appear in the admin list, switched on.
   for (const agent of seed().agents) if (!saved.agents.some((a) => a.id === agent.id)) saved.agents.push(agent);

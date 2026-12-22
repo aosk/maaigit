@@ -186,6 +186,45 @@ personal WhatsApp chats, and it never sends anything by itself: you edit the dra
 6. WhatsApp only lets a business answer freely within 24 hours of the person's last message; after that MAAI
    offers "Open in WhatsApp" so you write to them yourself.
 
+### The justice platform for invited visitors (`/justice/`)
+
+People you choose can open «منصة استراتيجية المرفق العدلي» at `https://YOUR-APP.onrender.com/justice/`, with a mobile
+number and a code sent to them on WhatsApp. Their session opens that path only, never MAAI itself.
+
+1. **Admin → Platform access → Upload files (zip)**: the platform's own zip. The files are kept on the server's disk
+   (`MAAI_DATA_DIR/platform`), never in Git, and nobody gets any of them, JSON included, without signing in.
+2. Add each person: name, organization, mobile, and a last day if you want one. Only these numbers ever get a code.
+   Everyone else sees the same answer and nothing is sent. Save the numbers in your phone too.
+3. Turn the platform on. It starts closed.
+
+Codes go out from your own WhatsApp through the device bot, or through Twilio when the bot is offline (Twilio needs an
+approved template to write to someone who has not written in the last 24 hours). The wording changes each time.
+
+| Limit | Value |
+|---|---|
+| Code | 6 digits, 5 minutes, one use, 5 wrong tries |
+| Sending, one number | 1 a minute, 5 an hour |
+| Sending, everyone together | 30 an hour |
+| One network address | 20 requests and 60 tries an hour |
+| Session | 24 hours from signing in, not renewed |
+
+The code is never saved or logged; codes and counts live in memory, so a restart only means asking for a new one.
+**End sessions now**, pausing a person, or closing the platform takes effect at once. The assistant «افهم العدل» uses
+`ANTHROPIC_API_KEY`, with 30 questions a day for each visitor and $10 a month in all (both can be changed there);
+at the limit only the assistant stops. No new environment variables are needed.
+
+The addresses the login page uses, all from the same site only (a page on another website cannot call them):
+
+| Request | Body | Answer |
+|---|---|---|
+| `POST /justice/auth/start` | `{"phone":"05XXXXXXXX"}` | `200 {"ok":true,"message","wait":60}`, the same for any number |
+| `POST /justice/auth/verify` | `{"phone","code":"123456"}` | `200 {"ok":true}` and the session cookie, or `401` |
+| `POST /justice/auth/logout` | | `204` |
+| `GET /justice/auth/me` | | `{"signedIn":true}` |
+| `POST /justice/ask` | `{"messages":[{"role":"user","content"}]}` | `{"text"}` |
+
+Errors are `{"error"}` in Arabic; `429` adds `wait`, the seconds to wait.
+
 ### Face ID instead of the password
 
 Online, open **Settings → Face ID → Set up Face ID** (on the iPhone, from the Home Screen icon or Safari) and approve with

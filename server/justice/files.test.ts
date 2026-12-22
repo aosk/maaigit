@@ -1,0 +1,64 @@
+import fs from 'node:fs';
+import { deflateRawSync } from 'node:zlib';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+vi.hoisted(() => {
+  Object.assign(process.env, { MAAI_DATA_DIR: '/tmp/claude-0/justice-files', MAAI_DATA_FILE: '/tmp/claude-0/justice-files/store.json' });
+});
+import { filesStatus, installZip, platformFile, readZip } from './files';
+
+/** A small zip, written by hand. */
+function zipOf(files: Record<string, string>, deflate = true): Buffer {
+  const parts: Buffer[] = [];
+  const directory: Buffer[] = [];
+  let at = 0;
+  for (const [name, text] of Object.entries(files)) {
+    const n = Buffer.from(name);
+    const data = deflate ? deflateRawSync(Buffer.from(text)) : Buffer.from(text);
+    const local = Buffer.alloc(30);
+    local.writeUInt32LE(0x04034b50, 0);
+    local.writeUInt16LE(n.length, 26);
+    const entry = Buffer.alloc(46);
+    entry.writeUInt32LE(0x02014b50, 0);
+    entry.writeUInt16LE(deflate ? 8 : 0, 10);
+    entry.writeUInt32LE(data.length, 20);
+    entry.writeUInt32LE(Buffer.byteLength(text), 24);
+    entry.writeUInt16LE(n.length, 28);
+    entry.writeUInt32LE(at, 42);
+    parts.push(local, n, data);
+    directory.push(entry, n);
+    at += 30 + n.length + data.length;
+  }
+  const list = Buffer.concat(directory);
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0);
+  end.writeUInt16LE(Object.keys(files).length, 10);
+  end.writeUInt32LE(list.length, 12);
+  end.writeUInt32LE(at, 16);
+  return Buffer.concat([...parts, list, end]);
+}
+const FILES: Record<string, string> = { 'index.html': '<p>المنصة</p>', 'thumb.png': 'x', ...Object.fromEntries(['catalog', 'journeys', 'design', ...Array.from({ length: 8 }, (_, i) => `io/${i}`)].map((n) => [`${n}.json`, '{}'])) };
+
+beforeEach(() => fs.rmSync('/tmp/claude-0/justice-files/platform', { recursive: true, force: true }));
+
+describe('the platform files', () => {
+  it('are taken from a zip, packed or not, inside a folder or not', () => {
+    expect(filesStatus()).toEqual({ ready: false, count: 0 });
+    installZip(zipOf(FILES));
+    expect(filesStatus()).toMatchObject({ ready: true, count: 13 });
+    expect(fs.readFileSync(platformFile('index.html')!, 'utf8')).toBe('<p>المنصة</p>');
+    installZip(zipOf(Object.fromEntries(Object.entries(FILES).map(([n, t]) => [`justice/${n}`, t.replace('المنصة', 'جديد')])), false));
+    expect(fs.readFileSync(platformFile('index.html')!, 'utf8')).toContain('جديد');
+  });
+  it('never reads other names, so a zip cannot write outside its folder', () => {
+    expect([...readZip(zipOf({ '../../evil.js': 'x', '../index.html': 'x', 'a/b/index.html': 'x', 'io/0.json': '{}' })).keys()].sort()).toEqual(['index.html', 'io/0.json']);
+    expect(platformFile('../store.json')).toBeUndefined();
+  });
+  it('refuses a broken or incomplete zip and keeps what was there', () => {
+    installZip(zipOf(FILES));
+    expect(() => installZip(Buffer.from('not a zip'))).toThrow('could not be read');
+    expect(() => installZip(zipOf({ 'index.html': 'new' }))).toThrow('missing');
+    expect(() => installZip(zipOf({ ...FILES, 'index.html': 'new', 'design.json': '{' }))).toThrow('design.json');
+    expect(fs.readFileSync(platformFile('index.html')!, 'utf8')).toContain('المنصة');
+  });
+});

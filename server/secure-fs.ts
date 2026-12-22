@@ -6,7 +6,7 @@ import path from 'node:path';
  * calendar link key. (Where file permissions mean nothing, such as Windows, this is harmless.)
  * Every file MAAI writes goes through here; a test checks that nothing else writes files.
  */
-export function writePrivate(file: string, data: string): void {
+export function writePrivate(file: string, data: string | Buffer): void {
   fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
   // Written beside the file, then moved into place: a crash half-way leaves the old file whole,
   // never a half-written one.

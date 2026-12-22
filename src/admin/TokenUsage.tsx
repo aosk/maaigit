@@ -9,6 +9,7 @@ const LABELS: Record<UsagePurpose, string> = {
   'team-replies': 'Team follow-up replies',
   'voice-fix': 'Voice notes: putting the text right',
   courier: 'Courier replies',
+  'justice-ask': 'Platform visitors: افهم العدل',
   news: 'News picks',
   trading: 'maai Stocks agents (before the split)',
   'trading-news': 'Stocks · News agent',

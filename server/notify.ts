@@ -263,6 +263,11 @@ export async function alertBudget(key: string, text: (lang: Lang) => Text): Prom
   await deliver({ key, kind: 'health', text }, '/#/admin/usage');
 }
 
+/** The justice platform could not send a sign-in code: always told; opens Admin → Platform access. */
+export async function alertPlatform(key: string, text: (lang: Lang) => Text): Promise<void> {
+  await deliver({ key, kind: 'health', text }, '/#/admin/platform');
+}
+
 /** A key about to expire (or expired): told even with health alerts off, since a key that lapses stops a service. Opens Admin → Keys. */
 export async function alertKey(key: string, text: (lang: Lang) => Text): Promise<void> {
   await deliver({ key, kind: 'health', text }, '/#/admin/audit');
