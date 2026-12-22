@@ -85,7 +85,7 @@ export function PlatformAccess() {
         <div style={{ color: v.channel.botOnline || v.channel.twilio ? undefined : 'var(--danger)' }}>{channel}</div>
         {v.channel.lastFailure && <span className="sub">Last failure {when(v.channel.lastFailure.at)}: {v.channel.lastFailure.why}</span>}
         <div className="between wrap" style={{ gap: 10 }}>
-          <span className="sub">{v.files.ready ? `Platform files uploaded ${when(v.files.uploadedAt!)}` : 'The platform files are not uploaded yet'}</span>
+          <span className="sub">{v.files.ready ? <>Platform files uploaded {when(v.files.uploadedAt!)}: <bdi>{v.files.title}</bdi> ({v.files.kb} KB)</> : 'The platform files are not uploaded yet'}</span>
           <button className="btn" type="button" disabled={busy} onClick={() => file.current?.click()}>{v.files.ready ? 'Replace files (zip)' : 'Upload files (zip)'}</button>
           <input ref={file} type="file" accept=".zip,application/zip" hidden aria-label="Platform zip file" onChange={(e) => {
             const chosen = e.target.files?.[0];

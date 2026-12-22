@@ -37,7 +37,7 @@ function zipOf(files: Record<string, string>, deflate = true): Buffer {
   end.writeUInt32LE(at, 16);
   return Buffer.concat([...parts, list, end]);
 }
-const FILES: Record<string, string> = { 'index.html': '<p>المنصة</p>', 'thumb.png': 'x', ...Object.fromEntries(['catalog', 'journeys', 'design', ...Array.from({ length: 8 }, (_, i) => `io/${i}`)].map((n) => [`${n}.json`, '{}'])) };
+const FILES: Record<string, string> = { 'index.html': '<title>المنصة</title><script>fetch("catalog.json")</script>', 'thumb.png': 'x', ...Object.fromEntries(['catalog', 'journeys', 'design', ...Array.from({ length: 8 }, (_, i) => `io/${i}`)].map((n) => [`${n}.json`, '{}'])) };
 
 beforeEach(() => fs.rmSync('/tmp/claude-0/justice-files/platform', { recursive: true, force: true }));
 
@@ -45,8 +45,8 @@ describe('the platform files', () => {
   it('are taken from a zip, packed or not, inside a folder or not', () => {
     expect(filesStatus()).toEqual({ ready: false, count: 0 });
     installZip(zipOf(FILES));
-    expect(filesStatus()).toMatchObject({ ready: true, count: 13 });
-    expect(fs.readFileSync(platformFile('index.html')!, 'utf8')).toBe('<p>المنصة</p>');
+    expect(filesStatus()).toMatchObject({ ready: true, count: 13, title: 'المنصة', kb: 1 });
+    expect(fs.readFileSync(platformFile('index.html')!, 'utf8')).toContain('المنصة');
     installZip(zipOf(Object.fromEntries(Object.entries(FILES).map(([n, t]) => [`justice/${n}`, t.replace('المنصة', 'جديد')])), false));
     expect(fs.readFileSync(platformFile('index.html')!, 'utf8')).toContain('جديد');
   });
@@ -54,11 +54,16 @@ describe('the platform files', () => {
     expect([...readZip(zipOf({ '../../evil.js': 'x', '../index.html': 'x', 'a/b/index.html': 'x', 'io/0.json': '{}' })).keys()].sort()).toEqual(['index.html', 'io/0.json']);
     expect(platformFile('../store.json')).toBeUndefined();
   });
+  it('refuses a zip whose page is not the platform, says which page it is, and keeps what was there', () => {
+    installZip(zipOf(FILES));
+    expect(() => installZip(zipOf({ ...FILES, 'index.html': '<title>الدخول</title><a href="/justice/">دخول</a>' }))).toThrow('"الدخول" (1 KB)');
+    expect(filesStatus().title).toBe('المنصة');
+  });
   it('refuses a broken or incomplete zip and keeps what was there', () => {
     installZip(zipOf(FILES));
     expect(() => installZip(Buffer.from('not a zip'))).toThrow('could not be read');
     expect(() => installZip(zipOf({ 'index.html': 'new' }))).toThrow('missing');
-    expect(() => installZip(zipOf({ ...FILES, 'index.html': 'new', 'design.json': '{' }))).toThrow('design.json');
+    expect(() => installZip(zipOf({ ...FILES, 'design.json': '{' }))).toThrow('design.json');
     expect(fs.readFileSync(platformFile('index.html')!, 'utf8')).toContain('المنصة');
   });
 });

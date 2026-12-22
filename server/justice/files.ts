@@ -3,6 +3,8 @@ import path from 'node:path';
 import { inflateRawSync } from 'node:zlib';
 import { config } from '../config.js';
 import { writePrivate } from '../secure-fs.js';
+import type { JusticeView } from '../../shared/types.js';
+import { cleanText } from '../ai/untrusted.js';
 import { JusticeInputError } from './people.js';
 
 /**
@@ -20,9 +22,12 @@ export function platformFile(name: string): string | undefined {
   return fs.existsSync(file) ? file : undefined;
 }
 
-export function filesStatus(): { ready: boolean; count: number; uploadedAt?: string } {
+/** What a page calls itself, and its size: enough to tell the platform from some other page. */
+const about = (page: Buffer) => ({ title: cleanText(page.toString('utf8').match(/<title>([^<]*)/i)?.[1] ?? '', 80), kb: Math.max(1, Math.round(page.length / 1024)) });
+
+export function filesStatus(): JusticeView['files'] {
   const found = NAMES.map(platformFile).filter((f): f is string => Boolean(f));
-  return { ready: found.length === NAMES.length, count: found.length, ...(found.length ? { uploadedAt: fs.statSync(found[0]).mtime.toISOString() } : {}) };
+  return { ready: found.length === NAMES.length, count: found.length, ...(found.length ? { uploadedAt: fs.statSync(found[0]).mtime.toISOString(), ...about(fs.readFileSync(found[0])) } : {}) };
 }
 
 /** The platform's files out of a zip. Only the known names are read; one folder around them all is fine. */
@@ -60,6 +65,12 @@ export function installZip(zip: Buffer): void {
   const files = readZip(zip);
   const missing = NAMES.filter((n) => !files.has(n));
   if (missing.length) throw new JusticeInputError(`The zip is missing: ${missing.join(', ')}`);
+  // A sign-in page zipped together with the platform's data has every name too, but it never opens the data.
+  const page = files.get('index.html')!;
+  if (!page.includes('catalog.json')) {
+    const { title, kb } = about(page);
+    throw new JusticeInputError(`Wrong file, nothing was changed. Its page is "${title || 'without a title'}" (${kb} KB), not the platform itself. Choose the full platform zip.`);
+  }
   for (const [name, data] of files) {
     if (data.length > MAX_FILE) throw new JusticeInputError(`${name} is too big.`);
     if (name.endsWith('.json')) {

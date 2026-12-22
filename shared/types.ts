@@ -1072,5 +1072,5 @@ export interface JusticeView {
   log: JusticeAttempt[];
   ask: { perDay: number; monthlyUsd: number; spent: number; ready: boolean };
   channel: { botOnline: boolean; twilio: boolean; lastFailure?: { at: string; why: string } };
-  files: { ready: boolean; count: number; uploadedAt?: string };
+  files: { ready: boolean; count: number; uploadedAt?: string; title?: string; kb?: number };
 }
