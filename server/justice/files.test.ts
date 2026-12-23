@@ -59,6 +59,14 @@ describe('the platform files', () => {
     expect(() => installZip(zipOf({ ...FILES, 'index.html': '<title>الدخول</title><a href="/justice/">دخول</a>' }))).toThrow('"الدخول" (1 KB)');
     expect(filesStatus().title).toBe('المنصة');
   });
+  it('keeps the indicators file when the zip has one, and drops an old one when it does not', () => {
+    installZip(zipOf({ ...FILES, 'kpis.json': '{}' }));
+    expect(platformFile('kpis.json')).toBeDefined();
+    expect(filesStatus()).toMatchObject({ ready: true, count: 13 });
+    installZip(zipOf(FILES));
+    expect(platformFile('kpis.json')).toBeUndefined();
+    expect(filesStatus().ready).toBe(true);
+  });
   it('refuses a broken or incomplete zip and keeps what was there', () => {
     installZip(zipOf(FILES));
     expect(() => installZip(Buffer.from('not a zip'))).toThrow('could not be read');

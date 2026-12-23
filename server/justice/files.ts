@@ -12,12 +12,15 @@ import { JusticeInputError } from './people.js';
  * people who signed in): the user uploads the platform's zip in Admin, and they are kept on the server's disk.
  */
 const NAMES = ['index.html', 'catalog.json', 'journeys.json', 'design.json', 'thumb.png', ...Array.from({ length: 8 }, (_, i) => `io/${i}.json`)];
+/** Served when the zip has them; the page works without them. */
+const OPTIONAL = ['kpis.json'];
+const KNOWN = [...NAMES, ...OPTIONAL];
 const MAX_FILE = 5_000_000;
 const root = () => path.join(config.dataDir, 'platform');
 
 /** A platform file by its web path, or undefined for anything that is not one of them. */
 export function platformFile(name: string): string | undefined {
-  if (!NAMES.includes(name)) return undefined;
+  if (!KNOWN.includes(name)) return undefined;
   const file = path.join(root(), name);
   return fs.existsSync(file) ? file : undefined;
 }
@@ -48,7 +51,7 @@ export function readZip(zip: Buffer): Map<string, Buffer> {
       const full = zip.toString('utf8', at + 46, at + 46 + nameLength);
       at += 46 + nameLength + zip.readUInt16LE(at + 30) + zip.readUInt16LE(at + 32);
       if (full.startsWith('__MACOSX/')) continue;
-      const name = NAMES.find((x) => full === x || (full.endsWith(`/${x}`) && !full.slice(0, -x.length - 1).includes('/')));
+      const name = KNOWN.find((x) => full === x || (full.endsWith(`/${x}`) && !full.slice(0, -x.length - 1).includes('/')));
       if (!name) continue;
       const start = local + 30 + zip.readUInt16LE(local + 26) + zip.readUInt16LE(local + 28);
       const data = zip.subarray(start, start + packed);
@@ -82,4 +85,6 @@ export function installZip(zip: Buffer): void {
     }
   }
   for (const [name, data] of files) writePrivate(path.join(root(), name), data);
+  // One left from an older zip would not match the new page.
+  for (const name of OPTIONAL) if (!files.has(name)) fs.rmSync(path.join(root(), name), { force: true });
 }
