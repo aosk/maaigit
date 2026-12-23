@@ -4,6 +4,7 @@ import { api } from '../api';
 import { useSettings } from '../settings';
 import { useAction } from '../useAction';
 import { stripBidi } from '../links';
+import { CardMeetingLine } from './CardMeetingLine';
 import { Send } from './Icons';
 
 type WhatsAppProposal = Extract<Proposal, { kind: 'whatsapp' }>;
@@ -12,11 +13,13 @@ type WhatsAppProposal = Extract<Proposal, { kind: 'whatsapp' }>;
 export function WhatsAppCard({ proposal, onChange }: { proposal: WhatsAppProposal; onChange: (p: Proposal) => void }) {
   const { t } = useSettings();
   const [body, setBody] = useState(proposal.body);
+  const [add, setAdd] = useState(true);
   const { busy, error, run } = useAction();
   const done = proposal.status !== 'pending';
   const fid = `wa-body-${proposal.id}`;
 
-  const send = () => run(async () => onChange(await api.approveWhatsApp(proposal.id, body)));
+  const send = () => run(async () => onChange(await api.approveWhatsApp(proposal.id, { body, addMeeting: add })));
+  const addOnly = () => run(async () => onChange(await api.approveWhatsApp(proposal.id, { body, calendarOnly: true })));
   const cancel = () => run(async () => onChange(await api.cancel(proposal.id)));
   const openWhatsApp = `https://wa.me/${proposal.phone}?text=${encodeURIComponent(body)}`;
 
@@ -31,6 +34,8 @@ export function WhatsAppCard({ proposal, onChange }: { proposal: WhatsAppProposa
         <textarea id={fid} dir="auto" value={body} onChange={(e) => setBody(e.target.value)} disabled={done} style={{ minHeight: 120 }} />
       </div>
 
+      {proposal.meeting && <CardMeetingLine meeting={proposal.meeting} add={add} onAdd={setAdd} done={done} />}
+
       {error && <div className="error" role="alert">{error}</div>}
 
       {done ? (
@@ -42,7 +47,7 @@ export function WhatsAppCard({ proposal, onChange }: { proposal: WhatsAppProposa
           <div className="row">
             {proposal.canSend ? (
               <button className="btn primary big" style={{ flex: 2 }} disabled={busy || !body.trim()} onClick={send}>
-                <Send size={18} />{busy ? t.sending : t.sendOnWhatsApp}
+                <Send size={18} />{busy ? t.sending : proposal.meeting && add ? t.sendAndBook : t.sendOnWhatsApp}
               </button>
             ) : (
               <a className="btn primary big" style={{ flex: 2, textDecoration: 'none' }} href={openWhatsApp} target="_blank" rel="noreferrer">
@@ -51,6 +56,7 @@ export function WhatsAppCard({ proposal, onChange }: { proposal: WhatsAppProposa
             )}
             <button className="btn danger big grow" disabled={busy} onClick={cancel}>{t.cancel}</button>
           </div>
+          {proposal.meeting && add && !proposal.canSend && <button className="btn secondary" disabled={busy} onClick={addOnly}>{t.calendarOnly}</button>}
           {!proposal.canSend && <div className="sub" role="note">{t.whatsappWindowClosed}</div>}
         </>
       )}

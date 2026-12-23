@@ -1,6 +1,9 @@
-import type { DeviceAction, PrayerName, ProfileCategory, Proposal } from '../../shared/types.js';
+import type { CardMeeting, DeviceAction, PrayerName, ProfileCategory, Proposal } from '../../shared/types.js';
 import { clashesWithPrayer, prayersFor } from '../../shared/prayer.js';
 import { agentEnabled, id, state } from '../store.js';
+import { approveCard } from '../approve.js';
+import { cardMeeting } from '../booking.js';
+import { freeAt } from '../meeting-slots.js';
 import { config } from '../config.js';
 import { isEmail, mailConfigured } from '../mail.js';
 import { cachedInbox, getEmail, searchMail } from '../gmail-inbox.js';
@@ -133,7 +136,32 @@ const read_whatsapp: ToolSpec<{ phone: string }> = {
   },
 };
 
-const propose_whatsapp: ToolSpec<{ phone: string; name: string; body: string }> = {
+/** A reply that agrees to a time carries it, so one card does both. */
+const MEETING_TOO = {
+  type: 'object' as const,
+  description: 'When this reply agrees to, confirms or accepts one exact time: that meeting, so the same card also puts it in the calendar (then do not call propose_meeting for it). Otherwise start is empty.',
+  properties: {
+    start: { type: 'string', description: 'ISO 8601 start time with timezone offset, or an empty string for no meeting.' },
+    title: { type: 'string', description: 'Short meeting title, e.g. "Meeting with Sara".' },
+    minutes: { type: 'integer', description: 'Length in minutes (30 if not said).' },
+  },
+  required: ['start', 'title', 'minutes'],
+  additionalProperties: false,
+};
+type MeetingToo = { start: string; title: string; minutes: number };
+
+function meetingToo(input: MeetingToo | undefined, who: string): CardMeeting | undefined {
+  if (!input?.start.trim()) return undefined;
+  requireAgent('booking', 'Booking is switched off by the admin. Send the reply without a meeting and tell the user.');
+  const start = new Date(input.start);
+  if (Number.isNaN(start.getTime()) || start.getTime() < Date.now()) throw new ToolError('meeting.start is not a time to come. Give the exact ISO time, or leave it empty.');
+  return cardMeeting(cleanText(input.title, 120) || `Meeting with ${who}`, start, Math.min(480, Math.max(10, Math.round(input.minutes) || 30)));
+}
+/** What the card's meeting means, for Claude to pass on. */
+const alsoBooks = (m: CardMeeting | undefined) =>
+  m ? ` The same card also adds "${m.title}" to the calendar when they tap Send.${m.clash ? ' Something else is on the calendar at that time: tell the user.' : ''}${m.prayer ? ' It falls in a prayer time: tell the user.' : ''}` : '';
+
+const propose_whatsapp: ToolSpec<{ phone: string; name: string; body: string; meeting?: MeetingToo }> = {
   definition: {
     description:
       "Show the user an editable approval card with a WhatsApp message. To someone who wrote to the user, or (when the device bot is connected) to any number the user gives you, sent from the user's own number. Nothing is sent until the user taps Send.",
@@ -143,8 +171,9 @@ const propose_whatsapp: ToolSpec<{ phone: string; name: string; body: string }> 
         phone: { type: 'string', description: "The person's number in international form, digits only (e.g. 9665XXXXXXXX), as listed in the context or as the user gave it." },
         name: { type: 'string', description: 'Who it is, as the user calls them (empty if they wrote and the context names them).' },
         body: { type: 'string', description: 'The message, written as the user in first person, in the language the person uses. Short, as a WhatsApp message.' },
+        meeting: MEETING_TOO,
       },
-      required: ['phone', 'name', 'body'],
+      required: ['phone', 'name', 'body', 'meeting'],
       additionalProperties: false,
     },
   },
@@ -164,9 +193,10 @@ const propose_whatsapp: ToolSpec<{ phone: string; name: string; body: string }> 
     const known = last?.from ?? contactNameOf(phone);
     const toName = cleanText(known, 60) || `+${phone}`;
     const canSend = Boolean(byBot) || (whatsappConfigured && canAnswer(phone)) || botConnected();
-    created.push({ id: id(), kind: 'whatsapp', status: 'pending', title: `WhatsApp to ${toName}`, toName, phone, body: input.body.trim(), canSend, ...(known ? {} : { newNumber: true }) });
+    const meeting = meetingToo(input.meeting, toName);
+    created.push({ id: id(), kind: 'whatsapp', status: 'pending', title: `WhatsApp to ${toName}`, toName, phone, body: input.body.trim(), canSend, ...(known ? {} : { newNumber: true }), ...(meeting ? { meeting } : {}) });
     return canSend
-      ? 'WhatsApp card shown. Not sent yet; waiting for the user to tap Send.'
+      ? `WhatsApp card shown. Not sent yet; waiting for the user to tap Send.${alsoBooks(meeting)}`
       : 'WhatsApp card shown. MAAI cannot send this one itself (more than 24 hours since they wrote), so the user can open it in WhatsApp instead. Not sent.';
   },
   detail: lastTitle,
@@ -270,7 +300,7 @@ function replyAddress(to: string, uid: number): { to: string; replyElsewhere?: s
   return answers?.replyTo && to.toLowerCase() === answers.fromAddress.toLowerCase() ? { to: answers.replyTo, replyElsewhere: answers.replyTo } : { to };
 }
 
-const propose_email: ToolSpec<{ to: string; to_name: string; subject: string; body: string; reply_to_uid: number }> = {
+const propose_email: ToolSpec<{ to: string; to_name: string; subject: string; body: string; reply_to_uid: number; meeting?: MeetingToo }> = {
   definition: {
     description: 'Show the user an editable approval card for an email from their own Gmail. Nothing is sent until the user taps Send.',
     input_schema: {
@@ -281,14 +311,16 @@ const propose_email: ToolSpec<{ to: string; to_name: string; subject: string; bo
         subject: { type: 'string', description: 'Short subject line.' },
         body: { type: 'string', description: 'The full email text, signed as the user.' },
         reply_to_uid: { type: 'integer', description: 'The number (#uid) of the inbox email this answers, or 0 if it does not answer one.' },
+        meeting: MEETING_TOO,
       },
-      required: ['to', 'to_name', 'subject', 'body', 'reply_to_uid'],
+      required: ['to', 'to_name', 'subject', 'body', 'reply_to_uid', 'meeting'],
       additionalProperties: false,
     },
   },
   run(input, created) {
     requireAgent('messaging', 'Messaging is switched off by the admin.');
     if (!isEmail(input.to)) throw new ToolError(`"${input.to}" is not an email address. Ask the user for the recipient's email address.`);
+    const meeting = meetingToo(input.meeting, cleanText(input.to_name, 60) || input.to.trim());
     created.push({
       id: id(),
       kind: 'email',
@@ -299,9 +331,10 @@ const propose_email: ToolSpec<{ to: string; to_name: string; subject: string; bo
       subject: input.subject,
       body: input.body,
       replyToUid: input.reply_to_uid > 0 ? input.reply_to_uid : undefined,
+      ...(meeting ? { meeting } : {}),
     });
     return mailConfigured
-      ? 'Email card shown. Not sent yet; waiting for the user to tap Send.'
+      ? `Email card shown. Not sent yet; waiting for the user to tap Send.${alsoBooks(meeting)}`
       : 'Email card shown. Gmail is not connected, so the user can open it in their mail app instead.';
   },
   detail: lastTitle,
@@ -309,7 +342,7 @@ const propose_email: ToolSpec<{ to: string; to_name: string; subject: string; bo
 
 const propose_meeting: ToolSpec<{ title: string; attendee: string; attendee_email: string; minutes: number; options: { start: string; note: string }[]; email_uid: number }> = {
   definition: {
-    description: 'Show the user an approval card for booking a meeting. Nothing is booked until the user approves and picks one of the options.',
+    description: 'Show the user an approval card for booking a meeting. Nothing is booked until the user approves and picks one of the options, unless the user chose in Settings to have free times booked without asking: then a single free option is booked at once, and the result says so. For a time agreed in a WhatsApp or email reply, use the meeting field of that reply instead.',
     input_schema: {
       type: 'object',
       properties: {
@@ -336,7 +369,7 @@ const propose_meeting: ToolSpec<{ title: string; attendee: string; attendee_emai
       additionalProperties: false,
     },
   },
-  run(input, created) {
+  async run(input, created) {
     requireAgent('booking', 'Booking is switched off by the admin. Tell the user you cannot book right now.');
     const options = input.options
       .map((o) => ({ start: new Date(o.start), note: o.note || undefined }))
@@ -345,7 +378,7 @@ const propose_meeting: ToolSpec<{ title: string; attendee: string; attendee_emai
       .slice(0, 3)
       .map((o) => ({ start: o.start.toISOString(), note: o.note }));
     if (!options.length) throw new ToolError('None of those times work (invalid or during a prayer time). Pick other free times and call propose_meeting again.');
-    created.push({
+    const card: Extract<Proposal, { kind: 'meeting' }> = {
       id: id(),
       kind: 'meeting',
       status: 'pending',
@@ -355,7 +388,12 @@ const propose_meeting: ToolSpec<{ title: string; attendee: string; attendee_emai
       minutes: input.minutes,
       options,
       emailUid: input.email_uid > 0 ? input.email_uid : undefined,
-    });
+    };
+    created.push(card);
+    if (state.replyRules.booking === 'any' && options.length === 1 && freeAt(new Date(options[0].start), input.minutes)) {
+      await approveCard(card, {}, 'MAAI');
+      return `Booked and in the calendar: the user chose to have free times booked without asking.${card.google === 'failed' ? ' It could not be added to Google Calendar.' : ''}`;
+    }
     return `Approval card shown with ${options.length} option(s). Not booked yet; waiting for the user.`;
   },
   detail: lastTitle,

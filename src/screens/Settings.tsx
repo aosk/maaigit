@@ -293,6 +293,15 @@ function ReplyModeCard({ mode, wait, rules, onChanged }: { mode: ReplyMode; wait
             <input type="checkbox" checked={mine.answerNew} onChange={(e) => change({ ...mine, answerNew: e.target.checked })} />
             <span>{t.replyAnswerNew}<span className="sub" style={{ display: 'block' }}>{t.replyAnswerNewHint}</span></span>
           </label>
+          <span className="section-label" id="booking-label" style={{ padding: 0 }}>{t.bookingTitle}</span>
+          <div role="radiogroup" aria-labelledby="booking-label">
+            {(['ask', 'hours', 'any'] as const).map((m) => (
+              <label key={m} className="row" style={{ gap: 8 }}>
+                <input type="radio" name="booking" checked={mine.booking === m} onChange={() => change({ ...mine, booking: m })} />
+                <span>{t.bookingModes[m]}<span className="sub" style={{ display: 'block' }}>{t.bookingHints[m]}</span></span>
+              </label>
+            ))}
+          </div>
           <span className="section-label" id="reply-quiet-label" style={{ padding: 0 }}>{t.replyQuietTitle}</span>
           <p className="sub">{t.replyQuietHint}</p>
           <ul className="tm-list" aria-labelledby="reply-quiet-label">

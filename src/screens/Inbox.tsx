@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { useBackCloses } from '../back';
-import type { FeedItem, InboxFeed, InboxMessage, Lang, StatusInfo, Tone } from '../../shared/types';
+import type { FeedItem, InboxFeed, InboxMessage, Lang, Proposal, StatusInfo, Tone } from '../../shared/types';
 import { api } from '../api';
 import { cachedFeed, keepFeed, whenConfirmed, whenForgotten } from '../inboxCache';
 import { isUnread, markSeen, seenChanged } from '../inboxSeen';
@@ -13,6 +13,7 @@ import { Back, Bell, Chat, Check, Chevron, Mail, Refresh, Search, Send, Trash } 
 import { CountBadge } from '../components/CountBadge';
 import { Exchange, SentMessages } from '../components/SentMessages';
 import { mailtoLink } from '../components/EmailCard';
+import { WhatsAppCard } from '../components/WhatsAppCard';
 import { stripBidi } from '../links';
 
 const TONES: Tone[] = ['short', 'friendly', 'formal', 'arabic'];
@@ -598,7 +599,8 @@ function FeedRow({ item, selected, clash, onOpen, onDelete }: { item: FeedItem; 
       <span className="inbox-row-main">
         <span className="inbox-row-top">
           <span className="inbox-from"><bdi>{stripBidi(item.from)}</bdi></span>
-          {item.needsReply !== 'no' && <span className={`tag${item.needsReply === 'maybe' ? ' maybe' : ' reply'}`}>{item.needsReply === 'maybe' ? t.maybeReplyTag : t.needsReplyTag}</span>}
+          {/* One tag only: two would leave no room for the name on a phone. */}
+          {item.card ? <span className="tag reply">{t.meetingWaitingTag}</span> : item.needsReply !== 'no' && <span className={`tag${item.needsReply === 'maybe' ? ' maybe' : ' reply'}`}>{item.needsReply === 'maybe' ? t.maybeReplyTag : t.needsReplyTag}</span>}
           <span className="inbox-time">{time(item.at, settings.lang)}</span>
         </span>
         {phone && <span className="inbox-phone"><Phone phone={phone} />{clash && <> · <span className="tag maybe">{t.sameNameTag}</span></>}</span>}
@@ -657,6 +659,9 @@ function Detail({ item, clash, unread, onBack, onReply, onRead, onLabel, onDelet
   const phone = senderPhone(item);
   const email = item.channel === 'email';
   const what = item.subject || item.text;
+  // An approved or cancelled card stays in view after the list is refreshed, unless a newer one came.
+  const [settled, setSettled] = useState<Proposal>();
+  const card = settled && (!item.card || item.card.id === settled.id) ? settled : item.card;
   const decide = (choice: string) =>
     askAssistant(item.uid !== undefined ? t.decidePrompt(item.uid, item.from, item.subject ?? '', choice) : t.msgDecidePrompt(item.from, choice));
   const reply = item.message
@@ -690,6 +695,8 @@ function Detail({ item, clash, unread, onBack, onReply, onRead, onLabel, onDelet
       </div>
 
       {item.exchange?.some((line) => line.who === 'sent') ? <Exchange lines={item.exchange} /> : <div className="mail-body detail-body" dir="auto">{item.body || t.noText}</div>}
+
+      {card?.kind === 'whatsapp' && <WhatsAppCard key={card.id} proposal={card} onChange={setSettled} />}
 
       {(item.intake || item.suggestion) && (
         <div className="card soft">

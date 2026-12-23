@@ -1,4 +1,5 @@
 import { clashesWithPrayer, prayersFor } from '../shared/prayer.js';
+import type { CalendarEvent } from '../shared/types.js';
 import { config } from './config.js';
 import { allEvents } from './store.js';
 
@@ -32,17 +33,32 @@ export interface Slot {
 const label = (at: Date, lang: 'ar' | 'en') =>
   new Intl.DateTimeFormat(lang === 'ar' ? 'ar-SA-u-ca-gregory-nu-latn' : 'en-US', { timeZone: 'Asia/Riyadh', weekday: 'long', day: 'numeric', month: 'long', hour: 'numeric', minute: '2-digit' }).format(at);
 
-/** Whether [start, start+minutes) is clear of the calendar (with the gap) and of prayers. */
-function isFree(start: Date, minutes: number): boolean {
-  const from = start.getTime() - GAP_MS;
-  const to = start.getTime() + minutes * 60_000 + GAP_MS;
-  const clash = allEvents().some((e) => {
+/** What is on the calendar in [start, start+minutes), `gap` around it included. */
+export function overlapping(start: Date, minutes: number, gap = 0): CalendarEvent | undefined {
+  const from = start.getTime() - gap;
+  const to = start.getTime() + minutes * 60_000 + gap;
+  return allEvents().find((e) => {
     // All-day entries (birthdays, reminders, holidays) do not block hours.
     if (e.demo || e.allDay) return false;
     const s = Date.parse(e.start);
     return s < to && s + e.minutes * 60_000 > from;
   });
-  return !clash && !clashesWithPrayer(start, minutes, prayersFor(start, config.latitude, config.longitude));
+}
+
+export const prayerAt = (start: Date, minutes: number): boolean => Boolean(clashesWithPrayer(start, minutes, prayersFor(start, config.latitude, config.longitude)));
+
+/** Whether [start, start+minutes) is clear of the calendar (with the gap) and of prayers. */
+const isFree = (start: Date, minutes: number): boolean => !overlapping(start, minutes, GAP_MS) && !prayerAt(start, minutes);
+
+/** Whether a time is still to come (within a year) and free, whatever the day or hour. */
+export function freeAt(start: Date, minutes: number, now = Date.now()): boolean {
+  return start.getTime() > now && start.getTime() < now + 365 * 86_400_000 && isFree(start, minutes);
+}
+
+/** Any day, from 8 in the morning to 11 at night: what someone may be given when the user lets any free time be booked. */
+export function bookableAnyDay(start: Date, minutes: number, now = Date.now()): boolean {
+  const hour = new Date(start.getTime() + RIYADH_MS).getUTCHours();
+  return freeAt(start, minutes, now + BOOK_LEAD_MS) && hour >= 8 && hour < 23;
 }
 
 /** Whether a time is one the replies may book: a working hour, far enough ahead, and still free. */

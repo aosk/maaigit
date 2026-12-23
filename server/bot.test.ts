@@ -146,7 +146,7 @@ describe('messages the bot delivers', () => {
     // Nothing more to ask: a short "received" in their language.
     claudeSays('', { enough: true });
     receiveFromBot({ messages: [wa({ text: 'شكراً' })] });
-    expect((await repliesSoon())[0].text).toBe('وصلت، وبرد عليك بأقرب وقت إن شاء الله.');
+    expect((await repliesSoon())[0].text).toBe('وصلت، وبرد عليك أول ما أفضى إن شاء الله.');
 
     // Several messages in one delivery get one reply.
     claudeSays('تمام');

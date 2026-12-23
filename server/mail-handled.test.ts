@@ -106,6 +106,28 @@ describe('answering an invitation puts it in the calendar too', () => {
     expect((created[2] as { replyToUid?: number }).replyToUid).toBeUndefined();
   });
 
+  it('does both from one card, and books a single free time at once only when the user chose that', async () => {
+    const created: Proposal[] = [];
+    const call = (name: string, input: object) => runTool({ type: 'tool_use', id: name, name, input } as never, created);
+    const meeting = { start: sunday(), title: 'Training session', minutes: 60 };
+    await call('propose_email', { to: 'noura.hr@example.com', to_name: 'Noura', subject: 'Re: Training', body: 'Confirmed.', reply_to_uid: 101, meeting });
+    expect(created[0]).toMatchObject({ kind: 'email', status: 'pending', meeting: { title: 'Training session', minutes: 60 } });
+    expect((await call('propose_email', { to: 'x@example.com', to_name: '', subject: 's', body: 'b', reply_to_uid: 0, meeting: { ...meeting, start: '2020-01-01T10:00:00Z' } })).result.is_error).toBe(true);
+    const book = { title: 'Lunch', attendee: 'Noura', attendee_email: '', minutes: 60, options: [{ start: sunday(), note: '' }], email_uid: 0 };
+    state.events = [];
+    await call('propose_meeting', book);
+    expect(created.at(-1)!.status).toBe('pending');
+    state.replyRules.booking = 'any';
+    expect(JSON.stringify((await call('propose_meeting', book)).result)).toMatch(/Booked and in the calendar/);
+    expect(created.at(-1)!.status).toBe('approved');
+    expect(state.events).toHaveLength(1);
+    // The same time again clashes now: the user decides.
+    await call('propose_meeting', book);
+    expect(created.at(-1)!.status).toBe('pending');
+    state.replyRules.booking = 'hours';
+    state.events = [];
+  });
+
   it('is part of the instructions: confirming an invitation means a calendar card as well as a reply', async () => {
     const { tools } = await import('./ai/tools');
     const meeting = tools.find((t) => t.name === 'propose_meeting')!;

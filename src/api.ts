@@ -279,8 +279,8 @@ export const api = {
   resetChat: () => call<void>('POST', '/chat/reset'),
   approveDevice: (id: string, task: string) => call<Proposal>('POST', `/proposals/${id}/approve`, { task }),
   approve: (id: string, start?: string) => call<Proposal>('POST', `/proposals/${id}/approve`, { start }),
-  approveEmail: (id: string, mail: { to: string; subject: string; body: string }) => call<Proposal>('POST', `/proposals/${id}/approve`, mail),
-  approveWhatsApp: (id: string, body: string) => call<Proposal>('POST', `/proposals/${id}/approve`, { body }),
+  approveEmail: (id: string, mail: { to: string; subject: string; body: string; addMeeting?: boolean; calendarOnly?: boolean }) => call<Proposal>('POST', `/proposals/${id}/approve`, mail),
+  approveWhatsApp: (id: string, reply: { body: string; addMeeting?: boolean; calendarOnly?: boolean }) => call<Proposal>('POST', `/proposals/${id}/approve`, reply),
   approveAsana: (id: string, change: { comment: string; complete: boolean; dueOn: string }) => call<Proposal>('POST', `/proposals/${id}/approve`, change),
   cancel: (id: string) => call<Proposal>('POST', `/proposals/${id}/cancel`, {}),
 

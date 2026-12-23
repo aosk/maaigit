@@ -85,6 +85,7 @@ function fromMessages(digest: Pick<WhatsAppDigest, 'threads'>): FeedItem[] {
       message: last,
       intake: thread.phone ? state.intake[thread.phone]?.summary : undefined,
       readyDraft: thread.phone && thread.unanswered > 0 ? state.intake[thread.phone]?.draft : undefined,
+      card: thread.phone ? state.proposals.find((p) => p.kind === 'whatsapp' && p.asked && p.status === 'pending' && p.phone === thread.phone) : undefined,
       unsaved: (last.channel === 'whatsapp' && last.via === 'bot' && !last.group && Boolean(thread.phone) && !knownName(thread.phone!)) || undefined,
       exchange: thread.phone && last.channel === 'whatsapp' ? exchangeWith(thread.phone, thread.messages) : undefined,
       handled: thread.unanswered === 0,

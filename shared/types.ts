@@ -71,6 +71,21 @@ export interface InboxMessage {
 
 export type Tone = 'short' | 'friendly' | 'formal' | 'arabic';
 
+/** A time a reply agrees to: the same card sends the reply and puts it in the calendar. */
+export interface CardMeeting {
+  title: string;
+  start: string;
+  minutes: number;
+  /** What is already on the calendar then. */
+  clash?: string;
+  /** It falls in a prayer time. */
+  prayer?: boolean;
+  added?: boolean;
+  /** Whether it also reached Google Calendar. */
+  google?: 'added' | 'failed';
+  googleError?: string;
+}
+
 /** Something MAAI wants to do. Nothing happens until the user approves it. */
 export type Proposal =
   | {
@@ -113,6 +128,7 @@ export type Proposal =
       replyToUid?: number;
       /** The sender asked for answers at this other address (Reply-To): the card is addressed there, and says so. */
       replyElsewhere?: string;
+      meeting?: CardMeeting;
     }
   | {
       id: string;
@@ -128,6 +144,9 @@ export type Proposal =
       body: string;
       /** MAAI can send it itself: the number is connected and they wrote within the last 24 hours. */
       canSend: boolean;
+      meeting?: CardMeeting;
+      /** Made from a time this person suggested on WhatsApp: shown in their conversation in the Inbox. */
+      asked?: boolean;
     }
   | {
       id: string;
@@ -790,6 +809,12 @@ export interface BotCommand {
   result?: string;
 }
 
+/**
+ * Which meetings are booked without asking the user: none (every time waits on a card), only free working hours, or
+ * any free time a saved contact agrees to (and one the user asks the assistant to book).
+ */
+type BookingMode = 'ask' | 'hours' | 'any';
+
 /** How MAAI's own WhatsApp replies treat people. */
 export interface ReplyRules {
   /** Someone in the contacts is greeted by name, in a warmer tone. */
@@ -798,6 +823,7 @@ export interface ReplyRules {
   shareBusy: boolean;
   /** Numbers that are not saved are answered too, and asked who they are. Off: they only get a draft for the user. */
   answerNew: boolean;
+  booking: BookingMode;
   /** Numbers (digits, international form) MAAI never answers by itself: their messages only reach the user. */
   quiet: string[];
 }
@@ -873,6 +899,8 @@ export interface FeedItem {
   intake?: string;
   /** A reply MAAI wrote for the user to send themselves, ready when they open the message. */
   readyDraft?: string;
+  /** They suggested a time: the card that answers them and puts it in the calendar, waiting for the user. */
+  card?: Proposal;
   /** A WhatsApp number that is not in the user's contacts: it can be saved from the message. */
   unsaved?: boolean;
   /** A WhatsApp conversation in order: their messages and what went out to them through MAAI. */

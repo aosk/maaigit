@@ -244,7 +244,7 @@ function seed(): State {
     bot: { commands: [] },
     replyMode: 'smart',
     intake: {},
-    replyRules: { knowContacts: true, shareBusy: true, answerNew: true, quiet: [] },
+    replyRules: { knowContacts: true, shareBusy: true, answerNew: true, booking: 'hours', quiet: [] },
     teams: [],
     teamMembers: [],
     duties: [],
@@ -354,6 +354,7 @@ function load(): State {
     knowContacts: saved.replyRules?.knowContacts !== false,
     shareBusy: saved.replyRules?.shareBusy !== false,
     answerNew: saved.replyRules?.answerNew !== false,
+    booking: ['ask', 'hours', 'any'].includes(saved.replyRules?.booking) ? saved.replyRules.booking : 'hours',
     quiet: Array.isArray(saved.replyRules?.quiet) ? saved.replyRules.quiet.filter((x: unknown): x is string => typeof x === 'string' && /^\d{8,15}$/.test(x)).slice(0, 200) : [],
   };
   saved.teamSettings = { enabled: saved.teamSettings?.enabled !== false, alertPhone: saved.teamSettings?.alertPhone, fromHour: saved.teamSettings?.fromHour ?? 8, toHour: saved.teamSettings?.toHour ?? 21, hoursBetween: saved.teamSettings?.hoursBetween ?? 4 };

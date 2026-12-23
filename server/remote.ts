@@ -1,5 +1,5 @@
 import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
-import type { InboxMessage, Lang, Proposal } from '../shared/types.js';
+import type { CardMeeting, InboxMessage, Lang, Proposal } from '../shared/types.js';
 import { answering, chat, currentConversation } from './ai/chat.js';
 import { approveCard, cancelCard } from './approve.js';
 import { BotInputError, queueCommand, type Order } from './bot.js';
@@ -153,6 +153,14 @@ function number(cards: Proposal[], lang: Lang, now: number): string[] {
   return shown;
 }
 
+/** The calendar line of a card that sends a reply and books the time it agrees to. */
+function booksToo(m: CardMeeting | undefined, when: (iso: string) => string, ar: boolean): string {
+  if (!m) return '';
+  const clash = m.clash ? ` ⚠️ ${ar ? 'عندك وقتها' : 'you already have'}: ${cleanText(m.clash, 80)}` : '';
+  const prayer = m.prayer ? ` ⚠️ ${ar ? 'وقت صلاة' : 'prayer time'}` : '';
+  return `\n📅 ${ar ? 'وينضاف لتقويمك' : 'Also added to your calendar'}: ${cleanText(m.title, 120)} · ${when(m.start)} (${m.minutes} ${ar ? 'دقيقة' : 'min'})${clash}${prayer}`;
+}
+
 /**
  * Everything a card will do, in full, so approving it from WhatsApp approves exactly what was read: the real
  * address or number (never only the name Claude gave it) and the whole text. Approval carries out the card as
@@ -166,9 +174,9 @@ function describe(p: Proposal, lang: Lang): string {
   switch (p.kind) {
     case 'email': {
       const elsewhere = p.replyElsewhere ? `\n⚠️ ${ar ? `عنوان الرد عندهم ${one(p.replyElsewhere, 120)} وليس عنوان المرسل` : `They asked for replies at ${one(p.replyElsewhere, 120)}, not the sender's own address`}` : '';
-      return `✉️ ${ar ? 'إيميل إلى' : 'Email to'} ${p.toName ? `${one(p.toName, 40)} <${one(p.to, 200)}>` : one(p.to, 200)}${elsewhere}\n${ar ? 'الموضوع' : 'Subject'}: ${one(p.subject, 200)}\n${block(p.body)}`;
+      return `✉️ ${ar ? 'إيميل إلى' : 'Email to'} ${p.toName ? `${one(p.toName, 40)} <${one(p.to, 200)}>` : one(p.to, 200)}${elsewhere}\n${ar ? 'الموضوع' : 'Subject'}: ${one(p.subject, 200)}\n${block(p.body)}${booksToo(p.meeting, when, ar)}`;
     }
-    case 'whatsapp': return `💬 ${ar ? 'واتساب إلى' : 'WhatsApp to'} ${one(p.toName, 40)} (+${one(p.phone, 20)})\n${block(p.body)}`;
+    case 'whatsapp': return `💬 ${ar ? 'واتساب إلى' : 'WhatsApp to'} ${one(p.toName, 40)} (+${one(p.phone, 20)})\n${block(p.body)}${booksToo(p.meeting, when, ar)}`;
     case 'meeting': return `📅 ${one(p.title)}${p.attendeeEmail ? ` · ${one(p.attendeeEmail, 200)}` : ''}${p.options[0] ? ` · ${when(p.options[0].start)} (${p.minutes} ${ar ? 'دقيقة' : 'min'})` : ''}${p.options.length > 1 ? (ar ? ' (الخيار الأول)' : ' (first option)') : ''}`;
     case 'reminder': return `⏰ ${one(p.title)} · ${one(p.when, 80)}`;
     case 'asana': return `✅ ${one(p.taskName)}${p.comment ? `\n${ar ? 'تعليق' : 'Comment'}: ${block(p.comment)}` : ''}${p.complete ? (ar ? '\n(إنهاء المهمة)' : '\n(mark done)') : ''}${p.dueOn ? `\n${ar ? 'الموعد' : 'Due'}: ${one(p.dueOn, 40)}` : ''}`;

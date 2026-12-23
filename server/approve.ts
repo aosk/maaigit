@@ -1,11 +1,11 @@
-import type { Proposal } from '../shared/types.js';
+import type { CardMeeting, Proposal } from '../shared/types.js';
 import { addFact } from './profile.js';
 import { config } from './config.js';
 import { firstPrayerTime } from './notify.js';
 import { sendMail } from './mail.js';
 import { cachedInbox } from './gmail-inbox.js';
 import { createTask, updateTask, validateNewTask } from './asana.js';
-import { mirrorToGoogle } from './gwrite.js';
+import { putInCalendar } from './booking.js';
 import { canAnswer, sendWhatsApp, whatsappConfigured } from './whatsapp.js';
 import { botConnected, botReplyTarget, deviceTarget, queueCommand } from './bot.js';
 import { signed } from './intake.js';
@@ -15,45 +15,75 @@ import { HttpError, text } from './routes/http.js';
 
 /** Carrying out the cards the user approves, from the app or from their order number on WhatsApp. */
 
+/** The time this approval also books, checked before anything is sent; undefined when there is none or the user cleared it. */
+function toBook(p: { meeting?: CardMeeting }, body: Record<string, unknown>): CardMeeting | undefined {
+  if (!p.meeting || body.addMeeting === false) return undefined;
+  if (Date.parse(p.meeting.start) < Date.now()) throw new HttpError(409, 'That time has already passed. Clear the calendar box to send only the reply.');
+  return p.meeting;
+}
+
+/** Books the card's time once its reply has gone, and notes the outcome on the card. */
+async function bookWith(p: { meeting?: CardMeeting }, meeting: CardMeeting | undefined, place?: string): Promise<{ note: string; eventId?: string }> {
+  if (!meeting) return { note: '' };
+  const { event, google } = await putInCalendar({ title: meeting.title, start: meeting.start, minutes: meeting.minutes, place });
+  p.meeting = { ...meeting, added: true, google: google?.status, googleError: google?.status === 'failed' ? google.error : undefined };
+  return { note: ` and booked: ${meeting.title}`, eventId: event.id };
+}
+
 /** Does what an approved card asks for. The cards are editable, so it uses what the user approved. */
 async function carryOut(p: Proposal, body: Record<string, unknown>): Promise<string> {
   switch (p.kind) {
     case 'email': {
       if (!agentEnabled('messaging')) throw new HttpError(403, 'Messaging is switched off by the admin.');
       const mail = { to: text(body.to, 320) || p.to, subject: text(body.subject, 300) || p.subject, body: text(body.body, 20_000) || p.body };
+      const meeting = toBook(p, body);
+      if (body.calendarOnly === true && meeting) {
+        await bookWith(p, meeting, mail.to);
+        markHandled(p.replyToUid, 'meeting');
+        return `Booked: ${meeting.title}`;
+      }
       const answers = p.replyToUid ? cachedInbox().find((m) => m.uid === p.replyToUid) : undefined;
       await sendMail({ ...mail, inReplyTo: answers?.messageId });
       Object.assign(p, mail, { title: mail.subject });
       if (p.replyToUid) markHandled(p.replyToUid, 'replied');
       else markReplyTo(mail.to, 'replied', mail.subject);
-      return `Emailed ${mail.to}: ${mail.subject}`;
+      return `Emailed ${mail.to}: ${mail.subject}${(await bookWith(p, meeting, mail.to)).note}`;
     }
     case 'whatsapp': {
       if (!agentEnabled('messaging')) throw new HttpError(403, 'Messaging is switched off by the admin.');
       const reply = text(body.body, 1500) || p.body;
       if (!reply) throw new HttpError(400, 'The reply is empty');
+      const meeting = toBook(p, body);
+      const book = async () => {
+        const { note, eventId } = await bookWith(p, meeting);
+        // The automatic replies must not offer this person another time in the same conversation.
+        if (eventId && state.intake[p.phone]) state.intake[p.phone].booked = eventId;
+        return note;
+      };
+      if (body.calendarOnly === true && meeting) {
+        await book();
+        return `Booked: ${meeting.title}`;
+      }
       // Someone who wrote to the user's own number is answered from it, through the device bot.
       if (botReplyTarget(p.phone) || (botConnected() && !canAnswer(p.phone))) {
         queueCommand({ kind: 'reply', phone: p.phone, toName: p.toName, text: signed(reply) });
         for (const m of state.inbox) if (m.phone === p.phone) m.replied = true;
         Object.assign(p, { body: reply });
-        return `Sent a WhatsApp reply to ${p.toName} through the device bot`;
+        return `Sent a WhatsApp reply to ${p.toName} through the device bot${await book()}`;
       }
       if (!whatsappConfigured) throw new HttpError(400, 'WhatsApp is not connected yet.');
       if (!canAnswer(p.phone)) throw new HttpError(409, 'WhatsApp only allows a reply within 24 hours of their last message. Open WhatsApp and write to them yourself.');
       await sendWhatsApp(p.phone, reply);
       for (const m of state.inbox) if (m.phone === p.phone) m.replied = true;
       Object.assign(p, { body: reply });
-      return `Sent a WhatsApp reply to ${p.toName}`;
+      return `Sent a WhatsApp reply to ${p.toName}${await book()}`;
     }
     case 'meeting': {
       const option = p.options.find((o) => o.start === text(body.start, 40)) ?? p.options[0];
       if (!option) throw new HttpError(400, 'This card has no time to book.');
       p.chosen = option.start;
-      const event = { id: id(), title: p.title, start: option.start, minutes: p.minutes, place: p.attendeeEmail, bookedByMaai: true };
-      state.events.push(event);
       markHandled(p.emailUid, 'meeting');
-      const google = await mirrorToGoogle(event);
+      const { google } = await putInCalendar({ title: p.title, start: option.start, minutes: p.minutes, place: p.attendeeEmail });
       if (google) Object.assign(p, { google: google.status, googleError: google.status === 'failed' ? google.error : undefined });
       return `Booked: ${p.title}${google?.status === 'added' ? ' (also in Google Calendar)' : ''}`;
     }

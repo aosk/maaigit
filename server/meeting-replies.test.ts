@@ -6,7 +6,8 @@ vi.hoisted(() => {
 vi.mock('./ai/claude.js', async (original) => ({ ...(await original<typeof import('./ai/claude')>()), client: {}, create: vi.fn() }));
 
 import { create } from './ai/claude';
-import { createKey, finishCommand, receiveContacts, receiveFromBot, resetLink, saveContact, takeCommands } from './bot';
+import { approveCard } from './approve';
+import { createKey, finishCommand, receiveContacts, queueCommand, receiveFromBot, resetLink, saveContact, takeCommands } from './bot';
 import { clearInbound } from './inbound';
 import { PER_PERSON_DAY, beingAnswered, dropWaitingReplies, holdWhy, isStranger, whyNot } from './intake';
 import { bookable, freeSlots } from './meeting-slots';
@@ -40,7 +41,7 @@ beforeEach(() => {
   state.profile = { enabled: true, facts: [] };
   state.replyMode = 'smart';
   state.replyWaitSeconds = 0;
-  state.replyRules = { knowContacts: true, shareBusy: true, answerNew: true, quiet: [] };
+  state.replyRules = { knowContacts: true, shareBusy: true, answerNew: true, booking: 'hours', quiet: [] };
   state.courier = { enabled: false, shortAddress: '', fullDetails: '', doorPhotoPath: '' };
   for (const agent of state.agents) agent.enabled = true;
   vi.mocked(create).mockReset();
@@ -212,6 +213,97 @@ describe('a number that is not saved', () => {
     receiveContacts({ contacts: [...others, { name: 'دانة العلي', phone: PHONE }] });
     receiveContacts({ contacts: others });
     expect(isStranger(PHONE)).toBe(true);
+  });
+});
+
+describe('a time the person suggests', () => {
+  const evening = at('2026-11-19T20:30:00').toISOString(); // Thursday evening: outside working hours
+  const cards = () => state.proposals.filter((p) => p.kind === 'whatsapp' && p.asked);
+  const suggest = async (start = evening) => {
+    claude({ reply: 'تمام، ثبتناها الخميس ٨ ونص', enough: true, meeting: { start, minutes: 30, topic: 'عشاء' } });
+    receiveFromBot({ messages: [wa('الخميس ٨ ونص بالليل؟')] });
+    await vi.advanceTimersByTimeAsync(50);
+  };
+  beforeEach(() => {
+    state.proposals = [];
+    state.contacts = [{ name: 'دانة', phone: PHONE }];
+  });
+
+  it('waits on one card that sends the answer and books it, outside working hours', async () => {
+    await suggest();
+    expect(replies()).toHaveLength(1);
+    expect(replies()[0].text).toBe('خلني أتأكد من الوقت وأرجع لك.');
+    expect(state.events).toEqual([]);
+    const [card] = cards();
+    expect(card).toMatchObject({ status: 'pending', phone: PHONE, toName: 'دانة', meeting: { start: evening, minutes: 30 } });
+    await approveCard(card, {}, 'User');
+    expect(state.events).toHaveLength(1);
+    expect(state.events[0]).toMatchObject({ start: evening, minutes: 30, bookedByMaai: true });
+    expect(replies()).toHaveLength(2);
+    expect(replies()[1].text).toMatch(/^تمام، ثبتنا موعدنا/);
+    expect(state.intake[PHONE].booked).toBe(state.events[0].id);
+    await expect(approveCard(card, {}, 'User')).rejects.toThrow(/Already/);
+    expect(state.events).toHaveLength(1);
+  });
+
+  it('can send only the reply, only book, and refuses a time that has passed before sending', async () => {
+    await suggest();
+    await approveCard(cards()[0], { addMeeting: false }, 'User');
+    expect(state.events).toEqual([]);
+    expect(replies()).toHaveLength(2);
+    await suggest();
+    await approveCard(cards().at(-1)!, { calendarOnly: true }, 'User');
+    expect(state.events).toHaveLength(1);
+    const sent = replies().length;
+    state.intake = {};
+    state.events = [];
+    await suggest();
+    vi.setSystemTime(at('2026-11-20T10:00:00'));
+    await expect(approveCard(cards().at(-1)!, {}, 'User')).rejects.toThrow(/passed/);
+    expect(replies()).toHaveLength(sent + 1);
+    expect(cards().at(-1)!.status).toBe('pending');
+  });
+
+  it('is booked at once when any free time may be, and waits when something is on', async () => {
+    state.replyRules.booking = 'any';
+    await suggest();
+    expect(state.events).toHaveLength(1);
+    expect(replies()[0].text).toBe('تمام، ثبتناها الخميس ٨ ونص');
+    expect(cards()).toEqual([]);
+    state.intake = {};
+    await suggest();
+    expect(state.events).toHaveLength(1);
+    expect(cards()[0]).toMatchObject({ meeting: { clash: expect.stringContaining('دانة') } });
+  });
+
+  it('always waits when the user wants to be asked, even in working hours, and a new time replaces the old card', async () => {
+    state.replyRules.booking = 'ask';
+    await suggest(freeSlots('ar', NOW.getTime())[0].start);
+    expect(state.events).toEqual([]);
+    await suggest();
+    expect(cards().map((c) => c.status)).toEqual(['cancelled', 'pending']);
+    expect(replies()[1].text).not.toBe(replies()[0].text);
+  });
+
+  it('never makes a card or a booking for someone who is not saved, or for a time gone by', async () => {
+    state.replyRules.booking = 'any';
+    await suggest(at('2026-11-15T20:00:00').toISOString());
+    state.contacts = [{ name: 'لجين', phone: '966533333333' }];
+    await suggest();
+    expect(cards()).toEqual([]);
+    expect(state.events).toEqual([]);
+  });
+
+  it('knows what the user sent them, so "yes" has a time to refer to, and what day it is', async () => {
+    receiveFromBot({ messages: [wa('السلام عليكم')] });
+    await vi.advanceTimersByTimeAsync(50);
+    queueCommand({ kind: 'reply', phone: PHONE, toName: 'دانة', text: 'يناسبك الخميس ٨ ونص؟' });
+    await vi.advanceTimersByTimeAsync(1000);
+    receiveFromBot({ messages: [wa('ايه')] });
+    await vi.advanceTimersByTimeAsync(50);
+    expect(asked().messages[0].content).toContain('[Abdulrahman wrote to them himself]: يناسبك الخميس ٨ ونص؟');
+    expect(asked().messages[0].content).toContain('2026-11-19');
+    expect(asked().system).toMatch(/Najdi or Ha'ili/);
   });
 });
 

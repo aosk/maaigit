@@ -50,7 +50,7 @@ inbox.get('/sent', (_req, res) => res.json({ messages: sentMessages() }));
 inbox.post('/inbox/:id/draft', wrap(async (req, res) => {
   const message = find(state.inbox, req.params.id);
   const tone = TONES.includes(req.body.tone) ? (req.body.tone as Tone) : 'friendly';
-  res.json(await draftReply({ from: message.from, text: message.text, tone, lang: lang(req.body.lang) }));
+  res.json(await draftReply({ from: message.from, text: message.text, tone, lang: lang(req.body.lang), whatsapp: message.channel === 'whatsapp' }));
 }));
 
 /** Replies being emailed right now: a second tap or a retry must not send the same email twice. */
