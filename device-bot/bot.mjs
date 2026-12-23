@@ -62,7 +62,7 @@ const XAI_BASE = (process.env.XAI_BASE_URL || 'https://api.x.ai/v1').replace(/\/
 const SYNC_MS = Math.max(5, Number(process.env.SYNC_MINUTES) || 60) * 60_000;
 const DEVICE = 'WhatsApp bot';
 /** Shown in MAAI's server log, so it is clear which copy of the bot is running. */
-const VERSION = '2026-12-23a';
+const VERSION = '2026-12-23b';
 if (!/^https:\/\//.test(BASE) && !/^http:\/\/localhost(:\d+)?\//.test(BASE)) {
   const found = fs.readdirSync(HERE).filter((f) => f.startsWith('.env'));
   const where = !envUsed
@@ -1961,6 +1961,68 @@ function healthReport(f) {
   const state = out.some((x) => x.state === 'bad') ? 'bad' : out.some((x) => x.state === 'warn') ? 'warn' : 'good';
   return { at: f.now, state, items: out };
 }
+/**
+ * Keeps "typing…" showing in some chats. WhatsApp drops it after about 25 seconds, so beat() says it again; it shows
+ * only from someone online, so the bot goes online for it and offline right after (while it is online the user's phone
+ * may stay quiet). Nothing here ever fails a send: what went wrong is kept, for the reply's result.
+ */
+function createTyping(io) {
+  const MAX_MS = 5 * 60_000;
+  const chats = new Map();
+  async function show(target) {
+    const chat = chats.get(target);
+    if (!chat) return;
+    try {
+      await io.online(true);
+      await io.composing(target);
+      chat.shownAt ??= Date.now();
+    } catch (error) {
+      chat.error = io.why(error);
+    }
+    // Stopped while this was on its way: take it back.
+    if (!chats.has(target)) await clear(target);
+  }
+  async function clear(target) {
+    await Promise.resolve(io.paused(target)).catch(() => {});
+    if (!chats.size) await Promise.resolve(io.online(false)).catch(() => {});
+  }
+  async function start(target) {
+    if (chats.has(target)) return;
+    chats.set(target, { since: Date.now(), held: true });
+    await show(target);
+  }
+  async function stop(target) {
+    const chat = chats.get(target);
+    if (!chat) return '';
+    chats.delete(target);
+    await clear(target);
+    return chat.shownAt ? `typing shown for ${Math.round((Date.now() - chat.shownAt) / 1000)} s` : `typing not shown: ${chat.error || 'no answer from WhatsApp'}`;
+  }
+  return {
+    start,
+    stop,
+    /** True when it already shows here; it then stays until stop(), whatever set() says. */
+    hold(target) {
+      const chat = chats.get(target);
+      if (chat) chat.held = true;
+      return Boolean(chat?.shownAt);
+    },
+    /** Exactly these chats (and the ones a reply is being typed in). */
+    async set(targets) {
+      const wanted = new Set(targets);
+      await Promise.all([
+        ...[...chats].filter(([target, chat]) => !chat.held && !wanted.has(target)).map(([target]) => stop(target)),
+        ...[...wanted].filter((target) => !chats.has(target)).map((target) => {
+          chats.set(target, { since: Date.now(), held: false });
+          return show(target);
+        }),
+      ]);
+    },
+    async beat() {
+      await Promise.all([...chats].map(([target, chat]) => (Date.now() - chat.since > MAX_MS ? stop(target) : show(target))));
+    },
+  };
+}
 // GUARDS-END
 const MAX_FILE_MB = 60;
 
@@ -2096,21 +2158,26 @@ async function handle(commands) {
 /** Random whole milliseconds between two bounds. */
 const between = (low, high) => Math.round(low + Math.random() * (high - low));
 
-/** Waits a moment, shows "typing…" in the chat for about as long as typing the text takes, then stops. Never fails the send. */
+/** "typing…" in the chats being answered (see createTyping): WhatsApp shows it only from someone who is online. */
+const typing = createTyping({
+  composing: (target) => withTimeout(wa.pupPage.evaluate((id) => window.WWebJS.sendChatstate('typing', id), target), 5000, 'showing "typing…"'),
+  paused: (target) => withTimeout(wa.pupPage.evaluate((id) => window.WWebJS.sendChatstate('stop', id), target), 5000, 'stopping "typing…"'),
+  online: (on) => withTimeout(on ? wa.sendPresenceAvailable() : wa.sendPresenceUnavailable(), 5000, 'going online'),
+  why,
+});
+setInterval(() => void typing.beat(), 8000).unref();
+/** MAAI says, with every answer, who it is answering now: they see "typing…" until their reply goes out. */
+const typingTo = (phones) => {
+  if (Array.isArray(phones)) void typing.set(phones.map((p) => chatOf[p]).filter(Boolean));
+};
+
+/** Before an automatic reply: "typing…" for about as long as typing the text takes, or a last moment when it already shows. */
 async function typeLikeAPerson(target, text, quick = false) {
-  const pause = (ms) => new Promise((r) => setTimeout(r, ms));
-  try {
-    await pause(quick ? between(500, 1500) : between(1500, 6000));
-    const chat = await tryGet(() => wa.getChatById(target));
-    if (!chat) return;
-    await tryGet(() => chat.sendStateTyping());
-    // About 4 to 7 characters a second, at least 2 seconds and at most 14.
-    const typing = Math.min(quick ? 3000 : 14_000, Math.max(2000, String(text ?? '').length * between(140, 250)));
-    await pause(typing);
-    await tryGet(() => chat.clearState());
-  } catch {
-    // Showing "typing…" is a nicety: the message still goes.
-  }
+  if (typing.hold(target)) return pause(between(1500, 4000));
+  await pause(quick ? between(500, 1500) : between(1500, 6000));
+  await typing.start(target);
+  // About 4 to 7 characters a second, at least 2 seconds and at most 14.
+  await pause(Math.min(quick ? 3000 : 14_000, Math.max(2000, String(text ?? '').length * between(140, 250))));
 }
 
 async function handleAll(commands) {
@@ -2144,9 +2211,14 @@ async function handleAll(commands) {
             note = `Sent the text without the picture: ${String(error.message).slice(0, 200)}`;
           }
         }
-        await withTimeout(media ? wa.sendMessage(target, media, { caption: c.text }) : wa.sendMessage(target, c.text), 60_000, 'sending a reply');
-        log(`Sent to ${c.toName ?? `+${c.phone}`}${media ? ' (with a picture)' : ''}`);
-        result = note ? { ok: true, output: note } : { ok: true };
+        let typed = '';
+        try {
+          await withTimeout(media ? wa.sendMessage(target, media, { caption: c.text }) : wa.sendMessage(target, c.text), 60_000, 'sending a reply');
+        } finally {
+          typed = await typing.stop(target);
+        }
+        log(`Sent to ${c.toName ?? `+${c.phone}`}${media ? ' (with a picture)' : ''}${typed ? ` (${typed})` : ''}`);
+        result = { ok: true, output: note || typed };
       } else if (c.kind === 'contact') {
         // The user saved this number in MAAI: saved in WhatsApp's contacts and, through it, in the phone's own.
         if (!isPhone(c.phone)) throw new Error('That is not a phone number (digits only, 7 to 15).');
@@ -2244,6 +2316,7 @@ async function listenForCommands() {
       keepBudget(r.budget);
       if (typeof r.latest === 'string') panel.latest = r.latest;
       newestIs(r.latest);
+      if (!(r.commands ?? []).some((c) => c.kind === 'reply')) typingTo(r.typing);
       await handle(r.commands);
     } catch (error) {
       log('Waiting for commands failed, trying again in 10 s:', why(error));
@@ -2263,6 +2336,7 @@ async function sync() {
       orderPhone = typeof out.orderPhone === 'string' ? out.orderPhone : '';
       if (Array.isArray(out.english)) englishPhones = new Set(out.english.filter((x) => typeof x === 'string').slice(0, 500));
       newestIs(out.latest);
+      if (!(out.commands ?? []).some((c) => c.kind === 'reply')) typingTo(out.typing);
       keepBudget(out.budget);
       panel.syncAt = Date.now();
       queue = queue.slice(batch.length);

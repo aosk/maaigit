@@ -508,6 +508,8 @@ export function finishCommand(commandId: string, body: unknown, now = Date.now()
   if (c.tag === 'otp') c.result = c.result?.replace(/\d{4,}/g, '…');
   // Why something failed goes to the server log too (the bot's own error words: no message text is in them).
   if (!b.ok) console.log(`Device bot could not do ${c.kind}${c.action ? ` ${c.action}` : ''}${c.automatic ? ' (automatic)' : ''}: ${(c.result ?? 'no reason given').slice(0, 200)}`);
+  // Whether the person saw "typing…" (or why not): only the bot can tell, and this is where it can be read from afar.
+  if (b.ok && c.automatic && c.result?.startsWith('typing')) console.log(`Device bot reply sent; ${c.result.slice(0, 200)}`);
   if (!b.ok && c.tag === 'otp') otpFailed?.(c.result ?? 'no reason given');
   if (!c.automatic) audit(`Device bot ${b.ok ? 'did' : 'could not do'}: ${c.kind === 'reply' ? `the WhatsApp reply to ${c.toName ?? c.phone}` : c.text.slice(0, 80)}`, 'Device bot', b.ok ? 'done' : 'error');
   // Kept in MAAI either way; the user is told when the phone itself did not get it, so they can save it there.

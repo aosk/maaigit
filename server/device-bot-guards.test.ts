@@ -1,12 +1,12 @@
 import fs from 'node:fs';
 import vm from 'node:vm';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 // The bot is one file (it updates itself by replacing it), so its pure checks cannot live in a module it imports.
 // This runs just the block between the GUARDS markers.
 const source = fs.readFileSync(new URL('../device-bot/bot.mjs', import.meta.url), 'utf8');
 const block = /\/\/ GUARDS-START[^\n]*\n([\s\S]*?)\/\/ GUARDS-END/.exec(source)?.[1] ?? '';
-const guards = vm.runInNewContext(`${block}\n({ OPENABLE, RUNNABLE, FAR_AWAY, isProgramPath, isPrivateHost, checkOpenUrl, isPhone, attachmentProblem, MAX_ATTACHMENT_BYTES, healthReport });`, { URL }) as {
+const guards = vm.runInNewContext(`${block}\n({ OPENABLE, RUNNABLE, FAR_AWAY, isProgramPath, isPrivateHost, checkOpenUrl, isPhone, attachmentProblem, MAX_ATTACHMENT_BYTES, healthReport, createTyping });`, { URL, Date: { now: () => Date.now() } }) as {
   OPENABLE: RegExp;
   RUNNABLE: RegExp;
   FAR_AWAY: RegExp;
@@ -16,6 +16,7 @@ const guards = vm.runInNewContext(`${block}\n({ OPENABLE, RUNNABLE, FAR_AWAY, is
   isPhone: (phone: unknown) => boolean;
   attachmentProblem: (file: unknown, size: number, isAllowed: (file: string) => boolean) => string;
   MAX_ATTACHMENT_BYTES: number;
+  createTyping: (io: Record<string, unknown>) => { start(t: string): Promise<void>; stop(t: string): Promise<string>; hold(t: string): boolean; set(t: string[]): Promise<void>; beat(): Promise<void> };
   healthReport: (facts: Record<string, unknown>) => { state: string; items: { id: string; state: string; text: string; fix: string }[] };
 };
 
@@ -142,5 +143,58 @@ describe('device bot: health check', () => {
     const both = check({ queue: 1, waState: 'TIMEOUT' });
     expect(both.state).toBe('bad');
     for (const item of both.items) if (item.state === 'bad' || item.state === 'warn') expect(item.fix).not.toBe('');
+  });
+});
+
+describe('device bot: "typing…"', () => {
+  afterEach(() => vi.useRealTimers());
+  const make = (fail = false) => {
+    const said: string[] = [];
+    const typing = guards.createTyping({
+      composing: async (t: string) => { if (fail) throw new Error('no chat'); said.push(`typing ${t}`); },
+      paused: async (t: string) => void said.push(`stop ${t}`),
+      online: async (on: boolean) => void said.push(on ? 'online' : 'offline'),
+      why: (e: Error) => e.message,
+    });
+    return { said, typing };
+  };
+
+  it('goes online first, keeps saying it from the message until the reply, then goes offline', async () => {
+    vi.useFakeTimers();
+    const { said, typing } = make();
+    await typing.set(['a']);
+    expect(said).toEqual(['online', 'typing a']);
+    for (let i = 0; i < 5; i++) {
+      vi.advanceTimersByTime(8000);
+      await typing.beat();
+      await typing.set(['a']);
+    }
+    expect(said.filter((x) => x === 'typing a')).toHaveLength(6);
+    // The reply is ready: it stays while the reply goes out, though the server no longer lists the chat.
+    expect(typing.hold('a')).toBe(true);
+    await typing.set([]);
+    expect(said).not.toContain('stop a');
+    expect(await typing.stop('a')).toBe('typing shown for 40 s');
+    expect(said.slice(-2)).toEqual(['stop a', 'offline']);
+  });
+
+  it('stops when no reply is coming after all, stays online for another chat, and never runs for ever', async () => {
+    vi.useFakeTimers();
+    const { said, typing } = make();
+    await typing.set(['a', 'b']);
+    await typing.set(['b']);
+    expect(said).toContain('stop a');
+    expect(said).not.toContain('offline');
+    vi.advanceTimersByTime(6 * 60_000);
+    await typing.beat();
+    expect(said.slice(-2)).toEqual(['stop b', 'offline']);
+  });
+
+  it('says why it could not be shown, and never throws', async () => {
+    const { typing } = make(true);
+    await typing.start('a');
+    expect(typing.hold('a')).toBe(false);
+    expect(await typing.stop('a')).toBe('typing not shown: no chat');
+    expect(await typing.stop('a')).toBe('');
   });
 });

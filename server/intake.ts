@@ -265,6 +265,15 @@ export function answer(message: InboxMessage, send: (text: string) => void, now 
   return Promise.resolve();
 }
 
+/**
+ * The people whose answer is on its way (MAAI is waiting for them to finish, or writing): the bot shows them "typing…"
+ * the whole time. Nobody whose reply is only kept as a draft, or whom the user has answered meanwhile.
+ */
+export function beingAnswered(now = Date.now()): string[] {
+  const soon = [...grouped].filter(([, w]) => whyNot(w.message, now) === null).map(([phone]) => phone);
+  return [...new Set([...soon, ...busy])].filter((phone) => holdWhy(phone, now) === null);
+}
+
 /** For the tests: forget runs still waiting. */
 export function dropWaitingReplies(): void {
   for (const w of grouped.values()) clearTimeout(w.timer);

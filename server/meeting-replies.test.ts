@@ -8,7 +8,7 @@ vi.mock('./ai/claude.js', async (original) => ({ ...(await original<typeof impor
 import { create } from './ai/claude';
 import { createKey, finishCommand, receiveContacts, receiveFromBot, resetLink, saveContact, takeCommands } from './bot';
 import { clearInbound } from './inbound';
-import { PER_PERSON_DAY, dropWaitingReplies, holdWhy, isStranger, whyNot } from './intake';
+import { PER_PERSON_DAY, beingAnswered, dropWaitingReplies, holdWhy, isStranger, whyNot } from './intake';
 import { bookable, freeSlots } from './meeting-slots';
 import { state } from './store';
 import { fixedReply } from './whatsapp';
@@ -212,6 +212,31 @@ describe('a number that is not saved', () => {
     receiveContacts({ contacts: [...others, { name: 'دانة العلي', phone: PHONE }] });
     receiveContacts({ contacts: others });
     expect(isStranger(PHONE)).toBe(true);
+  });
+});
+
+describe('who sees "typing…"', () => {
+  it('is whoever is waiting for their answer, until it is sent or the user answers', async () => {
+    state.replyWaitSeconds = 45;
+    receiveFromBot({ messages: [wa('السلام عليكم')] });
+    expect(beingAnswered()).toEqual([PHONE]);
+    await vi.advanceTimersByTimeAsync(44_000);
+    expect(beingAnswered()).toEqual([PHONE]);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(replies()).toHaveLength(1);
+    expect(beingAnswered()).toEqual([]);
+    receiveFromBot({ messages: [wa('موجود؟')] });
+    expect(beingAnswered()).toEqual([PHONE]);
+    receiveFromBot({ messages: [{ ...wa('هلا، أنا معك'), fromMe: true }] });
+    expect(beingAnswered()).toEqual([]);
+  });
+
+  it('is not someone whose reply is only kept as a draft', () => {
+    state.replyWaitSeconds = 45;
+    state.contacts = [{ name: 'لجين', phone: '966533333333' }];
+    state.replyRules.answerNew = false;
+    receiveFromBot({ messages: [wa('السلام عليكم')] });
+    expect(beingAnswered()).toEqual([]);
   });
 });
 
