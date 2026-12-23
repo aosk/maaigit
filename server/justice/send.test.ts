@@ -13,7 +13,8 @@ describe('the code message', () => {
       expect(text).toContain('123456');
       expect(text).toContain('5 دقائق');
       expect(text).toContain('لا تشاركه');
-      expect(text).toContain('منصة استراتيجية المرفق العدلي');
+      expect(text).toContain('دخول المنصة التجريبية');
+      expect(text).not.toContain('العدلي');
     }
   });
   it('greets by the time in Riyadh and keeps "أبو فلان" whole', () => {

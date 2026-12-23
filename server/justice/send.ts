@@ -26,9 +26,9 @@ const shortName = (name: string) => name.split(/\s+/).slice(0, /^(أبو|ابو|
 
 /** The message: worded a little differently each time, always with what it is for, the code, how long it lasts, and the warning. */
 export function codeMessage(person: Pick<JusticePerson, 'name'>, code: string, now = Date.now(), random: (max: number) => number = randomInt): string {
-  const what = 'منصة استراتيجية المرفق العدلي';
-  const line = pick([`رمز الدخول إلى ${what}: ${code}`, `هذا رمز دخولك إلى ${what}: ${code}`, `تفضل رمز ${what}: ${code}`, `رمزك لدخول ${what} هو ${code}`], random);
-  const tail = pick([`صالح ${CODE_MINUTES} دقائق. لا تشاركه مع أحد.`, `ينتهي بعد ${CODE_MINUTES} دقائق، ولا تشاركه مع أحد.`, `لا تشاركه مع أحد، وهو صالح ${CODE_MINUTES} دقائق.`], random);
+  const what = 'المنصة التجريبية';
+  const line = pick([`رمز دخول ${what}: ${code}`, `${code} هو رمزك لدخول ${what}`, `لدخول ${what} استخدم الرمز ${code}`, `تفضل، رمز دخول ${what} ${code}`], random);
+  const tail = pick([`الرمز صالح ${CODE_MINUTES} دقائق، لا تشاركه مع أحد.`, `ينتهي بعد ${CODE_MINUTES} دقائق، ولا تشاركه مع أحد.`, `لا تشاركه مع أحد، ومدته ${CODE_MINUTES} دقائق.`], random);
   return `${pick(greetings(now), random)} ${shortName(person.name)}${pick(['،', ''], random)}\n${line}${pick(['\n', '. '], random)}${tail}`;
 }
 
