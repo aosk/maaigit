@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 // This runs just the block between the GUARDS markers.
 const source = fs.readFileSync(new URL('../device-bot/bot.mjs', import.meta.url), 'utf8');
 const block = /\/\/ GUARDS-START[^\n]*\n([\s\S]*?)\/\/ GUARDS-END/.exec(source)?.[1] ?? '';
-const guards = vm.runInNewContext(`${block}\n({ OPENABLE, RUNNABLE, FAR_AWAY, isProgramPath, isPrivateHost, checkOpenUrl, isPhone, attachmentProblem, MAX_ATTACHMENT_BYTES });`, { URL }) as {
+const guards = vm.runInNewContext(`${block}\n({ OPENABLE, RUNNABLE, FAR_AWAY, isProgramPath, isPrivateHost, checkOpenUrl, isPhone, attachmentProblem, MAX_ATTACHMENT_BYTES, healthReport });`, { URL }) as {
   OPENABLE: RegExp;
   RUNNABLE: RegExp;
   FAR_AWAY: RegExp;
@@ -16,6 +16,7 @@ const guards = vm.runInNewContext(`${block}\n({ OPENABLE, RUNNABLE, FAR_AWAY, is
   isPhone: (phone: unknown) => boolean;
   attachmentProblem: (file: unknown, size: number, isAllowed: (file: string) => boolean) => string;
   MAX_ATTACHMENT_BYTES: number;
+  healthReport: (facts: Record<string, unknown>) => { state: string; items: { id: string; state: string; text: string; fix: string }[] };
 };
 
 describe('device bot: open a link', () => {
@@ -108,5 +109,38 @@ describe('device bot: a picture sent with a reply', () => {
   it('refuses a file the folder check does not allow (a symlink that leads outside is judged by its real path)', () => {
     expect(guards.attachmentProblem('/etc/door.jpg', 1000, (file) => file.startsWith('/home/me/Documents'))).toMatch(/outside/);
     expect(guards.attachmentProblem('/home/me/Documents/door.jpg', 1000, (file) => file.startsWith('/home/me/Documents'))).toBe('');
+  });
+});
+
+describe('device bot: health check', () => {
+  const now = 1_800_000_000_000;
+  const fine = {
+    now, startedAt: now - 3_600_000, version: 'v2', latest: 'v2', wa: 'ready', waState: 'CONNECTED', maaiMs: 300, maaiError: '', commandsAt: now - 20_000,
+    queue: 0, contactsAt: now - 600_000, contacts: 120, voice: 'ready', voiceDetail: '', budgetPaused: false, freeGb: 40, grokKey: false, grok: '',
+  };
+  const check = (change: Record<string, unknown> = {}) => guards.healthReport({ ...fine, ...change });
+  const of = (id: string, change: Record<string, unknown>) => check(change).items.find((x) => x.id === id)?.state;
+
+  it('says all is well when it is, an unused optional part included', () => {
+    expect(check().state).toBe('good');
+    expect(of('grok', {})).toBe('off');
+  });
+
+  it('finds each problem, says what to do, and the worst one decides', () => {
+    // WhatsApp looks ready but does not answer: the case the status row alone cannot see.
+    expect(of('wa', { waState: '' })).toBe('bad');
+    expect(of('wa', { wa: 'link' })).toBe('bad');
+    expect(of('wa', { wa: 'starting' })).toBe('warn');
+    expect(of('maai', { maaiError: 'timeout' })).toBe('bad');
+    expect(of('commands', { commandsAt: now - 10 * 60_000 })).toBe('bad');
+    expect(of('commands', { commandsAt: 0, startedAt: now - 30_000 })).toBe('warn');
+    expect(of('queue', { queue: 2 })).toBe('warn');
+    expect(of('contacts', { contactsAt: 0 })).toBe('warn');
+    expect(of('version', { latest: 'v3' })).toBe('warn');
+    expect(of('disk', { freeGb: 0.1 })).toBe('bad');
+    expect(of('disk', { freeGb: null })).toBeUndefined();
+    const both = check({ queue: 1, waState: 'TIMEOUT' });
+    expect(both.state).toBe('bad');
+    for (const item of both.items) if (item.state === 'bad' || item.state === 'warn') expect(item.fix).not.toBe('');
   });
 });

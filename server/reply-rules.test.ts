@@ -36,7 +36,7 @@ beforeEach(() => {
   state.addressBook = { cards: [] };
   state.replyMode = 'smart';
   state.replyWaitSeconds = 0;
-  state.replyRules = { knowContacts: true, shareBusy: true, quiet: [] };
+  state.replyRules = { knowContacts: true, shareBusy: true, answerNew: true, quiet: [] };
   state.courier = { enabled: false, shortAddress: '', fullDetails: '', doorPhotoPath: '' };
   for (const agent of state.agents) agent.enabled = true;
   vi.mocked(create).mockReset();
@@ -144,9 +144,9 @@ describe('changing the rules', () => {
     const site = await listen(createInnerApp());
     try {
       const patch = (body: unknown) => raw(site.port, 'PATCH', '/api/admin/bot/reply-rules', { body: JSON.stringify(body), headers: { 'content-type': 'application/json' } });
-      const ok = await patch({ shareBusy: false, quiet: ['0522222222', '+966 52 222 2222', '966533333333'] });
+      const ok = await patch({ shareBusy: false, answerNew: true, quiet: ['0522222222', '+966 52 222 2222', '966533333333'] });
       expect(ok.status).toBe(200);
-      expect(state.replyRules).toEqual({ knowContacts: true, shareBusy: false, quiet: ['966522222222', '966533333333'] });
+      expect(state.replyRules).toEqual({ knowContacts: true, shareBusy: false, answerNew: true, quiet: ['966522222222', '966533333333'] });
       expect((await patch({ quiet: ['12'] })).status).toBe(400);
       expect((await patch({ quiet: 'all' })).status).toBe(400);
       expect(state.replyRules.quiet).toEqual(['966522222222', '966533333333']);

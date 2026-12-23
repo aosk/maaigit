@@ -97,14 +97,14 @@ describe('asking for a code', () => {
   });
   it('says so when nothing can send, the same for every number, with one alert', async () => {
     state.bot.lastSeen = new Date(Date.now() - 10 * 60_000).toISOString();
-    const alerts = state.alerts.length;
+    state.alerts = []; // only the last 30 are kept: a full list would not grow
     const good = await start();
     const bad = await start(STRANGER);
     expect(good.status).toBe(503);
     expect(good.json()).toEqual({ error: 'تعذّر إرسال الرمز الآن. حاول لاحقًا.' });
     expect(bad.body).toBe(good.body);
     await settle();
-    expect(state.alerts.length).toBe(alerts + 1);
+    expect(state.alerts.length).toBe(1);
   });
   it('never keeps the code: not in the saved data, before or after sending, nor among the sent messages', async () => {
     await start();

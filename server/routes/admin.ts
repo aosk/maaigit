@@ -112,10 +112,11 @@ admin.patch('/admin/bot/mode', (req, res) => {
 
 /** How the automatic replies treat people the user knows, and the numbers never answered automatically. */
 admin.patch('/admin/bot/reply-rules', (req, res) => {
-  const body = (req.body ?? {}) as { knowContacts?: unknown; shareBusy?: unknown; quiet?: unknown };
+  const body = (req.body ?? {}) as { knowContacts?: unknown; shareBusy?: unknown; answerNew?: unknown; quiet?: unknown };
   const rules = { ...state.replyRules };
   if (typeof body.knowContacts === 'boolean') rules.knowContacts = body.knowContacts;
   if (typeof body.shareBusy === 'boolean') rules.shareBusy = body.shareBusy;
+  if (typeof body.answerNew === 'boolean') rules.answerNew = body.answerNew;
   if (body.quiet !== undefined) {
     if (!Array.isArray(body.quiet) || body.quiet.length > 200) throw new HttpError(400, 'Send the numbers as a list (200 at most).');
     const numbers = body.quiet.map((x) => normalizePhone(x));

@@ -289,6 +289,10 @@ function ReplyModeCard({ mode, wait, rules, onChanged }: { mode: ReplyMode; wait
               </label>
             </>
           )}
+          <label className="row" style={{ gap: 8 }}>
+            <input type="checkbox" checked={mine.answerNew} onChange={(e) => change({ ...mine, answerNew: e.target.checked })} />
+            <span>{t.replyAnswerNew}<span className="sub" style={{ display: 'block' }}>{t.replyAnswerNewHint}</span></span>
+          </label>
           <span className="section-label" id="reply-quiet-label" style={{ padding: 0 }}>{t.replyQuietTitle}</span>
           <p className="sub">{t.replyQuietHint}</p>
           <ul className="tm-list" aria-labelledby="reply-quiet-label">

@@ -768,8 +768,8 @@ export interface ExchangeLine {
 
 export interface BotCommand {
   id: string;
-  /** reply: send a WhatsApp message from the user's own number; task: an instruction the user approved; restart: start the bot again (asked in Admin); media: hand over the picture or PDF of the message whose id is in `text`; stt: write out the app recording whose id is in `text`. */
-  kind: 'reply' | 'task' | 'restart' | 'media' | 'stt';
+  /** reply: send a WhatsApp message from the user's own number; task: an instruction the user approved; restart: start the bot again (asked in Admin); media: hand over the picture or PDF of the message whose id is in `text`; stt: write out the app recording whose id is in `text`; contact: save `phone` as `toName` in the phone's contacts. */
+  kind: 'reply' | 'task' | 'restart' | 'media' | 'stt' | 'contact';
   /** A task the bot does itself; text is then the link (open_url) or the file or folder (open_path, send_file). */
   action?: DeviceAction;
   /** For a reply: the number, digits only, and who it is. */
@@ -796,6 +796,8 @@ export interface ReplyRules {
   knowContacts: boolean;
   /** Someone in the contacts may be told when the user is expected to be free (never what they are doing). */
   shareBusy: boolean;
+  /** Numbers that are not saved are answered too, and asked who they are. Off: they only get a draft for the user. */
+  answerNew: boolean;
   /** Numbers (digits, international form) MAAI never answers by itself: their messages only reach the user. */
   quiet: string[];
 }
@@ -871,6 +873,8 @@ export interface FeedItem {
   intake?: string;
   /** A reply MAAI wrote for the user to send themselves, ready when they open the message. */
   readyDraft?: string;
+  /** A WhatsApp number that is not in the user's contacts: it can be saved from the message. */
+  unsaved?: boolean;
   /** A WhatsApp conversation in order: their messages and what went out to them through MAAI. */
   exchange?: ExchangeLine[];
   handled?: boolean;

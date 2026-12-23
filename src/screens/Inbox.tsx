@@ -620,6 +620,34 @@ function FeedRow({ item, selected, clash, onOpen, onDelete }: { item: FeedItem; 
   );
 }
 
+/** A number that is not in the contacts: saved from here, under the name they go by unless the user changes it. */
+function SaveNumber({ message }: { message: InboxMessage }) {
+  const { t } = useSettings();
+  const [name, setName] = useState(() => (/\p{L}/u.test(message.from) ? stripBidi(message.from) : ''));
+  const [done, setDone] = useState('');
+  const { busy, error, run } = useAction();
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    void run(async () => {
+      const saved = await api.saveContact(message.id, name);
+      setDone(t.saveNumberDone(saved.name, saved.onPhone));
+    });
+  };
+  if (done) return <div className="card soft" role="status">✓ {done}</div>;
+  return (
+    <form className="card soft" onSubmit={submit}>
+      <div className="field">
+        <label htmlFor="save-number-name">{t.saveNumberTitle}</label>
+        <div className="row">
+          <input id="save-number-name" className="grow" style={{ minWidth: 0 }} dir="auto" maxLength={60} value={name} placeholder={t.saveNumberName} onChange={(e) => setName(e.target.value)} />
+          <button className="btn primary" type="submit" disabled={busy || !name.trim()}>{t.saveNumber}</button>
+        </div>
+      </div>
+      {error && <div className="error" role="alert">{error}</div>}
+    </form>
+  );
+}
+
 /** One message opened: all of it, maai's read, and what can be done with it. */
 function Detail({ item, clash, unread, onBack, onReply, onRead, onLabel, onDelete }: { item: FeedItem; clash: boolean; unread: boolean; onBack: () => void; onReply: (m: InboxMessage) => void; onRead: (read: boolean) => void; onLabel: (v: 'yes' | 'no' | null) => Promise<void>; onDelete?: () => void }) {
   const { t, settings } = useSettings();
@@ -653,6 +681,7 @@ function Detail({ item, clash, unread, onBack, onReply, onRead, onLabel, onDelet
           </div>
         </div>
       </header>
+      {item.unsaved && item.message && <SaveNumber key={item.key} message={item.message} />}
       {item.subject && <h3 className="detail-subject" dir="auto"><bdi>{stripBidi(item.subject)}</bdi></h3>}
       <div className="row wrap" style={{ gap: 6 }}>
         {item.needsReply !== 'no' && <span className={`tag${item.needsReply === 'maybe' ? ' maybe' : ' reply'}`}>{item.needsReply === 'maybe' ? t.maybeReplyTag : t.needsReplyTag}{item.labelled ? ` · ${t.classifiedByYou}` : ''}</span>}

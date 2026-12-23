@@ -15,7 +15,8 @@ import { whatsappAiAllowed } from './wa-budget.js';
  * from the calendar when they want to meet and books the one they accept, and tells the user what it found out.
  * Written from that one conversation only, plus free times (never what is on the calendar). If someone sincerely
  * asks whether it is really the user, nothing is sent: the user is told and answers himself (it never claims to be human).
- * Only saved contacts are answered by itself, and never at night: anyone else gets a draft the user sends himself.
+ * Never at night (a draft waits for the user). A number that is not saved is answered too and asked who it is, but is
+ * never offered or given a time in the calendar; the user can switch that off, and then it only gets a draft.
  * Limits are kept low so the number does not look like a bulk sender; the bot also shows "typing…" first.
  */
 
@@ -201,15 +202,22 @@ function nightInRiyadh(now = Date.now()): boolean {
 }
 
 /**
- * Why the reply to this person is kept as a draft for the user instead of sent (null: it is sent). A number that
- * is not saved in the user's contacts, and any message at night. Until any contacts have arrived from the phone
- * (or an address book was imported), "not saved" is not judged: everyone would look unknown.
+ * A number that is not saved in the user's contacts (nor one of the people in their teams). Until any contacts have
+ * arrived from the phone (or an address book was imported) this is not judged: everyone would look unknown.
+ */
+export function isStranger(phone: string): boolean {
+  const haveContacts = state.contacts.length > 0 || state.addressBook.cards.length > 0;
+  return haveContacts && !knownName(phone) && !state.teamMembers.some((m) => m.phone === phone);
+}
+
+/**
+ * Why the reply to this person is kept as a draft for the user instead of sent (null: it is sent): any message at
+ * night, and a number that is not saved when the user switched off answering new numbers.
  */
 export function holdWhy(phone: string, now = Date.now()): { en: string; ar: string } | null {
   // The tests run at any hour, so they switch the night rule off (and on again where they test it).
   if (process.env.MAAI_NIGHT_HOLD !== 'off' && nightInRiyadh(now)) return { en: 'night time', ar: 'وقت الليل' };
-  const haveContacts = state.contacts.length > 0 || state.addressBook.cards.length > 0;
-  if (haveContacts && !knownName(phone)) return { en: 'not saved in your contacts', ar: 'رقم مو محفوظ عندك' };
+  if (!state.replyRules.answerNew && isStranger(phone)) return { en: 'not saved in your contacts', ar: 'رقم مو محفوظ عندك' };
   return null;
 }
 
@@ -302,7 +310,7 @@ async function answerNow(message: InboxMessage, send: (text: string) => void, no
     const first = round.sent.length === 0;
     const lang = arabic(message.text) ? 'ar' : 'en';
 
-    // A stranger's number, or night time: nothing is sent. The reply is written as a draft the user can send or edit.
+    // Night time (or a stranger's number, when the user chose that): nothing is sent. The reply is written as a draft the user can send or edit.
     const held = holdWhy(phone, now);
     if (held) {
       audit(`Did not reply to ${cleanText(message.from, 60)} by itself (${held.en}): left for you`, 'MAAI', 'done');
@@ -353,10 +361,10 @@ async function answerNow(message: InboxMessage, send: (text: string) => void, no
     if (result?.meeting.start && reply) {
       const at = new Date(result.meeting.start);
       const minutes = result.meeting.minutes >= 45 ? 60 : 30;
-      if (!round.booked && bookable(at, minutes, now)) {
+      if (!round.booked && !isStranger(phone) && bookable(at, minutes, now)) {
         booked = { at, google: await book(phone, message.from, at, minutes, result.meeting.topic, result.summary, round) };
       } else if (!round.booked) {
-        // A time that is not free (or not one offered) is never confirmed.
+        // A time that is not free (or not one offered) is never confirmed, and a stranger never books one.
         console.error('A WhatsApp reply tried to book a time that is not free:', result.meeting.start);
         reply = lang === 'ar' ? 'خلني أتأكد من الوقت وأرجع لك.' : 'Let me check the time and get back to you.';
       }
@@ -476,7 +484,9 @@ function riyadhMoment(now: number): string {
 async function write(phone: string, round: IntakeState, name: string, lang: 'ar' | 'en', now = Date.now()): Promise<Written> {
   const known = state.replyRules.knowContacts ? knownName(phone) : undefined;
   const free = known && state.replyRules.shareBusy ? busyUntil(now) : undefined;
-  const slots = round.booked ? [] : freeSlots(lang, now);
+  const stranger = isStranger(phone);
+  // Someone the user does not know is never offered (or told) when they are free.
+  const slots = round.booked || stranger ? [] : freeSlots(lang, now);
   const times = round.booked
     ? 'A meeting is already booked with this person in this conversation; do not book another (meeting.start stays empty).'
     : slots.length
@@ -485,6 +495,9 @@ async function write(phone: string, round: IntakeState, name: string, lang: 'ar'
   const notes = known ? notesAbout(phone, known) : [];
   const about = [
     `Now: ${riyadhMoment(now)} (Riyadh time).`,
+    stranger
+      ? 'New number: this person is NOT saved in his contacts. Answer them kindly, and unless they already said who they are or you already asked, tell them their number is not saved with you and ask who they are (for example «حياك الله، رقمك مو مخزن عندي، مين معي؟»). That is your one question for this message. Once they say who they are, use the name they gave and go on. Say who they are in the summary, or that they did not say.'
+      : '',
     known ? `Who this is: ${neutralize(known)}, saved in Abdulrahman's contacts.` : '',
     notes.length ? `Who this is to him (from what Abdulrahman told MAAI about himself; it may be about another person of the same name, so use it only if it clearly fits):\n${notes.map((f) => `- ${neutralize(f)}`).join('\n')}` : '',
     free ? `When he is free: he is busy until about ${free} (Riyadh time).` : '',

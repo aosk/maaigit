@@ -7,7 +7,7 @@ import { ANSWER_WINDOW_MS, canAnswer, pruneWhatsApp, sendWhatsApp, whatsappConfi
 import { isEmail, sendMail } from '../mail.js';
 import { fetchInbox, inboxConfigured, trashEmail } from '../gmail-inbox.js';
 import { agentEnabled, audit, id, save, state } from '../store.js';
-import { canSendByBot, pruneBotMessages, queueCommand } from '../bot.js';
+import { BotInputError, canSendByBot, pruneBotMessages, queueCommand, saveContact } from '../bot.js';
 import { inboxFeed, labelFeedItem } from '../inbox-feed.js';
 import { signed } from '../intake.js';
 import { HttpError, find, lang, text, wrap } from './http.js';
@@ -101,6 +101,17 @@ inbox.post('/inbox/:id/whatsapp', wrap(async (req, res) => {
   audit(`Sent a WhatsApp reply to ${message.from}`, 'User', 'approved');
   res.json(message);
 }));
+
+// Saves the sender's number under the name the user gave.
+inbox.post('/inbox/:id/contact', (req, res) => {
+  const message = find(state.inbox, req.params.id);
+  try {
+    res.json(saveContact(message, req.body?.name));
+  } catch (error) {
+    if (error instanceof BotInputError) throw new HttpError(400, error.message);
+    throw error;
+  }
+});
 
 inbox.post('/inbox/:id/replied', (req, res) => {
   const message = find(state.inbox, req.params.id);

@@ -6,6 +6,7 @@ import { isEmail } from './mail.js';
 import { phoneDigits } from '../shared/vcard.js';
 import { agentEnabled, audit, id, save, state } from './store.js';
 import { cleanText } from './ai/untrusted.js';
+import { alertMessage } from './notify.js';
 import { answer, answerLeftovers, replyWaitSeconds, summaryComes, tell, whyNot } from './intake.js';
 import { claimInbound } from './inbound.js';
 
@@ -24,6 +25,8 @@ export const MAX_BATCH = 200;
 const MAX_COMMANDS = 200;
 /** A command the bot has not picked up in this long is dropped: a reply a day late is worse than none. */
 const COMMAND_TTL_MS = 24 * 3_600_000;
+/** Saving a contact is as good days later: it waits for the computer to be on. */
+const CONTACT_TTL_MS = 14 * 24 * 3_600_000;
 /** A sign-in code not picked up in this long has expired anyway. */
 const OTP_TTL_MS = 5 * 60_000;
 /** Only messages this recent are answered or alerted, so reading older chats does not answer weeks of messages. */
@@ -475,7 +478,7 @@ export function takeCommands(now = Date.now()): HandedOver[] {
     const secret = secretTexts.get(c.id);
     secretTexts.delete(c.id);
     // A code whose text was lost in a restart, or that came too late, is not sent.
-    if (now - Date.parse(c.createdAt) > (c.tag === 'otp' ? OTP_TTL_MS : COMMAND_TTL_MS) || (c.tag === 'otp' && secret === undefined)) {
+    if (now - Date.parse(c.createdAt) > (c.tag === 'otp' ? OTP_TTL_MS : c.kind === 'contact' ? CONTACT_TTL_MS : COMMAND_TTL_MS) || (c.tag === 'otp' && secret === undefined)) {
       c.status = 'expired';
       continue;
     }
@@ -507,6 +510,13 @@ export function finishCommand(commandId: string, body: unknown, now = Date.now()
   if (!b.ok) console.log(`Device bot could not do ${c.kind}${c.action ? ` ${c.action}` : ''}${c.automatic ? ' (automatic)' : ''}: ${(c.result ?? 'no reason given').slice(0, 200)}`);
   if (!b.ok && c.tag === 'otp') otpFailed?.(c.result ?? 'no reason given');
   if (!c.automatic) audit(`Device bot ${b.ok ? 'did' : 'could not do'}: ${c.kind === 'reply' ? `the WhatsApp reply to ${c.toName ?? c.phone}` : c.text.slice(0, 80)}`, 'Device bot', b.ok ? 'done' : 'error');
+  // Kept in MAAI either way; the user is told when the phone itself did not get it, so they can save it there.
+  if (!b.ok && c.kind === 'contact') {
+    void alertMessage(`contact:${c.id}`, (lang) => ({
+      title: lang === 'ar' ? 'ما انحفظ الرقم في جوالك' : 'Not saved on your phone',
+      body: lang === 'ar' ? `${c.toName}: محفوظ في معي فقط. احفظه في جوالك بنفسك.` : `${c.toName} is saved in MAAI only. Save it on your phone yourself.`,
+    })).catch((error: Error) => console.error('Could not send the contact alert:', error.message));
+  }
   save();
   return c;
 }
@@ -539,10 +549,29 @@ export function receiveContacts(body: unknown): number {
     seen.add(phone);
     contacts.push({ name, phone });
   }
-  state.contacts = contacts;
+  // Numbers saved from MAAI that the phone's list does not have yet are kept.
+  state.contacts = [...contacts, ...state.contacts.filter((c) => c.added && !seen.has(c.phone))];
   save();
   console.log(`Device bot sent ${contacts.length} contacts`);
   return contacts.length;
+}
+
+/**
+ * Saves the number of someone who wrote under a name the user gave: known to MAAI at once, and saved in the phone's
+ * own contacts by the device bot when it is linked. Returns whether the phone will get it.
+ */
+export function saveContact(message: InboxMessage, rawName: unknown): { name: string; onPhone: boolean } {
+  const name = cleanText(rawName, 60).replace(/[<>]/g, '').trim();
+  const phone = digits(message.phone);
+  if (message.channel !== 'whatsapp' || message.group || phone.length < 8 || phone.length > 15) throw new BotInputError('This message has no WhatsApp number to save.');
+  if (!/\p{L}/u.test(name)) throw new BotInputError('Write the name first.');
+  state.contacts = [...state.contacts.filter((c) => c.phone !== phone), { name, phone, added: true }];
+  for (const m of state.inbox) if (m.phone === message.phone && m.channel === 'whatsapp' && !m.group) m.from = name;
+  const onPhone = botConnected();
+  if (onPhone) queueCommand({ kind: 'contact', phone, toName: name, text: `Save ${name} in the phone's contacts` });
+  audit(`Saved ${name} in the contacts`, 'User', 'done');
+  save();
+  return { name, onPhone };
 }
 
 /** After a restart: answers, once, the recent messages that were still waiting for their answer when MAAI stopped. */

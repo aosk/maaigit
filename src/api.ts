@@ -291,6 +291,7 @@ export const api = {
   inboxFeed: (lang: Lang, refresh = false, background = false) => call<InboxFeed>('GET', `/inbox/feed?lang=${lang}${refresh ? '&refresh=1' : ''}`, undefined, background),
   labelFeedItem: (key: string, needsReply: 'yes' | 'no' | null) => call<void>('POST', '/inbox/feed/label', { key, needsReply }),
   sendWhatsApp: (id: string, body: string) => call<InboxMessage>('POST', `/inbox/${id}/whatsapp`, { body }),
+  saveContact: (id: string, name: string) => call<{ name: string; onPhone: boolean }>('POST', `/inbox/${id}/contact`, { name }),
   replied: (id: string) => call<InboxMessage>('POST', `/inbox/${id}/replied`, {}),
   deleteMessage: (id: string) => call<void>('DELETE', `/inbox/${id}`),
 

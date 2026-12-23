@@ -6,9 +6,9 @@ vi.hoisted(() => {
 vi.mock('./ai/claude.js', async (original) => ({ ...(await original<typeof import('./ai/claude')>()), client: {}, create: vi.fn() }));
 
 import { create } from './ai/claude';
-import { createKey, receiveFromBot, resetLink } from './bot';
+import { createKey, finishCommand, receiveContacts, receiveFromBot, resetLink, saveContact, takeCommands } from './bot';
 import { clearInbound } from './inbound';
-import { PER_PERSON_DAY, dropWaitingReplies, holdWhy, whyNot } from './intake';
+import { PER_PERSON_DAY, dropWaitingReplies, holdWhy, isStranger, whyNot } from './intake';
 import { bookable, freeSlots } from './meeting-slots';
 import { state } from './store';
 import { fixedReply } from './whatsapp';
@@ -40,7 +40,7 @@ beforeEach(() => {
   state.profile = { enabled: true, facts: [] };
   state.replyMode = 'smart';
   state.replyWaitSeconds = 0;
-  state.replyRules = { knowContacts: true, shareBusy: true, quiet: [] };
+  state.replyRules = { knowContacts: true, shareBusy: true, answerNew: true, quiet: [] };
   state.courier = { enabled: false, shortAddress: '', fullDetails: '', doorPhotoPath: '' };
   for (const agent of state.agents) agent.enabled = true;
   vi.mocked(create).mockReset();
@@ -165,13 +165,64 @@ describe('people who matter to the user', () => {
   });
 });
 
+describe('a number that is not saved', () => {
+  const others = [{ name: 'لجين', phone: '966533333333' }];
+
+  it('is answered, is to be asked who it is, and is never offered or given a time', async () => {
+    state.contacts = [...others];
+    const [slot] = freeSlots('ar', NOW.getTime());
+    claude({ reply: 'تمام، ثبتناها', meeting: { start: slot.start, minutes: 30, topic: 'قهوة' } });
+    receiveFromBot({ messages: [wa('السلام عليكم، أبي أقابلك')] });
+    await vi.advanceTimersByTimeAsync(50);
+    const content = asked().messages[0].content;
+    expect(content).toMatch(/NOT saved in his contacts/);
+    expect(content).toContain('No free times are listed.');
+    expect(content).not.toContain(slot.start);
+    expect(state.events).toEqual([]);
+    expect(replies().map((r) => r.text)).toEqual(['خلني أتأكد من الوقت وأرجع لك.']);
+  });
+
+  it('is not asked when it is saved, or belongs to someone in a team', async () => {
+    state.contacts = [...others, { name: 'Sara', phone: PHONE }];
+    receiveFromBot({ messages: [wa('هلا')] });
+    await vi.advanceTimersByTimeAsync(50);
+    expect(asked().messages[0].content).not.toMatch(/NOT saved/);
+    state.contacts = [...others];
+    state.teamMembers = [{ id: 'x', phone: PHONE } as never];
+    expect(isStranger(PHONE)).toBe(false);
+    state.teamMembers = [];
+  });
+
+  it('is saved under the name given: known at once, sent to the phone, and kept when the phone sends an older list', () => {
+    state.contacts = [...others];
+    receiveFromBot({ messages: [wa('هلا')] });
+    const message = state.inbox[0];
+    expect(() => saveContact(message, '  ')).toThrow('Write the name first.');
+    expect(() => saveContact({ ...message, group: true }, 'x')).toThrow();
+    expect(saveContact(message, 'دانة العلي')).toEqual({ name: 'دانة العلي', onPhone: true });
+    expect(isStranger(PHONE)).toBe(false);
+    expect(state.inbox[0].from).toBe('دانة العلي');
+    // The computer was off for three days: the number still reaches the phone.
+    const sent = takeCommands(NOW.getTime() + 3 * 24 * 3_600_000).filter((c) => c.kind === 'contact');
+    expect(sent).toMatchObject([{ phone: PHONE, toName: 'دانة العلي' }]);
+    expect(finishCommand(sent[0].id, { ok: false, output: 'no' })?.status).toBe('failed');
+    receiveContacts({ contacts: others });
+    expect(isStranger(PHONE)).toBe(false);
+    // Once the phone has it, the phone decides: removed there, it is gone here too.
+    receiveContacts({ contacts: [...others, { name: 'دانة العلي', phone: PHONE }] });
+    receiveContacts({ contacts: others });
+    expect(isStranger(PHONE)).toBe(true);
+  });
+});
+
 describe('staying safe on WhatsApp', () => {
   afterEach(() => {
     process.env.MAAI_NIGHT_HOLD = 'off';
   });
 
-  it('answers only saved contacts by itself: a stranger gets a draft for the user, and nothing is sent', async () => {
+  it('with new numbers switched off, answers only saved contacts by itself: a stranger gets a draft for the user, and nothing is sent', async () => {
     state.contacts = [{ name: 'لجين', phone: '966533333333' }];
+    state.replyRules.answerNew = false;
     claude({ reply: 'هلا والله، وش أقدر أخدمك؟', summary: 'يسأل عن موعد' });
     receiveFromBot({ messages: [wa('السلام عليكم، عندي سؤال')] });
     await vi.advanceTimersByTimeAsync(50);
@@ -188,6 +239,9 @@ describe('staying safe on WhatsApp', () => {
   it('does not judge "saved" before any contacts have arrived from the phone', () => {
     expect(holdWhy(PHONE, NOW.getTime())).toBeNull();
     state.contacts = [{ name: 'لجين', phone: '966533333333' }];
+    expect(isStranger(PHONE)).toBe(true);
+    expect(holdWhy(PHONE, NOW.getTime())).toBeNull();
+    state.replyRules.answerNew = false;
     expect(holdWhy(PHONE, NOW.getTime())?.en).toBe('not saved in your contacts');
   });
 

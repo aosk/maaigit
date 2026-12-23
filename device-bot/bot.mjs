@@ -62,7 +62,7 @@ const XAI_BASE = (process.env.XAI_BASE_URL || 'https://api.x.ai/v1').replace(/\/
 const SYNC_MS = Math.max(5, Number(process.env.SYNC_MINUTES) || 60) * 60_000;
 const DEVICE = 'WhatsApp bot';
 /** Shown in MAAI's server log, so it is clear which copy of the bot is running. */
-const VERSION = '2026-12-22a';
+const VERSION = '2026-12-23a';
 if (!/^https:\/\//.test(BASE) && !/^http:\/\/localhost(:\d+)?\//.test(BASE)) {
   const found = fs.readdirSync(HERE).filter((f) => f.startsWith('.env'));
   const where = !envUsed
@@ -161,6 +161,12 @@ const panel = {
   counts: { in: 0, out: 0, voice: 0, problems: 0 },
   /** MAAI's monthly limit on the WhatsApp AI, as MAAI last sent it. */
   budget: null,
+  /** The newest version MAAI has, and when the phone's contacts last reached MAAI (and how many). */
+  latest: '',
+  contactsAt: 0,
+  contacts: 0,
+  /** The last health check: when, and each part with its state (see healthReport). */
+  health: null,
 };
 /** Keeps what MAAI says about the WhatsApp AI limit (only plain numbers and flags). */
 function keepBudget(b) {
@@ -329,6 +335,14 @@ main { min-height: 0; display: grid; gap: 12px; padding: 12px; grid-template-col
 .empty { color: var(--soft); padding: 24px; text-align: center; font-family: system-ui, sans-serif; }
 #toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%) translateY(120px); background: var(--panel); border: 1px solid var(--line); padding: 10px 16px; border-radius: 12px; transition: transform 0.3s; z-index: 10; box-shadow: 0 10px 30px rgba(0,0,0,.35); }
 #toast.show { transform: translateX(-50%) translateY(0); }
+#hc { width: min(560px, calc(100vw - 24px)); max-height: calc(100vh - 24px); padding: 16px; border: 1px solid var(--line); border-radius: 16px; background: var(--panel); color: var(--ink); overflow: auto; }
+#hc::backdrop { background: rgba(0,0,0,.55); }
+.hc-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; } .hc-head h2 { margin: 0; font-size: 18px; } .hc-head .when { color: var(--soft); font-size: 12px; }
+#hc-sum { margin: 6px 0 12px; font-weight: 600; }
+#hc-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+#hc-list li { display: grid; grid-template-columns: 8px 110px 1fr; gap: 2px 10px; align-items: center; padding: 8px 10px; border-radius: 10px; background: var(--panel2); }
+#hc-list .name { color: var(--soft); font-size: 12px; } #hc-list .val { font-weight: 600; overflow-wrap: anywhere; } #hc-list .fix { grid-column: 3; font-size: 12px; color: var(--soft); }
+.hc-foot { display: flex; gap: 8px; margin-top: 14px; }
 /* The office */
 .wall { fill: var(--wall); } .wall2 { fill: var(--wall2); } .floor { fill: var(--floor); } .fl { stroke: var(--floorline); stroke-width: 1; }
 .desk { cursor: pointer; }
@@ -376,6 +390,7 @@ main { min-height: 0; display: grid; gap: 12px; padding: 12px; grid-template-col
 .pile rect { fill: #f3efe6; stroke: #cfc7b4; }
 .sky { transition: fill 2s; }
 @media (max-width: 980px) {
+  header { flex-wrap: wrap; }
   body { overflow: auto; display: block; }
   main { grid-template-columns: 1fr; grid-template-rows: 380px auto 520px; grid-template-areas: "office" "side" "log"; }
   #side { overflow: visible; }
@@ -391,6 +406,7 @@ main { min-height: 0; display: grid; gap: 12px; padding: 12px; grid-template-col
   <span class="pill" id="p-up"><span class="led good"></span><span>شغال من <b id="uptime">…</b></span></span>
   <div class="spacer"></div>
   <span class="pill" id="clock-pill"><b id="now">…</b></span>
+  <button id="health" type="button" title="يفحص كل جزء من البوت الحين"><span class="led" id="l-health"></span>فحص البوت</button>
   <button id="sync" type="button" title="يرسل الرسائل المنتظرة لمعي الحين">⇪ أرسل الحين</button>
   <button class="primary" id="restart" type="button">↻ إعادة تشغيل</button>
   <button id="full" type="button" title="ملء الشاشة (F)">⛶</button>
@@ -480,6 +496,12 @@ main { min-height: 0; display: grid; gap: 12px; padding: 12px; grid-template-col
     <div id="log" tabindex="0" aria-label="سطور السجل" aria-live="off"></div>
   </section>
 </main>
+<dialog id="hc" aria-labelledby="hc-title">
+  <div class="hc-head"><h2 id="hc-title">فحص البوت</h2><span class="when" id="hc-at"></span></div>
+  <p id="hc-sum" role="status"></p>
+  <ul id="hc-list"></ul>
+  <div class="hc-foot"><button class="primary" id="hc-again" type="button">افحص مرة ثانية</button><button id="hc-close" type="button">إغلاق</button></div>
+</dialog>
 <div id="toast" role="status" aria-live="polite"></div>
 <script>
 var TOKEN = __PANEL_TOKEN__, KEEP = __PANEL_KEEP__;
@@ -628,6 +650,7 @@ function clock() {
 var shownCounts = {};
 function show(s) {
   state = s; restartable = s.restartable;
+  if (!$('hc-again').disabled) drawHealth(s.health);
   $('sub').textContent = 'النسخة \u2066' + s.version + '\u2069 · \u2068' + s.host + '\u2069';
   $('uptime').textContent = since(s.startedAt);
   var c = s.counts || {};
@@ -771,6 +794,30 @@ $('sync').onclick = function () {
   $('sync').disabled = true; toast('يرسل…');
   call('/api/sync', { method: 'POST' }).then(function () { toast('تم الإرسال ✓'); }, function (e) { toast('ما تم: ' + e.message); }).then(function () { $('sync').disabled = false; });
 };
+function drawHealth(h) {
+  $('l-health').className = 'led ' + (h ? h.state : '');
+  if (!h) return;
+  var bad = h.items.filter(function (x) { return x.state === 'bad' || x.state === 'warn'; }).length;
+  $('hc-at').textContent = ago(h.at);
+  $('hc-sum').textContent = !bad ? 'كل شي شغال تمام ✓' : bad === 1 ? 'شي واحد يحتاج انتباهك' : bad === 2 ? 'شيئين يحتاجون انتباهك' : 'أشياء تحتاج انتباهك: ' + bad;
+  var rank = { bad: 0, warn: 1, good: 2, off: 3 }, list = $('hc-list'); list.textContent = '';
+  h.items.slice().sort(function (a, b) { return rank[a.state] - rank[b.state]; }).forEach(function (x) {
+    var li = document.createElement('li');
+    var led = document.createElement('span'); led.className = 'led ' + (x.state === 'off' ? '' : x.state); led.setAttribute('role', 'img'); led.setAttribute('aria-label', { good: 'سليم', warn: 'تنبيه', bad: 'مشكلة', off: 'غير مستخدم' }[x.state]);
+    var name = document.createElement('span'); name.className = 'name'; name.textContent = x.name;
+    var val = document.createElement('span'); val.className = 'val'; val.textContent = x.text;
+    li.append(led, name, val);
+    if (x.fix) { var fix = document.createElement('span'); fix.className = 'fix'; fix.textContent = x.fix; li.append(fix); }
+    list.appendChild(li);
+  });
+}
+function runHealth() {
+  $('hc-again').disabled = true; $('hc-sum').textContent = 'أفحص…';
+  if (!$('hc').open) $('hc').showModal();
+  call('/api/health', { method: 'POST' }).then(drawHealth, function (e) { $('hc-sum').textContent = 'ما تم الفحص: ' + e.message; }).then(function () { $('hc-again').disabled = false; });
+}
+$('health').onclick = runHealth; $('hc-again').onclick = runHealth;
+$('hc-close').onclick = function () { $('hc').close(); };
 $('q').oninput = function () { query = $('q').value.trim().toLowerCase(); drawLog(); };
 $('copy').onclick = function () { var text = lines.filter(matches).map(function (l) { return new Date(l.at).toLocaleTimeString('en-GB') + ' [' + (l.kind || 'other') + '] ' + l.text; }).join('\n'); navigator.clipboard.writeText(text).then(function () { toast('نُسخت السطور الظاهرة.'); }); };
 Array.prototype.forEach.call(document.querySelectorAll('.tile'), function (t) { t.onclick = function () { pick(t.dataset.kind); }; });
@@ -809,6 +856,7 @@ function panelState(after, extra) {
     commandsAt: panel.commandsAt,
     counts: panel.counts,
     budget: panel.budget,
+    health: panel.health,
     ...extra(),
     lines: panel.lines.filter((l) => l.n > after),
   };
@@ -842,6 +890,13 @@ function startPanel(actions) {
       log('Restart asked from the panel.');
       send(200, 'application/json', '{"ok":true}');
       void actions.restart();
+      return;
+    }
+    if (req.method === 'POST' && url.pathname === '/api/health') {
+      void actions.health().then(
+        (health) => send(200, 'application/json', JSON.stringify(health)),
+        (error) => send(500, 'text/plain', why(error)),
+      );
       return;
     }
     if (req.method === 'POST' && url.pathname === '/api/sync') {
@@ -895,6 +950,7 @@ startPanel({
     }
   },
   sync: () => sync(),
+  health: () => checkHealth(),
   restart: async () => {
     await whenIdle();
     await closeWhatsApp();
@@ -1637,6 +1693,8 @@ async function shareContacts() {
   // Right after linking WhatsApp Web may not have loaded the contacts yet: an empty list would replace the saved one.
   if (!contacts.length) return log('Contacts not loaded yet; keeping the list MAAI has.');
   const out = await maai('POST', '/contacts', { contacts });
+  panel.contactsAt = Date.now();
+  panel.contacts = Number(out.kept) || 0;
   log(`Shared ${out.kept} contacts with MAAI (names and numbers only).`);
 }
 
@@ -1857,6 +1915,52 @@ function attachmentProblem(file, size, isAllowed) {
   if (!Number.isFinite(size) || size <= 0 || size > MAX_ATTACHMENT_BYTES) return 'the picture is empty or larger than 5 MB';
   return '';
 }
+/**
+ * The health check's verdict on each part of the bot, from what was just measured (see checkHealth): good, warn,
+ * bad, or off (optional and not in use), with what it means and what to do, in Arabic for the panel.
+ */
+function healthReport(f) {
+  const minutes = (at) => Math.round((f.now - at) / 60_000);
+  const out = [];
+  const add = (id, name, state, text, fix = '') => out.push({ id, name, state, text, fix });
+
+  if (f.wa === 'link') add('wa', 'واتساب', 'bad', 'مو مربوط بجوالك', 'اربطه من الجوال: واتساب ← الأجهزة المرتبطة.');
+  else if (f.wa === 'lost') add('wa', 'واتساب', 'bad', 'انفصل', 'يعيد المحاولة لحاله. إذا طوّل اضغط «إعادة تشغيل».');
+  else if (f.wa !== 'ready') add('wa', 'واتساب', 'warn', 'لسه يفتح', 'انتظر دقيقة وافحص مرة ثانية.');
+  else if (f.waState !== 'CONNECTED') add('wa', 'واتساب', 'bad', f.waState ? 'مفتوح لكنه غير متصل (' + f.waState + ')' : 'مفتوح لكنه ما يستجيب', 'تأكد من نت الجوال والجهاز، ثم اضغط «إعادة تشغيل».');
+  else add('wa', 'واتساب', 'good', 'متصل ويستجيب');
+
+  if (f.maaiError) add('maai', 'الاتصال بمعي', 'bad', 'ما يوصل: ' + f.maaiError, 'تأكد من النت. وقت نشر تحديث يتوقف معي دقيقة تقريبًا ويرجع.');
+  else add('maai', 'الاتصال بمعي', f.maaiMs > 5000 ? 'warn' : 'good', 'يرد خلال ' + (f.maaiMs / 1000).toFixed(1) + ' ث', f.maaiMs > 5000 ? 'الاتصال بطيء، تأكد من النت.' : '');
+
+  // A held request comes back every 25 seconds, so three quiet minutes mean replies are not being picked up.
+  if (f.wa === 'ready') {
+    if (f.commandsAt && f.now - f.commandsAt < 3 * 60_000) add('commands', 'استلام الردود', 'good', 'ينتظر أوامر معي');
+    else add('commands', 'استلام الردود', f.now - f.startedAt < 3 * 60_000 ? 'warn' : 'bad', f.commandsAt ? 'ساكت من ' + minutes(f.commandsAt) + ' دقيقة' : 'ما بدأ للحين', 'الردود ما تنرسل لين يرجع. اضغط «إعادة تشغيل».');
+  }
+
+  if (f.queue > 0) add('queue', 'الطابور', 'warn', f.queue + ' رسالة ما وصلت معي للحين', 'اضغط «أرسل الحين».');
+  else add('queue', 'الطابور', 'good', 'ما فيه رسائل عالقة');
+
+  if (f.contactsAt) add('contacts', 'جهات الاتصال', 'good', f.contacts + ' اسم، آخر تحديث قبل ' + (minutes(f.contactsAt) < 60 ? minutes(f.contactsAt) + ' دقيقة' : Math.round(minutes(f.contactsAt) / 60) + ' ساعة'));
+  else add('contacts', 'جهات الاتصال', 'warn', 'ما انرسلت من بعد التشغيل', 'إذا بقيت كذا بعد خمس دقائق، اضغط «إعادة تشغيل».');
+
+  if (f.voice === 'off') add('voice', 'الرسائل الصوتية', 'off', 'موقفة' + (f.voiceDetail ? ': ' + f.voiceDetail : ''));
+  else add('voice', 'الرسائل الصوتية', f.voice === 'ready' ? 'good' : 'warn', f.voice === 'ready' ? 'جاهزة للكتابة' : 'مو جاهزة' + (f.voiceDetail ? ': ' + f.voiceDetail : ''), f.voice === 'ready' ? '' : 'أول مرة تاخذ دقائق للتنزيل. غيرها، اضغط «إعادة تشغيل».');
+
+  if (f.budgetPaused) add('budget', 'الردود الذكية', 'warn', 'وصلت حد الشهر، الردود الحين بالرسالة الثابتة', 'ارفع الحد من معي ← الإدارة ← الاستخدام.');
+
+  if (f.latest && f.latest !== f.version) add('version', 'النسخة', 'warn', f.version + '، والأحدث ' + f.latest, 'يحدّث نفسه خلال ربع ساعة، أو اضغط «إعادة تشغيل».');
+  else add('version', 'النسخة', 'good', f.version + (f.latest ? ' (الأحدث)' : ''));
+
+  if (f.freeGb !== null) add('disk', 'مساحة الجهاز', f.freeGb < 0.5 ? 'bad' : f.freeGb < 2 ? 'warn' : 'good', f.freeGb.toFixed(1) + ' قيقا فاضية', f.freeGb < 2 ? 'فضّ مساحة، واتساب يوقف إذا امتلأ الجهاز.' : '');
+
+  if (!f.grokKey) add('grok', 'Grok', 'off', 'غير مفعّل (اختياري)');
+  else add('grok', 'Grok', f.grok ? 'good' : 'warn', f.grok || 'فيه مفتاح بس ما اشتغل', f.grok ? '' : 'شوف سطر Grok في السجل.');
+
+  const state = out.some((x) => x.state === 'bad') ? 'bad' : out.some((x) => x.state === 'warn') ? 'warn' : 'good';
+  return { at: f.now, state, items: out };
+}
 // GUARDS-END
 const MAX_FILE_MB = 60;
 
@@ -2043,6 +2147,14 @@ async function handleAll(commands) {
         await withTimeout(media ? wa.sendMessage(target, media, { caption: c.text }) : wa.sendMessage(target, c.text), 60_000, 'sending a reply');
         log(`Sent to ${c.toName ?? `+${c.phone}`}${media ? ' (with a picture)' : ''}`);
         result = note ? { ok: true, output: note } : { ok: true };
+      } else if (c.kind === 'contact') {
+        // The user saved this number in MAAI: saved in WhatsApp's contacts and, through it, in the phone's own.
+        if (!isPhone(c.phone)) throw new Error('That is not a phone number (digits only, 7 to 15).');
+        const [first, ...rest] = String(c.toName ?? '').trim().split(/\s+/);
+        if (!first) throw new Error('No name was given.');
+        await withTimeout(wa.saveOrEditAddressbookContact(c.phone, first, rest.join(' '), true), 60_000, 'saving a contact');
+        log(`Saved ${c.toName} in your contacts`);
+        result = { ok: true };
       } else if (c.kind === 'media') {
         // MAAI asks for a picture or a PDF by the message's id (only ones it is allowed to read: see server/media.ts).
         result = await sendMedia(String(c.text));
@@ -2074,6 +2186,41 @@ async function handleAll(commands) {
   }
 }
 
+let checkingHealth = null;
+/** Really tries each part (asks WhatsApp and MAAI now) and keeps the verdict for the panel. One check at a time. */
+function checkHealth() {
+  checkingHealth ??= measureHealth().finally(() => (checkingHealth = null));
+  return checkingHealth;
+}
+async function measureHealth() {
+  const started = Date.now();
+  const [waState, reached] = await Promise.all([
+    panel.wa === 'ready' ? tryGet(() => wa.getState()) : undefined,
+    maai('GET', '/status').then(() => ({ ms: Date.now() - started, error: '' }), (error) => ({ ms: 0, error: why(error) })),
+  ]);
+  let freeGb = null;
+  try {
+    const disk = fs.statfsSync(HERE);
+    freeGb = (disk.bavail * disk.bsize) / 1024 ** 3;
+  } catch {
+    // An older Node, or a drive that does not say: this line is left out.
+  }
+  const before = panel.health?.state;
+  panel.health = healthReport({
+    now: Date.now(), startedAt: panel.startedAt, version: VERSION, latest: panel.latest,
+    wa: panel.wa, waState: waState ?? '', maaiMs: reached.ms, maaiError: reached.error, commandsAt: panel.commandsAt,
+    queue: queue.length, contactsAt: panel.contactsAt, contacts: panel.contacts,
+    voice: voiceReport.state, voiceDetail: voiceReport.detail, budgetPaused: Boolean(panel.budget?.paused),
+    freeGb, grokKey: Boolean(XAI_KEY), grok: grokModel,
+  });
+  // Said in the log once, when it turns bad (not every ten minutes while it lasts).
+  if (panel.health.state === 'bad' && before !== 'bad') log(`⚠ Health check: ${panel.health.items.filter((x) => x.state === 'bad').map((x) => `${x.name}: ${x.text}`).join(' · ')}`);
+  return panel.health;
+}
+// By itself too: a little after the start, then every ten minutes.
+setTimeout(() => void checkHealth().catch(() => {}), 3 * 60_000).unref();
+setInterval(() => void checkHealth().catch(() => {}), 10 * 60_000).unref();
+
 /** MAAI says which bot is newest with every answer: a different one is taken at once, not at the next 15-minute check. */
 // A version that could not be taken is tried again only at the 15-minute check, not every 25 seconds.
 const triedAt = new Map();
@@ -2095,6 +2242,7 @@ async function listenForCommands() {
       const r = await maai('GET', `/commands?wait=25&device=${encodeURIComponent(DEVICE)}`);
       panel.commandsAt = Date.now();
       keepBudget(r.budget);
+      if (typeof r.latest === 'string') panel.latest = r.latest;
       newestIs(r.latest);
       await handle(r.commands);
     } catch (error) {

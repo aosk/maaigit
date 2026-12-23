@@ -148,7 +148,8 @@ interface State {
   /** By phone number: how many pictures and PDFs were read from them today (the daily limits). */
   mediaUse: Record<string, { day: string; image: number; pdf: number }>;
   /** Names and numbers from the user's phone (saved contacts, as WhatsApp on the device sees them). */
-  contacts: { name: string; phone: string }[];
+  /** `added`: saved from MAAI and not seen in the phone's own list yet, so that list does not drop it. */
+  contacts: { name: string; phone: string; added?: boolean }[];
   /** Contacts the user imported from a contacts file (iCloud, Google…): names, numbers, emails, companies. */
   addressBook: { cards: AddressCard[]; importedAt?: string };
   /** Minutes MAAI stays open on a Face ID device without being used, as the user chose (else MAAI_LOCK_MINUTES). */
@@ -243,7 +244,7 @@ function seed(): State {
     bot: { commands: [] },
     replyMode: 'smart',
     intake: {},
-    replyRules: { knowContacts: true, shareBusy: true, quiet: [] },
+    replyRules: { knowContacts: true, shareBusy: true, answerNew: true, quiet: [] },
     teams: [],
     teamMembers: [],
     duties: [],
@@ -352,6 +353,7 @@ function load(): State {
   saved.replyRules = {
     knowContacts: saved.replyRules?.knowContacts !== false,
     shareBusy: saved.replyRules?.shareBusy !== false,
+    answerNew: saved.replyRules?.answerNew !== false,
     quiet: Array.isArray(saved.replyRules?.quiet) ? saved.replyRules.quiet.filter((x: unknown): x is string => typeof x === 'string' && /^\d{8,15}$/.test(x)).slice(0, 200) : [],
   };
   saved.teamSettings = { enabled: saved.teamSettings?.enabled !== false, alertPhone: saved.teamSettings?.alertPhone, fromHour: saved.teamSettings?.fromHour ?? 8, toHour: saved.teamSettings?.toHour ?? 21, hoursBetween: saved.teamSettings?.hoursBetween ?? 4 };

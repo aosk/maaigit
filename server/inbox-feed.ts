@@ -6,6 +6,7 @@ import { digestWhatsApp, threads } from './ai/whatsapp.js';
 import { botStatus } from './bot.js';
 import { config } from './config.js';
 import { fetchInbox, inboxConfigured } from './gmail-inbox.js';
+import { knownName } from './intake.js';
 import { save, state } from './store.js';
 import { whatsappConfigured } from './whatsapp.js';
 
@@ -84,6 +85,7 @@ function fromMessages(digest: Pick<WhatsAppDigest, 'threads'>): FeedItem[] {
       message: last,
       intake: thread.phone ? state.intake[thread.phone]?.summary : undefined,
       readyDraft: thread.phone && thread.unanswered > 0 ? state.intake[thread.phone]?.draft : undefined,
+      unsaved: (last.channel === 'whatsapp' && last.via === 'bot' && !last.group && Boolean(thread.phone) && !knownName(thread.phone!)) || undefined,
       exchange: thread.phone && last.channel === 'whatsapp' ? exchangeWith(thread.phone, thread.messages) : undefined,
       handled: thread.unanswered === 0,
       needsReply: needsReplyOf(ins?.category, thread.unanswered === 0, thread.unanswered > 0),
