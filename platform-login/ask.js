@@ -12,3 +12,15 @@
   };
   window.claude = { use: (name) => Promise.resolve(name === 'sample' ? sample : null) };
 })();
+
+// Marks the platform as a trial: in its top bar, or in the corner when a later version has no such bar.
+window.addEventListener('load', () => {
+  const tag = document.createElement('span');
+  tag.id = 'trialTag';
+  tag.textContent = 'تجريبية';
+  tag.style.cssText = 'flex:none;padding:2px 10px;border:1px solid #fedf89;border-radius:99px;background:#fffaeb;color:#93370d;font-size:12px;font-weight:600;line-height:18px;white-space:nowrap';
+  const bar = document.querySelector('.mh');
+  if (bar) return void bar.insertBefore(tag, bar.querySelector(':scope > .gs'));
+  tag.style.cssText += ';position:fixed;top:8px;left:8px;z-index:999;pointer-events:none';
+  document.body.append(tag);
+});
