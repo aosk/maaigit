@@ -1,4 +1,5 @@
 import { confirmSession } from './inboxCache';
+import { acting } from './update';
 import type { AddressCard } from '../shared/vcard';
 import type { AgentId, Decider, TradeLimits, TradeMode, TradeStyle, TradingState } from '../shared/trading';
 import type { AuthenticationResponseJSON, PublicKeyCredentialCreationOptionsJSON, PublicKeyCredentialRequestOptionsJSON, RegistrationResponseJSON } from '@simplewebauthn/browser';
@@ -74,7 +75,14 @@ export const LOCKED_EVENT = 'maai:locked';
 /** The host answers these while MAAI restarts after an update (about a minute). */
 const RESTARTING = new Set([502, 503, 504]);
 
-async function request(method: string, url: string, body?: unknown, background = false, signal?: AbortSignal): Promise<Response> {
+/** Sent by the app itself, not something the person did. */
+const OWN = new Set(['/active', '/sync']);
+function request(...args: Parameters<typeof ask>): Promise<Response> {
+  const [method, url, , background] = args;
+  return method === 'GET' || background || OWN.has(url) ? ask(...args) : acting(ask(...args));
+}
+
+async function ask(method: string, url: string, body?: unknown, background = false, signal?: AbortSignal): Promise<Response> {
   const send = () =>
     fetch(`/api${url}`, {
       method,
@@ -200,7 +208,7 @@ export const api = {
   chatSuggestions: (lang: Lang) => call<{ suggestions: string[] }>('GET', `/chat/suggestions?lang=${lang}`, undefined, true),
   /** Uploads a photo or PDF for the assistant; answers with the id to attach to the next message. */
   upload: async (file: Blob, name: string): Promise<UploadInfo> => {
-    const res = await fetch('/api/uploads', { method: 'POST', headers: { 'Content-Type': file.type || 'application/octet-stream', 'X-Filename': encodeURIComponent(name) }, body: file });
+    const res = await acting(fetch('/api/uploads', { method: 'POST', headers: { 'Content-Type': file.type || 'application/octet-stream', 'X-Filename': encodeURIComponent(name) }, body: file }));
     if (!res.ok) {
       const data = (await res.json().catch(() => ({}))) as { error?: string; kind?: string; face?: boolean };
       if (res.status === 401 && data.error === 'locked') window.dispatchEvent(new CustomEvent(LOCKED_EVENT, { detail: { kind: data.kind, face: data.face === true } }));
@@ -210,10 +218,10 @@ export const api = {
   },
   /** Streams MAAI's progress (thinking, steps, reply text) and resolves with the final reply. `signal` abandons it (the screen was left). */
   send: async (text: string, lang: Lang, onEvent: (e: ChatEvent) => void, attachments: string[] = [], signal?: AbortSignal, voice?: Lang, spoken = false) =>
-    readStream(await request('POST', '/chat/stream', { text, lang, attachments, voice, spoken }, false, signal), onEvent),
+    acting(readStream(await request('POST', '/chat/stream', { text, lang, attachments, voice, spoken }, false, signal), onEvent)),
   /** What was said to the assistant, recorded by the app: written out on the user's own computer. Fails with the reason as the message. */
   hear: async (audio: ArrayBuffer, lang: Lang): Promise<string> => {
-    const res = await fetch(`/api/chat/hear?lang=${lang}`, { method: 'POST', headers: { 'Content-Type': 'audio/wav' }, body: audio, signal: AbortSignal.timeout(60_000) });
+    const res = await acting(fetch(`/api/chat/hear?lang=${lang}`, { method: 'POST', headers: { 'Content-Type': 'audio/wav' }, body: audio, signal: AbortSignal.timeout(60_000) }));
     const data = (await res.json().catch(() => ({}))) as { text?: string; error?: string; why?: string; kind?: string; face?: boolean };
     if (res.status === 401 && data.error === 'locked') window.dispatchEvent(new CustomEvent(LOCKED_EVENT, { detail: { kind: data.kind, face: data.face === true } }));
     if (!res.ok || !data.text) throw new Error(data.why ?? (res.status === 401 ? 'locked' : 'error'));
@@ -244,7 +252,7 @@ export const api = {
   tradingRevokeBot: () => call<TradingState>('DELETE', onMarket('/trading/bot/key')),
   /** The cards were read from the file in the browser; only names, numbers, emails and companies are sent. */
   importContacts: async (cards: AddressCard[]): Promise<ContactCount> => {
-    const res = await fetch('/api/contacts/import', { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify(cards) });
+    const res = await acting(fetch('/api/contacts/import', { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify(cards) }));
     if (!res.ok) {
       const data = (await res.json().catch(() => ({}))) as { error?: string; kind?: string; face?: boolean };
       if (res.status === 401 && data.error === 'locked') window.dispatchEvent(new CustomEvent(LOCKED_EVENT, { detail: { kind: data.kind, face: data.face === true } }));
