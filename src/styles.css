@@ -622,6 +622,14 @@ html[dir='rtl'] .link-row svg { transform: scaleX(-1); }
 :root[data-layout='desktop'] .tab-badge { position: static; margin-inline-start: auto; background: #ffffff; color: var(--hero); }
 :root[data-layout='desktop'] .alerts { max-width: 560px; }
 
+/* Sign-in: the whole screen on a phone; a card in the middle, under the name, on anything wider. */
+.signin { min-height: 100dvh; display: flex; flex-direction: column; justify-content: center; background: var(--bg); }
+.signin > .screen { width: 100%; max-width: 480px; margin: 0 auto; min-height: 100dvh; justify-content: center; }
+.signin-brand { display: none; }
+:root[data-layout='tablet'] .signin, :root[data-layout='desktop'] .signin { align-items: center; gap: 28px; padding: 32px 20px; background: var(--hero); }
+:root[data-layout='tablet'] .signin-brand, :root[data-layout='desktop'] .signin-brand { display: block; color: #ffffff; }
+:root[data-layout='tablet'] .signin > .screen, :root[data-layout='desktop'] .signin > .screen { min-height: 0; max-width: 440px; margin: 0; padding: 32px !important; border-radius: 16px; background: var(--bg); box-shadow: 0 16px 48px rgba(0, 0, 0, 0.28); }
+
 /* Wider screens use two columns for the screens made of cards (Today, News, Settings, Profile). */
 :root[data-layout='tablet'] .screen.cols, :root[data-layout='desktop'] .screen.cols { display: block; column-count: 2; column-gap: 20px; padding-bottom: 120px; }
 :root[data-layout='desktop'] .screen.cols { column-count: auto; column-width: 400px; padding: 32px 36px 48px; }

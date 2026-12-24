@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { browserSupportsWebAuthn, startAuthentication, type PublicKeyCredentialRequestOptionsJSON } from '@simplewebauthn/browser';
 import { api } from '../api';
+import { Wordmark } from '../components/Logo';
 import { useSettings } from '../settings';
 
 /** Sign-in: the PIN from the computer's terminal at home, or the password when MAAI is online. */
@@ -72,8 +73,9 @@ export function Unlock({ kind, idle = false }: { kind: 'pin' | 'password'; idle?
   const faceFirst = kind === 'password' && faceReady && !usePassword;
 
   return (
-    <div className="shell">
-      <form className="screen" onSubmit={submit} style={{ minHeight: '100dvh', justifyContent: 'center' }}>
+    <div className="signin">
+      <div className="signin-brand"><Wordmark width={150} title={`${t.appName} | maai`} /></div>
+      <form className="screen" onSubmit={submit}>
         <div className="between">
           <img src="/icon.svg" alt="" width={56} height={56} style={{ borderRadius: 14 }} />
           <button type="button" className="icon-btn" aria-label={t.switchLanguage} onClick={() => update({ lang: settings.lang === 'ar' ? 'en' : 'ar' })}>
