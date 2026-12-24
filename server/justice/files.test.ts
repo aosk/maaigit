@@ -67,6 +67,13 @@ describe('the platform files', () => {
     expect(platformFile('kpis.json')).toBeUndefined();
     expect(filesStatus().ready).toBe(true);
   });
+  it('keeps the version file, and leaves out whatever else the zip carries', () => {
+    installZip(zipOf({ 'VERSION.txt': '46', 'skill/x/VERSION.txt': 'other', 'skill/x.skill': 'x', ...Object.fromEntries(Object.entries({ ...FILES, 'VERSION.txt': '46' }).map(([n, t]) => [`platform/${n}`, t])) }));
+    expect(fs.readFileSync(platformFile('VERSION.txt')!, 'utf8')).toBe('46');
+    expect(fs.readdirSync('/tmp/claude-0/justice-files/platform').sort()).toEqual(['VERSION.txt', 'catalog.json', 'design.json', 'index.html', 'io', 'journeys.json', 'thumb.png']);
+    installZip(zipOf(FILES));
+    expect(platformFile('VERSION.txt')).toBeUndefined();
+  });
   it('refuses a broken or incomplete zip and keeps what was there', () => {
     installZip(zipOf(FILES));
     expect(() => installZip(Buffer.from('not a zip'))).toThrow('could not be read');

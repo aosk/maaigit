@@ -13,7 +13,7 @@ import { JusticeInputError } from './people.js';
  */
 const NAMES = ['index.html', 'catalog.json', 'journeys.json', 'design.json', 'thumb.png', ...Array.from({ length: 8 }, (_, i) => `io/${i}.json`)];
 /** Served when the zip has them; the page works without them. */
-const OPTIONAL = ['kpis.json'];
+const OPTIONAL = ['kpis.json', 'VERSION.txt'];
 const KNOWN = [...NAMES, ...OPTIONAL];
 const MAX_FILE = 5_000_000;
 const root = () => path.join(config.dataDir, 'platform');
