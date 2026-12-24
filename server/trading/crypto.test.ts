@@ -85,6 +85,26 @@ describe('the crypto desk', () => {
     expect(fs.readdirSync('/tmp/claude-0/trading-crypto/rounds-crypto').length).toBeGreaterThan(0);
   });
 
+  it('on paper asks Claude at most every two hours, but answers the user\'s changes at the next round', async () => {
+    create.mockResolvedValue({ content: [{ type: 'text', text: JSON.stringify({ summary: 'لا شيء', decisions: [] }) }], model: 'm' });
+    const ask = (minutes: number, signal: 'buy' | 'sell') => decisionRound([{ symbol: 'BTC', price: 100_000, changePct: 1, trend: 'up', score: 0.5, signal }], [], 1440, new Date(SAT_NIGHT.getTime() + minutes * 60_000));
+    await crypto(async () => {
+      trading.decider = 'claude';
+      await ask(0, 'buy');
+      for (const m of [30, 60, 90]) await ask(m, m % 60 ? 'sell' : 'buy');
+      expect(create).toHaveBeenCalledTimes(1);
+      await ask(120, 'sell');
+      expect(create).toHaveBeenCalledTimes(2);
+      trading.directives.push({ id: 'd1', text: 'لا تشتري بتكوين', at: SAT_NIGHT.toISOString() });
+      await ask(150, 'sell');
+      expect(create).toHaveBeenCalledTimes(3);
+      // The stop-loss does not wait for Claude.
+      trading.books.paper.positions = [{ symbol: 'BTC', qty: 0.001, avgCost: currentQuotes().get('BTC')!.price * 2 }];
+      expect((await ask(180, 'sell')).map((d) => d.side)).toEqual(['sell']);
+      expect(create).toHaveBeenCalledTimes(3);
+    });
+  });
+
   it('asks Claude, when chosen, with crypto rules: no leverage, fractions, wider stops', async () => {
     create.mockResolvedValue({ content: [{ type: 'text', text: JSON.stringify({ summary: 'لا شيء', decisions: [] }) }], model: 'm' });
     await crypto(async () => {

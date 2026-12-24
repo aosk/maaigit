@@ -17,7 +17,7 @@ import { fetchOutcomes, outcomesLine, searchLine, createSearching, SEARCH_RULE }
 import { fundamentalsForDecision } from './fundamentals.js';
 import { STALE_QUOTE_MS } from './risk.js';
 import { instrument, tradingDay, units, UNIVERSE } from './tadawul.js';
-import { deskConfig, perDesk, unitAr } from './desk.js';
+import { deskId, deskConfig, perDesk, unitAr } from './desk.js';
 import { shadowDecision } from './shadow.js';
 
 /**
@@ -66,7 +66,7 @@ const pct = (n: number) => `${n >= 0 ? '+' : ''}${n.toFixed(1)}٪`;
 interface AgentMemory {
   lastRead: Map<string, string>;
   /** The picture the decision agent was last asked about, and when (see unchangedSinceAsked). */
-  asked?: { picture: string; at: number };
+  asked?: { picture: string; settings: string; at: number };
   news: { at: number; items: NewsItem[]; market: MarketItem[] };
   official: { at?: string; ok: boolean; detail: string };
   decision: DecisionRecord;
@@ -360,6 +360,12 @@ export function stopLossNow(busy: Set<string>, now = new Date()): Decision[] {
 
 /** However still the market, the decision agent is asked at least this often while it is open. */
 const ASK_AT_LEAST_MS = 60 * 60_000;
+/**
+ * The crypto desk on paper is asked at most this often, whatever moved: it is open day and night, and its signals
+ * change nearly every hour (about 28 asks a day). The stop-loss is in code and does not wait, and nor does anything
+ * the user changes. Real money, if it is ever allowed there, is not held back.
+ */
+const CRYPTO_ASK_GAP_MS = 2 * 60 * 60_000;
 /** A holding within this many points of its stop or its target is "near" it: crossing into that zone is a change. */
 const NEAR_EXIT_PCT = 1.5;
 
@@ -400,6 +406,17 @@ function unchangedSinceAsked(picture: string, now: Date): boolean {
   return Boolean(asked) && asked!.picture === picture && now.getTime() - asked!.at < ASK_AT_LEAST_MS && now.getTime() >= asked!.at;
 }
 
+/** What the user has set or said: a change here is answered at the next round, on every desk. */
+const userSettings = () => JSON.stringify([trading.mode, styleNow(), trading.excluded, trading.directives.map((d) => d.text), trading.limits]);
+
+/** The crypto desk's paper money was decided on a short while ago, and the user has changed nothing since. */
+function cryptoWaits(now: Date): boolean {
+  const asked = mem().asked;
+  if (deskId() !== 'crypto' || trading.mode === 'live' || !asked || asked.settings !== userSettings()) return false;
+  const gone = now.getTime() - asked.at;
+  return gone >= 0 && gone < CRYPTO_ASK_GAP_MS;
+}
+
 /** The portfolio manager: weighs the technical reads and the news against what is held and the user's instructions. */
 export async function decisionRound(reads: TechRead[], news: NewsItem[], minutesToClose: number, now = new Date(), pulse?: MarketPulse): Promise<Decision[]> {
   mem().decision = { source: 'none', decisions: [] };
@@ -428,8 +445,8 @@ export async function decisionRound(reads: TechRead[], news: NewsItem[], minutes
     mem().decision = { source: 'none', error: 'No Claude key', decisions: [] };
     decisions = [];
     summary = '';
-  } else if (unchangedSinceAsked(pictureOf(reads, news, held, minutesToClose, now), now)) {
-    // Nothing Claude weighs has changed since it last answered: not asked again (and not paid for again).
+  } else if (cryptoWaits(now) || unchangedSinceAsked(pictureOf(reads, news, held, minutesToClose, now), now)) {
+    // Nothing Claude weighs has changed since it last answered (or the crypto desk's wait is not over): not asked again.
     mem().decision = { source: 'none', unchanged: true, decisions: [] };
     ran('decision', undefined, now);
     decisions = [];
@@ -485,7 +502,7 @@ export async function decisionRound(reads: TechRead[], news: NewsItem[], minutes
       summary = parsed.summary ?? '';
       mem().decision.summary = summary;
       // Answered: the same picture is not asked about again within the hour. (A failed call is asked again next round.)
-      mem().asked = { picture: pictureOf(reads, news, held, minutesToClose, now), at: now.getTime() };
+      mem().asked = { picture: pictureOf(reads, news, held, minutesToClose, now), settings: userSettings(), at: now.getTime() };
       ran('decision', undefined, now);
       // The test of the cheaper model: on a paper desk, when Claude itself answered, it is asked the same and its
       // answer kept beside Claude's. Never acted on, and the round does not wait for it.

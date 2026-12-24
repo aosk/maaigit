@@ -31,6 +31,11 @@ export const READER_MODEL = 'claude-haiku-5-5';
  */
 export const REPLY_MODEL = 'claude-sonnet-5-5';
 const onReplyModel = (req: Request) => req.purpose === 'whatsapp' || req.purpose === 'justice-ask';
+/**
+ * A platform visitor's question carries the platform's whole text (about 125,000 tokens), and the answer is found in
+ * it: READER_MODEL does that at about a quarter of REPLY_MODEL's cost, which answers only when it cannot (2026-12-24).
+ */
+const readerFirst = (req: Request) => req.purpose === 'justice-ask';
 
 /** Present only when an API key is set; otherwise MAAI runs in demo mode. */
 // Every answer from Anthropic carries the key's current rate limits in its headers; keep the latest for the admin portal.
@@ -280,17 +285,36 @@ export async function create(req: Request): Promise<Message> {
       return answer;
     }
   }
+  if (readerFirst(req)) return answered(req, () => cheapFirst(req));
   if (onReplyModel(req)) return answered(req, () => replyAnswer(req));
   return answered(req, () => withExtras(req.purpose, (extras) => api().create({ ...params(req), ...extras })));
 }
+
+/**
+ * READER_MODEL's answer, or REPLY_MODEL's when it turns the request down, declines it or gives no text. Apart from
+ * the reading agents: neither the day's ceiling nor their six-hour pause applies to a visitor's question.
+ */
+async function cheapFirst(req: Request): Promise<Message> {
+  try {
+    const response = await withExtras(req.purpose, () => api().create({ ...params(req, true), cache_control: EXTRAS.cache_control }));
+    if (response.stop_reason !== 'refusal' && textOf(response.content)) return response;
+    console.warn(`Claude ${READER_MODEL}: no answer to a ${req.purpose} request; ${REPLY_MODEL} answers it.`);
+  } catch (error) {
+    if (!turnedDown(error)) throw error;
+    console.warn(`Claude ${READER_MODEL}: cannot take a ${req.purpose} request (${apiErrorMessage(error)}); ${REPLY_MODEL} answers it.`);
+  }
+  return replyAnswer(req);
+}
+
+/** The model is unknown or the request does not suit it: another model may still answer. */
+const turnedDown = (error: unknown) => (error instanceof Anthropic.NotFoundError || error instanceof Anthropic.BadRequestError) && !accountProblem(error);
 
 /** A WhatsApp request on REPLY_MODEL; if that model turns it down as unknown or badly formed, MODEL answers it. */
 async function replyAnswer(req: Request): Promise<Message> {
   try {
     return await withExtras(req.purpose, () => api().create({ ...params(req), cache_control: EXTRAS.cache_control }));
   } catch (error) {
-    const refused = (error instanceof Anthropic.NotFoundError || error instanceof Anthropic.BadRequestError) && !accountProblem(error);
-    if (!refused) throw error;
+    if (!turnedDown(error)) throw error;
     console.warn(`Claude ${REPLY_MODEL}: cannot take a ${req.purpose} request (${apiErrorMessage(error)}); the main model answers it.`);
     return withExtras(req.purpose, (extras) => api().create({ ...params(req, false, MODEL), ...extras }));
   }

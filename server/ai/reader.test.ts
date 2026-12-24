@@ -5,7 +5,7 @@ vi.hoisted(() => {
 });
 
 import { state } from '../store';
-import { spentToday } from '../usage';
+import { dayKey, spentToday } from '../usage';
 import { MODEL, READER_MODEL, REPLY_MODEL, ReadingPaused, create, resetReader } from './claude';
 
 interface Sent {
@@ -157,5 +157,32 @@ describe('WhatsApp on the middle model', () => {
     const sent = api([message(MODEL)]);
     await create({ ...whatsapp, purpose: 'chat' as const });
     expect(sent[0].model).toBe(MODEL);
+  });
+});
+
+describe('a platform visitor\'s question', () => {
+  const question = { purpose: 'justice-ask' as const, system: 'Answer.', messages: [{ role: 'user' as const, content: 'What is it?' }], effort: 'low' as const, maxTokens: 2000, standIn: false };
+
+  it('is answered by the cheapest model, even past the day\'s ceiling', async () => {
+    state.usageLog = [{ day: dayKey(new Date()), purpose: 'chat', input: 0, cached: 0, output: 0, requests: 1, cost: 50 }];
+    const sent = api([message(READER_MODEL)]);
+    expect((await create(question)).model).toBe(READER_MODEL);
+    expect(sent).toHaveLength(1);
+    expect(sent[0].fallbacks).toBeUndefined();
+  });
+
+  it('goes to the middle model when that one turns it down or declines', async () => {
+    const refused = api([badRequest('prompt is too long'), message(REPLY_MODEL)]);
+    expect((await create(question)).model).toBe(REPLY_MODEL);
+    expect(refused.map((s) => s.model)).toEqual([READER_MODEL, REPLY_MODEL]);
+    const declined = api([message(READER_MODEL, 'refusal'), message(REPLY_MODEL)]);
+    expect((await create(question)).model).toBe(REPLY_MODEL);
+    expect(declined).toHaveLength(2);
+  });
+
+  it('is not paid for twice when the account has no credit', async () => {
+    const sent = api([badRequest('Your credit balance is too low')]);
+    await expect(create(question)).rejects.toThrow();
+    expect(sent).toHaveLength(1);
   });
 });
