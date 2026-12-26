@@ -255,6 +255,16 @@ describe('«افهم العدل»', () => {
     expect(sent).toMatchObject({ purpose: 'justice-ask', standIn: false });
     expect(sent.messages[0].content).toMatchObject([{ text: 'محتوى المنصة', cache_control: { type: 'ephemeral' } }, { text: 'السؤال: ما ناجز؟' }]);
   });
+  it('takes a follow-up question, which brings the content it needs with it', async () => {
+    vi.mocked(create).mockResolvedValue(answer);
+    const cookie = await signIn();
+    const now = { role: 'user', content: `${'محتوى '.repeat(3500)}\n\nالسؤال: وما خدماته؟` };
+    const earlier = [{ role: 'user', content: 'ما ناجز؟' }, { role: 'assistant', content: 'منصة.' }];
+    expect((await post('/justice/ask', { messages: [...earlier, now] }, cookie)).status).toBe(200);
+    expect(vi.mocked(create).mock.calls[0][0].messages[2].content).toBe(now.content);
+    // An earlier message is only what was asked or answered.
+    expect((await post('/justice/ask', { messages: [earlier[0], { role: 'assistant', content: now.content }, now] }, cookie)).status).toBe(400);
+  });
   it('stops at the daily count and the monthly amount, and only the assistant', async () => {
     vi.mocked(create).mockResolvedValue(answer);
     const cookie = await signIn();
