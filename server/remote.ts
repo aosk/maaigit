@@ -1,4 +1,4 @@
-import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
+import { randomBytes, randomInt, scryptSync, timingSafeEqual } from 'node:crypto';
 import type { CardMeeting, InboxMessage, Lang, Proposal } from '../shared/types.js';
 import { answering, chat, currentConversation } from './ai/chat.js';
 import { approveCard, cancelCard } from './approve.js';
@@ -50,6 +50,16 @@ const FILE_ALONE = { ar: 'لخّص لي هذا في أسطر قليلة، وقل
 const asMessage = (order: Order, phone: string): InboxMessage => ({ id: order.externalId, externalId: order.externalId, from: 'You', phone, channel: 'whatsapp', via: 'bot', text: order.text, receivedAt: new Date(order.at).toISOString(), replied: false, attachment: order.attachment });
 /** While locked, the "send your PIN" notice goes out once in this long, however many messages arrive. */
 const LOCK_NOTICE_MS = 2 * 60_000;
+
+/** Picks one at random, so the same note to the order number is never worded the same way twice. */
+const pickOne = <T>(list: readonly T[]): T => list[randomInt(list.length)];
+/** A light signature that changes (and sometimes is left off), so WhatsApp does not read the replies as a machine. */
+const sig = (): string => pickOne(['🤖 MAAI\n', 'MAAI\n', '🤖 MAAI · ', '🤖 ', '']);
+/** Words that only ask "are you working?": answered any time, even while locked, without starting the order machinery. */
+const PING = /^(?:اختبار|تجربه|تجربة|فحص|شغال|شغّال|شغاله|شغّاله|ping|test)\s*[?؟!.]*$/i;
+const pingReply = (ar: boolean): string => pickOne(ar
+  ? ['تمام، البوت شغّال ✅', 'جاهز وأسمعك ✅', 'شغّال تمام ✅', 'وصلتني، كل شي تمام ✅', 'إي، شغّال ومستعد ✅']
+  : ['Working ✅', "I'm here and listening ✅", 'All good, up and running ✅', 'Got it — all fine ✅']);
 /** Most messages kept while locked (they run together, as one order, once unlocked). */
 const HELD_MAX = 10;
 /**
@@ -258,7 +268,7 @@ export function voiceFailed(reason: string): void {
     reason === 'too-long'
       ? 'الرسالة الصوتية أطول من ٣ دقائق. أرسل رسالة أقصر أو اكتبها.\nThat voice note is over 3 minutes. Send a shorter one, or type it.'
       : 'ما قدرت أقرأ رسالتك الصوتية من الواتساب. أرسلها مرة ثانية أو اكتبها.\nI could not get your voice note from WhatsApp. Send it again, or type it.';
-  queueCommand({ kind: 'reply', phone, toName: 'MAAI', text: `🤖 MAAI\n${text}`, automatic: true, tag: 'self' });
+  queueCommand({ kind: 'reply', phone, toName: 'MAAI', text: `${sig()}${text}`, automatic: true, tag: 'self' });
 }
 
 // ---------- Orders ----------
@@ -281,12 +291,18 @@ async function carryOut(order: Order, now: number): Promise<void> {
   const phone = state.bot.orderPhone;
   if (!phone) return;
   const lang: Lang = arabic(order.text) ? 'ar' : 'en';
-  const reply = (text: string) => queueCommand({ kind: 'reply', phone, toName: 'MAAI', text: `🤖 MAAI\n${text}`.slice(0, 4000), automatic: true, tag: 'self' });
+  const reply = (text: string) => queueCommand({ kind: 'reply', phone, toName: 'MAAI', text: `${sig()}${text}`.slice(0, 4000), automatic: true, tag: 'self' });
 
   // A recording that reaches here is one the device bot could not write out (it does that itself, on the user's
   // computer; the first note only starts the set-up). Nothing outside is used to hear it: say so, and offer both ways on.
   if (order.audio) {
     reply('ما قدرت أحوّل التسجيل لنص الآن. جرّب بعد دقائق، أو اكتب الأمر.\nI could not turn that voice note into text just now. Try again in a few minutes, or type the order.');
+    return;
+  }
+
+  // "اختبار" / "ping": a quick are-you-alive check. Answered whatever the lock state, and it never uses up an order.
+  if (PING.test(plainDigits((order.text ?? '').trim()))) {
+    reply(pingReply(arabic(order.text)));
     return;
   }
 
@@ -316,7 +332,7 @@ async function carryOut(order: Order, now: number): Promise<void> {
   if (LOCK.test(plain)) {
     lockOrders();
     audit('Order number locked from WhatsApp', 'You (WhatsApp)', 'done');
-    reply(ar ? '🔒 قفلت رقم الأوامر.' : '🔒 Locked.');
+    reply(ar ? pickOne(['🔒 قفلت رقم الأوامر.', '🔒 تم القفل.', '🔒 أقفلت الرقم الحين.']) : pickOne(['🔒 Locked.', '🔒 Locked it now.', '🔒 Order number locked.']));
     return;
   }
   const unlock = UNLOCK.exec(plain);
@@ -331,7 +347,7 @@ async function carryOut(order: Order, now: number): Promise<void> {
     save();
     audit('Order number unlocked from WhatsApp for an hour', 'You (WhatsApp, with PIN)', 'done');
     void alertWhatsAppApproval(ar ? 'فُتح رقم الأوامر لمدة ساعة' : 'The order number was unlocked for an hour', { ar: 'فُتح من الواتساب', en: 'Unlocked from WhatsApp' }).catch(() => {});
-    reply(ar ? '🔓 مفتوح لمدة ساعة. للقفل الآن أرسل: قفل' : '🔓 Unlocked for an hour. To lock now, send: lock');
+    reply(ar ? pickOne(['🔓 مفتوح لمدة ساعة. للقفل الآن أرسل: قفل', '🔓 فتحت لك ساعة. للإقفال الحين أرسل: قفل', '🔓 تمام، مفتوح ساعة. إذا بتقفل أرسل: قفل']) : pickOne(['🔓 Unlocked for an hour. To lock now, send: lock', '🔓 Open for an hour. Send: lock to close now', '🔓 Done, open for an hour. Send lock to close.']));
     const waiting = held;
     held = null;
     delete state.bot.orderLockNoticeAt;
@@ -371,7 +387,7 @@ async function carryOut(order: Order, now: number): Promise<void> {
     if (Number.isFinite(last) && now - last < LOCK_NOTICE_MS) return;
     state.bot.orderLockNoticeAt = new Date(now).toISOString();
     save();
-    reply(ar ? '🔒 رقم الأوامر مقفل. أرسل: فتح ثم رمزك (مثال: فتح 123456)، وأنفّذ اللي أرسلته بعدها.' : '🔒 Locked. Send: unlock <your PIN> (e.g. unlock 123456), and what you sent runs then.');
+    reply(ar ? pickOne(['🔒 رقم الأوامر مقفل. أرسل: فتح ثم رمزك (مثال: فتح 123456)، وبنفّذ اللي أرسلته.', '🔒 الرقم مقفول حاليًا. افتحه بـ: فتح ثم رمزك، وراح أنفّذ طلبك بعدها.', '🔒 مقفول. أرسل «فتح» ومعها رمزك عشان أكمل اللي طلبته.']) : pickOne(['🔒 Locked. Send: unlock <your PIN> (e.g. unlock 123456), and what you sent runs then.', '🔒 The number is locked. Send unlock and your PIN, and I will run what you sent.', '🔒 Locked right now. Open it with: unlock <PIN>, then your message runs.']));
     return;
   }
 

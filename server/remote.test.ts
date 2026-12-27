@@ -75,7 +75,8 @@ describe('orders from the user\'s own WhatsApp number', () => {
     expect((await asBot({ messages: [wa()] })).status).toBe(200);
     const [reply] = await repliesSoon();
     expect(answered).toHaveBeenCalledWith(expect.anything(), '(from my WhatsApp) What is on my calendar tomorrow?', 'en');
-    expect(reply).toMatchObject({ kind: 'reply', phone: ORDERS, text: '🤖 MAAI\nTomorrow: stand-up at 9.' });
+    expect(reply).toMatchObject({ kind: 'reply', phone: ORDERS });
+    expect(reply.text).toContain('Tomorrow: stand-up at 9.'); // body intact; the signature varies to not look automated
     expect(state.inbox).toEqual([]);
   });
 
@@ -349,6 +350,24 @@ describe('orders from the user\'s own WhatsApp number', () => {
       await asUser('POST', '/admin/bot/order-lock', {});
     });
 
+    it('answers a test word (اختبار / ping) even while locked, without running any order', async () => {
+      const r = await send('اختبار');
+      expect(r).toMatch(/✅/);
+      expect(r).not.toContain('🔒');
+      expect(await send('ping')).toMatch(/✅/);
+      expect(answered).not.toHaveBeenCalled(); // a ping is not an order
+    });
+
+    it('words the locked notice differently across tries, so it does not read as a machine', async () => {
+      const seen = new Set<string>();
+      for (let i = 0; i < 20; i += 1) {
+        delete state.bot.orderLockNoticeAt; // force a fresh notice each time
+        seen.add(await send(`question ${i}`));
+      }
+      expect(seen.size).toBeGreaterThan(1); // not the same sentence every time
+      for (const msg of seen) expect(msg).toContain('🔒'); // still clearly a lock notice
+    });
+
     it('answers nothing while locked, and runs the held question once unlocked, without the PIN reaching the assistant', async () => {
       expect(await send('What is in my inbox?')).toContain('🔒');
       expect(answered).not.toHaveBeenCalled();
@@ -387,9 +406,12 @@ describe('orders from the user\'s own WhatsApp number', () => {
       await asBot({ messages: [wa({ text: 'note 333333 444444' })] });
       await new Promise((r) => setTimeout(r, 50));
       expect(state.bot.commands.filter((c) => c.status === 'queued')).toEqual([]);
-      // A fresh notice reads the same whether or not the message holds the PIN.
+      // A fresh notice is a locked notice whether or not the message holds the PIN: the wording varies at random
+      // (so WhatsApp does not read it as a machine), independently of the content, so it never reveals the PIN matched.
       delete state.bot.orderLockNoticeAt;
-      expect(await send(`note 111111 ${PIN}`)).toBe(wrong);
+      const withPin = await send(`note 111111 ${PIN}`);
+      expect(withPin).toContain('🔒');
+      expect(withPin).toMatch(/فتح|unlock/i);
       // Unlocking then runs the held message without the PIN, not the one that carried it.
       expect(await send(`unlock ${PIN}`)).toContain('🔓');
       await vi.waitFor(() => expect(answered).toHaveBeenCalled());
