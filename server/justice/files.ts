@@ -63,6 +63,72 @@ export function readZip(zip: Buffer): Map<string, Buffer> {
   return out;
 }
 
+// ---------- The consultant's knowledge base (the skill bundle) ----------
+
+/**
+ * The `.skill` bundle carries the platform's text split into sections (`kb.jsonl`) and a `VERSION.txt`. Like the
+ * platform files it is private and never in Git; the server reads it to answer «مستشار المرفق العدلي». It is kept
+ * beside the platform files, under names the platform never serves to visitors.
+ */
+const SKILL_KB = 'kb.jsonl';
+const SKILL_VERSION = 'kb-version.txt';
+
+/** Pulls kb.jsonl and VERSION.txt out of the skill zip (one folder around them is fine). */
+function readSkillZip(zip: Buffer): { kb?: Buffer; version?: Buffer } {
+  const bad = () => new JusticeInputError('That skill file could not be read.');
+  const end = zip.lastIndexOf(Buffer.from([0x50, 0x4b, 5, 6]));
+  if (end < 0 || end + 22 > zip.length) throw bad();
+  const out: { kb?: Buffer; version?: Buffer } = {};
+  try {
+    let at = zip.readUInt32LE(end + 16);
+    for (let n = zip.readUInt16LE(end + 10); n > 0; n--) {
+      if (zip.readUInt32LE(at) !== 0x02014b50) throw bad();
+      const method = zip.readUInt16LE(at + 10);
+      const packed = zip.readUInt32LE(at + 20);
+      const nameLength = zip.readUInt16LE(at + 28);
+      const local = zip.readUInt32LE(at + 42);
+      const full = zip.toString('utf8', at + 46, at + 46 + nameLength);
+      at += 46 + nameLength + zip.readUInt16LE(at + 30) + zip.readUInt16LE(at + 32);
+      if (full.startsWith('__MACOSX/')) continue;
+      const which = full === 'data/kb.jsonl' || full.endsWith('/data/kb.jsonl') ? 'kb' : full === 'VERSION.txt' || full.endsWith('/VERSION.txt') ? 'version' : '';
+      if (!which || out[which]) continue;
+      const start = local + 30 + zip.readUInt16LE(local + 26) + zip.readUInt16LE(local + 28);
+      const data = zip.subarray(start, start + packed);
+      out[which] = method === 0 ? Buffer.from(data) : inflateRawSync(data, { maxOutputLength: MAX_FILE });
+    }
+  } catch {
+    throw bad();
+  }
+  return out;
+}
+
+/** Checks the skill zip, then stores its knowledge base (and version) privately beside the platform files. */
+export function installSkill(zip: Buffer): { version: string; count: number } {
+  const { kb, version } = readSkillZip(zip);
+  if (!kb) throw new JusticeInputError('This is not the consultant skill: it has no data/kb.jsonl. Choose the justice-strategy-platform .skill file.');
+  if (kb.length > MAX_FILE) throw new JusticeInputError('The knowledge base is too big.');
+  let count = 0;
+  for (const line of kb.toString('utf8').split('\n')) {
+    if (!line.trim()) continue;
+    let row: unknown;
+    try {
+      row = JSON.parse(line);
+    } catch {
+      throw new JusticeInputError(`kb.jsonl has a line that is not valid JSON (section ${count + 1}).`);
+    }
+    const r = row as Record<string, unknown>;
+    if (typeof r.g !== 'string' || typeof r.t !== 'string' || typeof r.id !== 'string' || typeof r.x !== 'string') {
+      throw new JusticeInputError('kb.jsonl is not the platform knowledge base (a section is missing g/t/id/x).');
+    }
+    count += 1;
+  }
+  if (count < 20) throw new JusticeInputError(`kb.jsonl has only ${count} sections; that is not the whole platform.`);
+  writePrivate(path.join(root(), SKILL_KB), kb);
+  const num = (version ? /الإصدار:\s*(\d+)/.exec(version.toString('utf8'))?.[1] : '') ?? '';
+  writePrivate(path.join(root(), SKILL_VERSION), version ?? Buffer.from(`الإصدار: ${num}\n`));
+  return { version: num, count };
+}
+
 /** Checks the whole zip, then puts it in place of what was there. */
 export function installZip(zip: Buffer): void {
   const files = readZip(zip);

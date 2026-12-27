@@ -31,6 +31,7 @@ export function PlatformAccess() {
   /** What is chosen in the list, before it is tried. */
   const [picked, setPicked] = useState<string | null>(null);
   const file = useRef<HTMLInputElement>(null);
+  const skill = useRef<HTMLInputElement>(null);
 
   const load = useCallback((background = false) => {
     api.justice(background).then(setV).catch((e: Error) => background || setError(e.message));
@@ -114,6 +115,15 @@ export function PlatformAccess() {
             if (chosen) void run(() => api.uploadJusticeFiles(chosen));
           }} />
         </div>
+        <div className="between wrap" style={{ gap: 10 }}>
+          <span className="sub">{v.skill.ready ? <>Consultant knowledge base v{v.skill.version ?? '?'} ({v.skill.count} sections){v.skill.uploadedAt ? <>, uploaded {when(v.skill.uploadedAt)}</> : null}. The consultant answers from it.</> : 'No knowledge base yet — the consultant uses the content the page sends.'}</span>
+          <button className="btn" type="button" disabled={busy} onClick={() => skill.current?.click()}>{v.skill.ready ? 'Replace knowledge base (.skill)' : 'Upload knowledge base (.skill)'}</button>
+          <input ref={skill} type="file" accept=".skill,.zip,application/zip" hidden aria-label="Consultant skill file" onChange={(e) => {
+            const chosen = e.target.files?.[0];
+            e.target.value = '';
+            if (chosen) void run(() => api.uploadJusticeSkill(chosen));
+          }} />
+        </div>
       </section>
 
       <section aria-label="Allowed people" className="admin-card">
@@ -151,7 +161,7 @@ export function PlatformAccess() {
       </section>
 
       <section aria-label="Platform assistant" className="admin-card">
-        <h2 className="h2" style={{ fontSize: 18 }}>Assistant «افهم العدل»</h2>
+        <h2 className="h2" style={{ fontSize: 18 }}>Assistant «مستشار المرفق العدلي»</h2>
         <span className="sub">{v.ask.ready ? `Claude this month: $${v.ask.spent.toFixed(2)} of $${v.ask.monthlyUsd}, by MAAI's estimate.` : 'No Claude key: the assistant is off.'}</span>
         <div className="between wrap" style={{ gap: 10 }}>
           <span>Answered by <b>{v.ask.model && v.ask.provider ? <bdi>{v.ask.model}</bdi> : 'Claude'}</b>{v.ask.model && v.ask.provider && ` (${v.ask.provider.name})`}</span>

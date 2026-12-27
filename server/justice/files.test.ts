@@ -5,7 +5,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 vi.hoisted(() => {
   Object.assign(process.env, { MAAI_DATA_DIR: '/tmp/claude-0/justice-files', MAAI_DATA_FILE: '/tmp/claude-0/justice-files/store.json' });
 });
-import { filesStatus, installZip, platformFile, readZip } from './files';
+import { filesStatus, installSkill, installZip, platformFile, readZip } from './files';
+import { kb, kbReady, kbStatus } from './search';
 
 /** A small zip, written by hand. */
 function zipOf(files: Record<string, string>, deflate = true): Buffer {
@@ -80,5 +81,36 @@ describe('the platform files', () => {
     expect(() => installZip(zipOf({ 'index.html': 'new' }))).toThrow('missing');
     expect(() => installZip(zipOf({ ...FILES, 'design.json': '{' }))).toThrow('design.json');
     expect(fs.readFileSync(platformFile('index.html')!, 'utf8')).toContain('المنصة');
+  });
+});
+
+const KB_ROWS = [
+  { g: 'نظرة عامة', t: 'فئات المنصة', id: 'home', x: 'المنصة فيها خمسة أقسام.', ov: 1 },
+  ...Array.from({ length: 25 }, (_, i) => ({ g: 'شرح الخدمات', t: `خدمة ${i}`, id: `svc-${i}`, x: `شرح الخدمة رقم ${i} وخطواتها وشروطها.` })),
+];
+const skillZip = (rows: unknown[] = KB_ROWS, version = 'الإصدار: 48\nالأقسام: 362\n') =>
+  zipOf({ 'justice-strategy-platform/VERSION.txt': version, 'justice-strategy-platform/data/kb.jsonl': rows.map((r) => JSON.stringify(r)).join('\n') + '\n' }, false);
+
+describe('the consultant knowledge base (skill)', () => {
+  it('is taken from the .skill zip, stored privately, and read back with its version', () => {
+    expect(kbReady()).toBe(false);
+    const out = installSkill(skillZip());
+    expect(out).toEqual({ version: '48', count: 26 });
+    expect(kbReady()).toBe(true);
+    expect(kbStatus()).toMatchObject({ ready: true, version: '48', count: 26 });
+    expect(kb()!.kb.length).toBe(26);
+  });
+  it('is never served to visitors as a platform file', () => {
+    installSkill(skillZip());
+    expect(platformFile('kb.jsonl')).toBeUndefined();
+    expect(platformFile('data/kb.jsonl')).toBeUndefined();
+  });
+  it('refuses the platform zip (no kb.jsonl) and keeps nothing', () => {
+    expect(() => installSkill(zipOf(FILES))).toThrow(/kb\.jsonl/);
+    expect(kbReady()).toBe(false);
+  });
+  it('refuses a kb.jsonl that is not the platform (missing fields or too few sections)', () => {
+    expect(() => installSkill(skillZip([{ g: 'x', t: 'y', id: 'z' }]))).toThrow(/g\/t\/id\/x|JSON/);
+    expect(() => installSkill(skillZip(KB_ROWS.slice(0, 5)))).toThrow(/sections/);
   });
 });

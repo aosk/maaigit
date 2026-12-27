@@ -283,6 +283,38 @@ describe('«افهم العدل»', () => {
       expect((await post('/justice/ask', { messages }, cookie)).status).toBe(400);
     }
   });
+
+  it('when the knowledge base is installed, the server finds the sections itself and sends those with their links', async () => {
+    const dir = '/tmp/claude-0/justice-site/platform';
+    fs.mkdirSync(dir, { recursive: true });
+    const rows = [
+      { g: 'نظرة عامة', t: 'فئات المنصة', id: 'home', x: 'المنصة فيها خمسة أقسام.', ov: 1 },
+      { g: 'شرح الخدمات', t: 'إصدار وكالة إلكترونية', id: 'svc-wakala', x: 'لإصدار وكالة إلكترونية حدد الموكل والوكيل والبنود ثم أصدرها.' },
+      ...Array.from({ length: 24 }, (_, i) => ({ g: 'شرح الخدمات', t: `خدمة ${i}`, id: `svc-${i}`, x: `شرح الخدمة رقم ${i}.` })),
+    ];
+    fs.writeFileSync(`${dir}/kb.jsonl`, rows.map((r) => JSON.stringify(r)).join('\n') + '\n');
+    fs.writeFileSync(`${dir}/kb-version.txt`, 'الإصدار: 48\n');
+    try {
+      vi.mocked(create).mockResolvedValue(answer);
+      const cookie = await signIn();
+      // The page still sends its big content; the server ignores it and retrieves from the question itself.
+      const body = { messages: [{ role: 'user', content: `${'حشو '.repeat(2000)}\n\nالسؤال: كيف أصدر وكالة إلكترونية؟` }] };
+      expect((await post('/justice/ask', body, cookie)).status).toBe(200);
+      const sent = vi.mocked(create).mock.calls[0][0];
+      // The system prompt is the retrieval one (asks for the «الأقسام:» links), and the content is server-built.
+      expect(sent.system).toContain('الأقسام:');
+      expect(sent.system).toContain('مستشار المرفق العدلي');
+      const content = sent.messages[sent.messages.length - 1].content as string;
+      expect(typeof content).toBe('string');
+      expect(content.startsWith('محتوى المنصة:')).toBe(true);
+      expect(content).toContain('/justice/#svc-wakala'); // the right section, with its link
+      expect(content).toContain('السؤال: كيف أصدر وكالة إلكترونية؟');
+      expect(content).not.toContain('حشو'); // the page's padding never reaches the model
+    } finally {
+      fs.rmSync(`${dir}/kb.jsonl`, { force: true });
+      fs.rmSync(`${dir}/kb-version.txt`, { force: true });
+    }
+  });
 });
 
 describe('Admin → Platform access', () => {

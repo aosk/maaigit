@@ -337,6 +337,7 @@ export const api = {
   removeJusticePerson: (id: string) => call<JusticeView>('DELETE', `/admin/justice/people/${encodeURIComponent(id)}`),
   endJusticeSessions: (id: string) => call<JusticeView>('POST', `/admin/justice/people/${encodeURIComponent(id)}/end-sessions`),
   uploadJusticeFiles: (zip: File) => call<JusticeView>('PUT', '/admin/justice/files', new Blob([zip], { type: 'application/zip' })),
+  uploadJusticeSkill: (zip: File) => call<JusticeView>('PUT', '/admin/justice/skill', new Blob([zip], { type: 'application/zip' })),
   approveWhatsAppBudget: () => call<WhatsAppBudget>('POST', '/admin/whatsapp-budget/approve'),
   adminCloud: (refresh = false) => call<CloudUsage>('GET', `/admin/cloud${refresh ? '?refresh=1' : ''}`),
   adminKeys: () => call<ApiKeyView[]>('GET', '/admin/keys'),
