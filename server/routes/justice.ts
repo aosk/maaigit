@@ -1,9 +1,10 @@
 import express, { Router, type RequestHandler } from 'express';
 import type { JusticeView } from '../../shared/types.js';
 import { botOnline } from '../bot.js';
-import { askReady, askSpend } from '../justice/ask.js';
+import { askReady, askSpend, otherUse } from '../justice/ask.js';
 import { filesStatus, installZip } from '../justice/files.js';
 import { JusticeInputError, addPerson, endSessions, isActive, removePerson, updatePerson } from '../justice/people.js';
+import { models, otherAnswer, provider } from '../justice/provider.js';
 import { audit, save, state } from '../store.js';
 import { normalizePhone } from '../teams.js';
 import { whatsappConfigured } from '../whatsapp.js';
@@ -14,13 +15,18 @@ export const justiceAdmin = Router();
 
 function view(): JusticeView {
   const j = state.justice;
+  const key = provider();
+  const used = otherUse();
   const saved = new Set((state.contacts ?? []).map((c) => normalizePhone(c.phone)));
   return {
     open: j.open,
     sessionHours: j.sessionHours,
     people: j.people.map((p) => ({ ...p, inContacts: saved.has(p.phone), active: isActive(p) })),
     log: j.log,
-    ask: { perDay: j.ask.perDay, monthlyUsd: j.ask.monthlyUsd, spent: askSpend(), ready: askReady() },
+    ask: { perDay: j.ask.perDay, monthlyUsd: j.ask.monthlyUsd, spent: askSpend(), ready: askReady(), model: j.ask.model,
+      ...(key ? { provider: { name: key.name, problem: key.problem } } : {}),
+      ...(used.questions ? { other: { questions: used.questions, tokens: used.input + used.output } } : {}),
+      otherFailure: j.ask.otherFailure },
     channel: { botOnline: botOnline(), twilio: whatsappConfigured, ...(j.lastFailure ? { lastFailure: j.lastFailure } : {}) },
     files: filesStatus(),
   };
@@ -60,6 +66,25 @@ justiceAdmin.patch('/admin/justice', change((req) => {
     audit(`Platform assistant limits: ${state.justice.ask.perDay} questions a day each, $${state.justice.ask.monthlyUsd} a month`, 'You', 'done');
   }
   save();
+}));
+
+/** The models JUSTICE_AI_KEY offers. */
+justiceAdmin.get('/admin/justice/models', wrap(async (_req, res) => {
+  res.json({ models: await models().catch((error: Error) => { throw new HttpError(502, error.message); }) });
+}));
+
+/** Who answers «افهم العدل»: another company's model, tried with a small question before it is kept, or Claude (empty). */
+justiceAdmin.put('/admin/justice/answerer', wrap(async (req, res) => {
+  const asked = (req.body as { model?: unknown } | null)?.model;
+  const model = typeof asked === 'string' ? asked.trim() : '';
+  if ((asked !== '' && !model) || model.length > 120) throw new HttpError(400, 'Choose a model.');
+  if (model) await otherAnswer(model, 'أجب بكلمة واحدة.', [{ role: 'user', content: 'قل: جاهز' }]).catch((error: Error) => { throw new HttpError(502, `Not changed. ${error.message}`); });
+  if (model) state.justice.ask.model = model;
+  else delete state.justice.ask.model;
+  delete state.justice.ask.otherFailure;
+  audit(`Platform assistant answered by ${model ? `${model} (${provider()?.name})` : 'Claude'}`, 'You', 'done');
+  save();
+  res.json(view());
 }));
 
 justiceAdmin.post('/admin/justice/people', change((req) => audit(`Platform access given to ${addPerson(req.body ?? {}).name}`, 'You', 'done')));

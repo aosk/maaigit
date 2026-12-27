@@ -1091,7 +1091,17 @@ export interface JusticeState {
   log: JusticeAttempt[];
   /** Sessions signed out one by one: id → when it would have ended (ms). */
   revoked: Record<string, number>;
-  ask: { perDay: number; monthlyUsd: number; used: Record<string, { day: string; count: number }> };
+  ask: {
+    perDay: number;
+    monthlyUsd: number;
+    used: Record<string, { day: string; count: number }>;
+    /** The other company's model that answers in Claude's place (its key is JUSTICE_AI_KEY); absent: Claude. */
+    model?: string;
+    /** What that model answered this month. Its price is not known here. */
+    other?: { month: string; questions: number; input: number; output: number };
+    /** The last time it could not answer and Claude did, or nobody. */
+    otherFailure?: { at: string; why: string };
+  };
   lastFailure?: { at: string; why: string };
 }
 
@@ -1102,7 +1112,8 @@ export interface JusticeView {
   /** inContacts: the number is saved in the user's phone. */
   people: (JusticePerson & { inContacts: boolean; active: boolean })[];
   log: JusticeAttempt[];
-  ask: { perDay: number; monthlyUsd: number; spent: number; ready: boolean };
+  /** ready: someone can answer. provider: whose key JUSTICE_AI_KEY is; absent when it is not set. */
+  ask: { perDay: number; monthlyUsd: number; spent: number; ready: boolean; model?: string; provider?: { name: string; problem?: string }; other?: { questions: number; tokens: number }; otherFailure?: { at: string; why: string } };
   channel: { botOnline: boolean; twilio: boolean; lastFailure?: { at: string; why: string } };
   files: { ready: boolean; count: number; uploadedAt?: string; title?: string; kb?: number };
 }

@@ -330,6 +330,8 @@ export const api = {
 
   justice: (background = false) => call<JusticeView>('GET', '/admin/justice', undefined, background),
   setJustice: (change: { open?: boolean; perDay?: number; monthlyUsd?: number }) => call<JusticeView>('PATCH', '/admin/justice', change),
+  justiceModels: () => call<{ models: string[] }>('GET', '/admin/justice/models'),
+  setJusticeAnswerer: (model: string) => call<JusticeView>('PUT', '/admin/justice/answerer', { model }),
   addJusticePerson: (p: JusticePersonInput) => call<JusticeView>('POST', '/admin/justice/people', p),
   updateJusticePerson: (id: string, p: Partial<JusticePersonInput> & { enabled?: boolean }) => call<JusticeView>('PATCH', `/admin/justice/people/${encodeURIComponent(id)}`, p),
   removeJusticePerson: (id: string) => call<JusticeView>('DELETE', `/admin/justice/people/${encodeURIComponent(id)}`),

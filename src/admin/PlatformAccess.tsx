@@ -24,6 +24,8 @@ export function PlatformAccess() {
   /** The person being edited; empty while adding. */
   const [editing, setEditing] = useState('');
   const [limits, setLimits] = useState<{ perDay: string; monthlyUsd: string } | null>(null);
+  /** The models the other company's key offers, once asked for. */
+  const [models, setModels] = useState<string[] | null>(null);
   const file = useRef<HTMLInputElement>(null);
 
   const load = useCallback((background = false) => {
@@ -44,6 +46,18 @@ export function PlatformAccess() {
     } catch (e) {
       setError(e instanceof Error ? e.message : 'That did not work.');
       return false;
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function listModels() {
+    setBusy(true);
+    setError('');
+    try {
+      setModels((await api.justiceModels()).models);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'That did not work.');
     } finally {
       setBusy(false);
     }
@@ -132,6 +146,34 @@ export function PlatformAccess() {
       <section aria-label="Platform assistant" className="admin-card">
         <h2 className="h2" style={{ fontSize: 18 }}>Assistant «افهم العدل»</h2>
         <span className="sub">{v.ask.ready ? `This month $${v.ask.spent.toFixed(2)} of $${v.ask.monthlyUsd}, by MAAI's estimate. At the limit only the assistant stops.` : 'No Claude key: the assistant is off.'}</span>
+        <div className="between wrap" style={{ gap: 10 }}>
+          <span>Answered by <b>{v.ask.model && v.ask.provider ? <bdi>{v.ask.model}</bdi> : 'Claude'}</b>{v.ask.model && v.ask.provider && ` (${v.ask.provider.name})`}</span>
+          <div className="row wrap" style={{ gap: 8 }}>
+            {v.ask.provider && !v.ask.provider.problem && !models && <button className="btn" type="button" disabled={busy} onClick={() => void listModels()}>Choose the model ({v.ask.provider.name})</button>}
+            {v.ask.model && <button className="btn" type="button" disabled={busy} onClick={() => run(() => api.setJusticeAnswerer(''))}>Back to Claude</button>}
+          </div>
+        </div>
+        {models && (
+          <form className="row wrap" style={{ gap: 12, alignItems: 'flex-end' }} onSubmit={(e) => {
+            e.preventDefault();
+            const model = new FormData(e.currentTarget).get('model');
+            if (typeof model === 'string' && model) void run(() => api.setJusticeAnswerer(model)).then((ok) => ok && setModels(null));
+          }}>
+            <div className="field" style={{ flex: '1 1 220px', minWidth: 0 }}>
+              <label htmlFor="ask-model">Model</label>
+              <select id="ask-model" name="model" dir="ltr" required defaultValue={v.ask.model ?? ''}>
+                <option value="" disabled>{models.length ? 'Choose…' : 'This key offers none'}</option>
+                {models.map((m) => <option key={m}>{m}</option>)}
+              </select>
+            </div>
+            <button className="btn primary" type="submit" disabled={busy}>{busy ? 'Trying it…' : 'Try it and use it'}</button>
+            <button className="btn" type="button" onClick={() => setModels(null)}>Cancel</button>
+          </form>
+        )}
+        {!v.ask.provider && <span className="sub">To use another company&apos;s model, add its key on Render as JUSTICE_AI_KEY, then choose the model here.</span>}
+        {v.ask.provider?.problem && <span style={{ color: 'var(--danger)' }}>{v.ask.provider.problem}</span>}
+        {v.ask.model && v.ask.provider && <span className="sub">{v.ask.other ? `Answers this month: ${v.ask.other.questions} (${v.ask.other.tokens.toLocaleString('en')} tokens). ` : ''}MAAI does not know its price: set a spending limit with {v.ask.provider.name}. If it fails, Claude answers.</span>}
+        {v.ask.otherFailure && <span className="sub">Last failure {when(v.ask.otherFailure.at)}: {v.ask.otherFailure.why}</span>}
         <form className="row wrap" style={{ gap: 12, alignItems: 'flex-end' }} onSubmit={(e) => {
           e.preventDefault();
           if (limits) void run(() => api.setJustice({ perDay: Number(limits.perDay), monthlyUsd: Number(limits.monthlyUsd) })).then((ok) => ok && setLimits(null));

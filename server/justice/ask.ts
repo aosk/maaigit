@@ -2,6 +2,7 @@ import type { JusticePerson } from '../../shared/types.js';
 import { client, create, textOf, type MessageParam } from '../ai/claude.js';
 import { save, state } from '../store.js';
 import { dayKey } from '../usage.js';
+import { otherAnswer, provider } from './provider.js';
 
 /**
  * «افهم العدل» for the platform's visitors. The page sends its own content with the question, as it does inside
@@ -35,7 +36,35 @@ export function askSpend(now = new Date()): number {
   return state.usageLog.filter((r) => r.purpose === 'justice-ask' && r.day.startsWith(month)).reduce((sum, r) => sum + (r.cost ?? 0), 0);
 }
 
-export const askReady = (): boolean => Boolean(client);
+/** The other company's model chosen to answer, while its key is there. */
+const otherModel = () => (provider() ? state.justice.ask.model : undefined);
+
+export const askReady = (): boolean => Boolean(client || otherModel());
+
+/** What the other model answered this month. */
+export function otherUse(now = new Date()): { month: string; questions: number; input: number; output: number } {
+  const month = dayKey(now).slice(0, 7);
+  const kept = state.justice.ask.other;
+  return kept?.month === month ? kept : { month, questions: 0, input: 0, output: 0 };
+}
+
+/** The other model's answer; null when it failed, for Claude to answer instead. */
+async function askOther(model: string, messages: MessageParam[], now: Date): Promise<string | null> {
+  try {
+    const answer = await otherAnswer(model, SYSTEM, messages);
+    const use = otherUse(now);
+    state.justice.ask.other = { month: use.month, questions: use.questions + 1, input: use.input + answer.input, output: use.output + answer.output };
+    delete state.justice.ask.otherFailure;
+    save();
+    return answer.text;
+  } catch (error) {
+    const why = (error as Error).message;
+    console.warn(`Platform assistant: ${model} did not answer (${why}).`);
+    state.justice.ask.otherFailure = { at: now.toISOString(), why };
+    save();
+    return null;
+  }
+}
 
 function readMessages(value: unknown): MessageParam[] {
   const bad = new AskError(400, 'تعذر قراءة السؤال.');
@@ -52,15 +81,21 @@ function readMessages(value: unknown): MessageParam[] {
 
 export async function ask(person: JusticePerson, body: unknown, now = new Date()): Promise<string> {
   const messages = readMessages((body as { messages?: unknown } | null)?.messages);
-  if (!client) throw new AskError(503, 'المساعد غير متاح الآن. بقية المنصة تعمل كالمعتاد.');
+  if (!askReady()) throw new AskError(503, 'المساعد غير متاح الآن. بقية المنصة تعمل كالمعتاد.');
   const { ask: limits } = state.justice;
-  if (askSpend(now) >= limits.monthlyUsd) throw new AskError(429, 'توقف المساعد حتى بداية الشهر القادم. بقية المنصة تعمل كالمعتاد.');
+  const model = otherModel();
+  // The monthly amount is Claude's: the other company's price is not known here, so its own spending limit holds that.
+  const claudeMay = Boolean(client) && askSpend(now) < limits.monthlyUsd;
+  if (!model && !claudeMay) throw new AskError(429, 'توقف المساعد حتى بداية الشهر القادم. بقية المنصة تعمل كالمعتاد.');
   const day = dayKey(now);
   const used = limits.used[person.id]?.day === day ? limits.used[person.id].count : 0;
   if (used >= limits.perDay) throw new AskError(429, `وصلت حد الأسئلة اليومي (${limits.perDay}). حاول غدًا.`);
   // Counted before asking, so many questions at once cannot slip past the limit.
   limits.used[person.id] = { day, count: used + 1 };
   save();
+  const other = model ? await askOther(model, messages, now) : null;
+  if (other) return other;
+  if (!claudeMay) throw new AskError(502, 'تعذر الحصول على جواب. حاول مرة أخرى.');
   try {
     const answer = await create({ purpose: 'justice-ask', system: SYSTEM, effort: 'low', maxTokens: 2000, messages, standIn: false });
     return textOf(answer.content).trim() || 'لم أجد جوابًا لهذا السؤال في محتوى المنصة.';

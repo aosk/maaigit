@@ -286,6 +286,29 @@ describe('«افهم العدل»', () => {
 });
 
 describe('Admin → Platform access', () => {
+  it('changes who answers only after the chosen model has answered, and never shows the key', async () => {
+    const put = (model: unknown) => raw(site.port, 'PUT', '/api/admin/justice/answerer', { body: JSON.stringify({ model }), headers: { cookie: owner } });
+    expect((await raw(site.port, 'PUT', '/api/admin/justice/answerer', { body: '{"model":"m"}' })).status).toBe(401);
+    expect((await put('m')).status).toBe(502); // no key set
+    process.env.JUSTICE_AI_KEY = 'xai-secret-test';
+    let status = 500;
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ choices: [{ message: { content: 'جاهز' } }] }), { status })));
+    try {
+      expect((await put('m')).status).toBe(502);
+      expect(state.justice.ask.model).toBeUndefined();
+      status = 200;
+      const res = await put('m');
+      expect(res.json()).toMatchObject({ ask: { model: 'm', provider: { name: 'xAI (Grok)' } } });
+      expect(res.body).not.toContain('xai-secret-test');
+      expect((await put(5)).status).toBe(400);
+      expect(state.justice.ask.model).toBe('m');
+      await put('');
+      expect(state.justice.ask.model).toBeUndefined();
+    } finally {
+      delete process.env.JUSTICE_AI_KEY;
+      vi.unstubAllGlobals();
+    }
+  });
   it('adds, changes and removes people, checking what is typed and logging each change', async () => {
     const add = (body: unknown) => post('/api/admin/justice/people', body, owner);
     expect((await add({ name: 'أحمد', phone: '12' })).status).toBe(400);

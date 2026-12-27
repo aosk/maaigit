@@ -34,6 +34,9 @@ services:
       # Optional: a Grok (xAI) key. With it, Grok answers in Claude's place while Claude is not working.
       - key: XAI_API_KEY
         sync: false
+      # Optional: another company's key (xAI, OpenAI, Gemini…) for the platform's assistant, chosen in Admin → Platform.
+      - key: JUSTICE_AI_KEY
+        sync: false
       # Optional: the key of your monitoring site, shown in Settings → Monitoring.
       - key: MONITOR_API_KEY
         sync: false

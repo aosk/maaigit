@@ -43,6 +43,7 @@ const ENV_KEYS: { env: string; service: KeyService; name: string }[] = [
   { env: 'RENDER_API_KEY', service: 'render', name: 'Render API key (usage and cost)' },
   { env: 'ASANA_TOKEN', service: 'asana', name: 'Asana token' },
   { env: 'GMAIL_APP_PASSWORD', service: 'google', name: 'Gmail app password' },
+  { env: 'JUSTICE_AI_KEY', service: 'other', name: 'Platform assistant key (instead of Claude)' },
   { env: 'TWILIO_AUTH_TOKEN', service: 'twilio', name: 'Twilio auth token' },
 ];
 
