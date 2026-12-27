@@ -1113,7 +1113,7 @@ export interface JusticeView {
   people: (JusticePerson & { inContacts: boolean; active: boolean })[];
   log: JusticeAttempt[];
   /** ready: someone can answer. provider: whose key JUSTICE_AI_KEY is; absent when it is not set. */
-  ask: { perDay: number; monthlyUsd: number; spent: number; ready: boolean; model?: string; provider?: { name: string; problem?: string }; other?: { questions: number; tokens: number }; otherFailure?: { at: string; why: string } };
+  ask: { perDay: number; monthlyUsd: number; spent: number; ready: boolean; model?: string; provider?: { name: string; problem?: string; typed?: boolean; suggested?: string }; other?: { questions: number; tokens: number }; otherFailure?: { at: string; why: string } };
   channel: { botOnline: boolean; twilio: boolean; lastFailure?: { at: string; why: string } };
   files: { ready: boolean; count: number; uploadedAt?: string; title?: string; kb?: number };
 }

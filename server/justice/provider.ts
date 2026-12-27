@@ -17,17 +17,34 @@ const KNOWN: { starts: string; name: string; url: string }[] = [
 
 const key = () => process.env.JUSTICE_AI_KEY?.trim() ?? '';
 
+/** An Azure resource's own addresses. */
+const AZURE = /\.(openai|services\.ai|cognitiveservices)\.azure\.com$/i;
+
+export interface Provider {
+  name: string;
+  url: string;
+  problem?: string;
+  /** The model's name is typed, not picked: Azure lists what it could offer, not what the user has deployed. */
+  typed?: boolean;
+  /** The deployment named in the address the user pasted. */
+  suggested?: string;
+  azure?: boolean;
+}
+
 /** Whose key is set, or why it cannot be used; null when none is. */
-export function provider(): { name: string; url: string; problem?: string } | null {
+export function provider(): Provider | null {
   if (!key()) return null;
   const own = process.env.JUSTICE_AI_URL?.trim().replace(/\/+$/, '');
   if (own) {
     if (!URL.canParse(own) || new URL(own).protocol !== 'https:') return { name: 'JUSTICE_AI_URL', url: '', problem: 'JUSTICE_AI_URL must be an https:// address.' };
-    return { name: new URL(own).hostname, url: own };
+    const { hostname, origin, pathname } = new URL(own);
+    // Azure shows its address in several forms (the resource alone, or a whole request to one deployment): any will do.
+    if (AZURE.test(hostname)) return { name: 'Azure', url: `${origin}/openai/v1`, typed: true, azure: true, suggested: /\/deployments\/([^/]+)/.exec(pathname)?.[1] };
+    return { name: hostname, url: own.replace(/\/chat\/completions$/, ''), typed: true };
   }
   if (key().startsWith('sk-ant-')) return { name: 'Anthropic', url: '', problem: 'JUSTICE_AI_KEY holds a Claude key. It is for another company’s key.' };
   const known = KNOWN.find((k) => key().startsWith(k.starts));
-  return known ? { name: known.name, url: known.url } : { name: 'Unknown', url: '', problem: 'MAAI does not know whose key this is: add the service’s address as JUSTICE_AI_URL on Render.' };
+  return known ? { name: known.name, url: known.url } : { name: 'Unknown', url: '', problem: 'MAAI does not know whose key this is: add the service’s address (for Azure, its endpoint) as JUSTICE_AI_URL on Render.' };
 }
 
 async function call(path: string, body?: Record<string, unknown>): Promise<Record<string, unknown>> {
@@ -35,7 +52,7 @@ async function call(path: string, body?: Record<string, unknown>): Promise<Recor
   if (!at || at.problem) throw new Error(at?.problem ?? 'No JUSTICE_AI_KEY on the server.');
   const res = await fetch(`${at.url}${path}`, {
     method: body ? 'POST' : 'GET',
-    headers: { authorization: `Bearer ${key()}`, 'content-type': 'application/json' },
+    headers: { ...(at.azure ? { 'api-key': key() } : { authorization: `Bearer ${key()}` }), 'content-type': 'application/json' },
     ...(body ? { body: JSON.stringify(body) } : {}),
     signal: AbortSignal.timeout(body ? 60_000 : 15_000),
   });
@@ -64,7 +81,7 @@ export interface OtherAnswer {
 
 export async function otherAnswer(model: string, system: string, messages: MessageParam[]): Promise<OtherAnswer> {
   const body = { model, messages: toChat(system, messages) };
-  const data = await call('/chat/completions', { ...body, max_completion_tokens: 4000 }).catch((error: Error) => {
+  const data = await call('/chat/completions', { ...body, max_completion_tokens: 8000 }).catch((error: Error) => {
     // A service that does not know the limit by this name is asked without it.
     if (!/max_completion_tokens/.test(error.message)) throw error;
     return call('/chat/completions', body);

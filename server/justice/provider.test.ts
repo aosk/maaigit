@@ -10,7 +10,7 @@ import { models, provider } from './provider';
 const KEY = 'xai-test-key';
 const person = { id: 'p1' } as never;
 const question = { messages: [{ role: 'user', content: 'محتوى المنصة\n\nالسؤال: ما ناجز؟' }] };
-const calls: { url: string; auth: string; body?: { model: string; messages: { role: string; content: string }[] } }[] = [];
+const calls: { url: string; auth: string; key?: string; body?: { model: string; messages: { role: string; content: string }[] } }[] = [];
 let answer: (url: string) => { status: number; body: unknown };
 
 beforeEach(() => {
@@ -21,7 +21,7 @@ beforeEach(() => {
   state.justice.ask = { perDay: 30, monthlyUsd: 10, used: {}, model: 'grok-x' };
   answer = () => ({ status: 200, body: { choices: [{ message: { content: ' من غيره ' } }], usage: { prompt_tokens: 50, completion_tokens: 5 } } });
   vi.stubGlobal('fetch', vi.fn(async (url: string, init: { headers: Record<string, string>; body?: string }) => {
-    calls.push({ url, auth: init.headers.authorization, body: init.body ? JSON.parse(init.body) : undefined });
+    calls.push({ url, auth: init.headers.authorization, key: init.headers['api-key'], body: init.body ? JSON.parse(init.body) : undefined });
     const a = answer(url);
     return new Response(JSON.stringify(a.body), { status: a.status });
   }));
@@ -47,8 +47,26 @@ describe('whose key it is', () => {
     expect(of('sk-or-1')?.name).toBe('OpenRouter');
     expect(of('sk-ant-1')?.problem).toMatch(/Claude key/);
     expect(of('abc')?.problem).toMatch(/JUSTICE_AI_URL/);
-    expect(of('abc', 'https://ai.example.com/v1/')).toEqual({ name: 'ai.example.com', url: 'https://ai.example.com/v1' });
+    expect(of('abc', 'https://ai.example.com/v1/')).toEqual({ name: 'ai.example.com', url: 'https://ai.example.com/v1', typed: true });
     expect(of('abc', 'http://ai.example.com')?.problem).toMatch(/https/);
+  });
+  it('takes an Azure address in any form it is shown in, and sends the key as Azure wants it', async () => {
+    process.env.JUSTICE_AI_KEY = 'azure-test-key';
+    for (const [given, url, suggested] of [
+      ['https://res.openai.azure.com/', 'https://res.openai.azure.com/openai/v1', undefined],
+      ['https://res.services.ai.azure.com/openai/v1/', 'https://res.services.ai.azure.com/openai/v1', undefined],
+      ['https://res.cognitiveservices.azure.com/openai/deployments/my-chat/chat/completions?api-version=2025-01-01-preview', 'https://res.cognitiveservices.azure.com/openai/v1', 'my-chat'],
+    ]) {
+      process.env.JUSTICE_AI_URL = given;
+      expect(provider()).toMatchObject({ name: 'Azure', url, typed: true });
+      expect(provider()?.suggested).toBe(suggested);
+    }
+    expect(await ask(person, question)).toBe('من غيره');
+    expect(calls[0].url).toBe('https://res.cognitiveservices.azure.com/openai/v1/chat/completions');
+    expect(calls[0].auth).toBeUndefined();
+    expect(calls[0].key).toBe('azure-test-key');
+    process.env.JUSTICE_AI_URL = 'https://openai.azure.com.evil.example/v1';
+    expect(provider()?.name).toBe('openai.azure.com.evil.example');
   });
   it('lists the models that can hold a conversation', async () => {
     answer = () => ({ status: 200, body: { data: [{ id: 'models/b-chat' }, { id: 'a-chat' }, { id: 'text-embedding-1' }, { id: 'x-image' }, {}] } });

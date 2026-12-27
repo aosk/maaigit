@@ -24,7 +24,7 @@ function view(): JusticeView {
     people: j.people.map((p) => ({ ...p, inContacts: saved.has(p.phone), active: isActive(p) })),
     log: j.log,
     ask: { perDay: j.ask.perDay, monthlyUsd: j.ask.monthlyUsd, spent: askSpend(), ready: askReady(), model: j.ask.model,
-      ...(key ? { provider: { name: key.name, problem: key.problem } } : {}),
+      ...(key ? { provider: { name: key.name, problem: key.problem, typed: key.typed, suggested: key.suggested } } : {}),
       ...(used.questions ? { other: { questions: used.questions, tokens: used.input + used.output } } : {}),
       otherFailure: j.ask.otherFailure },
     channel: { botOnline: botOnline(), twilio: whatsappConfigured, ...(j.lastFailure ? { lastFailure: j.lastFailure } : {}) },

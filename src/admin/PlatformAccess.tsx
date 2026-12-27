@@ -149,7 +149,7 @@ export function PlatformAccess() {
         <div className="between wrap" style={{ gap: 10 }}>
           <span>Answered by <b>{v.ask.model && v.ask.provider ? <bdi>{v.ask.model}</bdi> : 'Claude'}</b>{v.ask.model && v.ask.provider && ` (${v.ask.provider.name})`}</span>
           <div className="row wrap" style={{ gap: 8 }}>
-            {v.ask.provider && !v.ask.provider.problem && !models && <button className="btn" type="button" disabled={busy} onClick={() => void listModels()}>Choose the model ({v.ask.provider.name})</button>}
+            {v.ask.provider && !v.ask.provider.problem && !models && <button className="btn" type="button" disabled={busy} onClick={() => (v.ask.provider?.typed ? setModels([]) : void listModels())}>Choose the model ({v.ask.provider.name})</button>}
             {v.ask.model && <button className="btn" type="button" disabled={busy} onClick={() => run(() => api.setJusticeAnswerer(''))}>Back to Claude</button>}
           </div>
         </div>
@@ -160,11 +160,11 @@ export function PlatformAccess() {
             if (typeof model === 'string' && model) void run(() => api.setJusticeAnswerer(model)).then((ok) => ok && setModels(null));
           }}>
             <div className="field" style={{ flex: '1 1 220px', minWidth: 0 }}>
-              <label htmlFor="ask-model">Model</label>
-              <select id="ask-model" name="model" dir="ltr" required defaultValue={v.ask.model ?? ''}>
+              <label htmlFor="ask-model">{v.ask.provider?.name === 'Azure' ? 'Deployment name, as in Azure' : 'Model'}</label>
+              {v.ask.provider?.typed ? <input id="ask-model" name="model" dir="ltr" required maxLength={120} autoCapitalize="none" autoCorrect="off" spellCheck={false} defaultValue={v.ask.model ?? v.ask.provider.suggested ?? ''} /> : <select id="ask-model" name="model" dir="ltr" required defaultValue={v.ask.model ?? ''}>
                 <option value="" disabled>{models.length ? 'Choose…' : 'This key offers none'}</option>
                 {models.map((m) => <option key={m}>{m}</option>)}
-              </select>
+              </select>}
             </div>
             <button className="btn primary" type="submit" disabled={busy}>{busy ? 'Trying it…' : 'Try it and use it'}</button>
             <button className="btn" type="button" onClick={() => setModels(null)}>Cancel</button>
