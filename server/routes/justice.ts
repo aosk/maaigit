@@ -4,7 +4,7 @@ import { botOnline } from '../bot.js';
 import { askReady, askSpend, otherUse, tryOther } from '../justice/ask.js';
 import { filesStatus, installZip } from '../justice/files.js';
 import { JusticeInputError, addPerson, endSessions, isActive, removePerson, updatePerson } from '../justice/people.js';
-import { models, provider } from '../justice/provider.js';
+import { azureModels, models, provider } from '../justice/provider.js';
 import { audit, save, state } from '../store.js';
 import { normalizePhone } from '../teams.js';
 import { whatsappConfigured } from '../whatsapp.js';
@@ -25,7 +25,9 @@ function view(): JusticeView {
     log: j.log,
     ask: { perDay: j.ask.perDay, monthlyUsd: j.ask.monthlyUsd, spent: askSpend(), ready: askReady(), model: j.ask.model,
       ...(key ? { provider: { name: key.name, problem: key.problem, typed: key.typed, suggested: key.suggested } } : {}),
-      ...(used.questions ? { other: { questions: used.questions, tokens: used.input + used.output } } : {}),
+      ...(key?.azure ? { choices: azureModels } : {}),
+      otherDailyUsd: j.ask.otherDailyUsd,
+      other: { questions: used.questions, tokens: used.input + used.output, usd: used.usd, dayUsd: used.dayUsd },
       otherFailure: j.ask.otherFailure },
     channel: { botOnline: botOnline(), twilio: whatsappConfigured, ...(j.lastFailure ? { lastFailure: j.lastFailure } : {}) },
     files: filesStatus(),
@@ -56,14 +58,16 @@ justiceAdmin.patch('/admin/justice', change((req) => {
   // Checked first, so a wrong value changes nothing.
   const perDay = b.perDay === undefined ? undefined : Math.round(between(b.perDay, 0, 500, 'Questions a day'));
   const monthlyUsd = b.monthlyUsd === undefined ? undefined : between(b.monthlyUsd, 0, 100, 'Monthly limit in dollars');
+  const otherDailyUsd = b.otherDailyUsd === undefined ? undefined : between(b.otherDailyUsd, 0, 100, 'Daily limit in dollars');
   if (typeof b.open === 'boolean' && b.open !== state.justice.open) {
     state.justice.open = b.open;
     audit(`Justice platform ${b.open ? 'opened' : 'closed'}`, 'You', 'done');
   }
-  if (perDay !== undefined || monthlyUsd !== undefined) {
+  if (perDay !== undefined || monthlyUsd !== undefined || otherDailyUsd !== undefined) {
+    if (otherDailyUsd !== undefined) state.justice.ask.otherDailyUsd = otherDailyUsd;
     if (perDay !== undefined) state.justice.ask.perDay = perDay;
     if (monthlyUsd !== undefined) state.justice.ask.monthlyUsd = monthlyUsd;
-    audit(`Platform assistant limits: ${state.justice.ask.perDay} questions a day each, $${state.justice.ask.monthlyUsd} a month`, 'You', 'done');
+    audit(`Platform assistant limits: ${state.justice.ask.perDay} questions a day each, $${state.justice.ask.monthlyUsd} a month for Claude, $${state.justice.ask.otherDailyUsd} a day for another model`, 'You', 'done');
   }
   save();
 }));

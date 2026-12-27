@@ -59,7 +59,7 @@ beforeEach(() => {
   createKey();
   seen('laptop');
   state.sentAlerts = [];
-  state.justice = { open: true, sessionHours: 24, people: [], log: [], revoked: {}, ask: { perDay: 30, monthlyUsd: 10, used: {} } };
+  state.justice = { open: true, sessionHours: 24, people: [], log: [], revoked: {}, ask: { perDay: 30, monthlyUsd: 10, otherDailyUsd: 10, used: {} } };
   state.usageLog = [];
   personId = addPerson({ name: 'زائر', org: 'جهة', phone: '0500000001' }).id;
   vi.mocked(create).mockReset();

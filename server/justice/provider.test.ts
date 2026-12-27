@@ -7,7 +7,7 @@ import { state } from '../store';
 import { healthReport } from '../health';
 import { resetSignals, signal } from '../signals';
 import { ask, askReady, probeOther } from './ask';
-import { models, provider } from './provider';
+import { models, otherCost, provider } from './provider';
 
 const KEY = 'xai-test-key';
 const person = { id: 'p1' } as never;
@@ -21,7 +21,7 @@ beforeEach(() => {
   process.env.JUSTICE_AI_KEY = KEY;
   delete process.env.JUSTICE_AI_URL;
   state.usageLog = [];
-  state.justice.ask = { perDay: 30, monthlyUsd: 10, used: {}, model: 'grok-x' };
+  state.justice.ask = { perDay: 30, monthlyUsd: 10, otherDailyUsd: 10, used: {}, model: 'grok-x' };
   answer = () => ({ status: 200, body: { choices: [{ message: { content: ' من غيره ' } }], usage: { prompt_tokens: 50, completion_tokens: 5 } } });
   vi.stubGlobal('fetch', vi.fn(async (url: string, init: { headers: Record<string, string>; body?: string }) => {
     calls.push({ url, auth: init.headers.authorization, key: init.headers['api-key'], body: init.body ? JSON.parse(init.body) : undefined });
@@ -98,6 +98,23 @@ describe('«افهم العدل» on another model', () => {
     answer = () => ({ status: 500, body: {} });
     await expect(ask(person, question)).rejects.toMatchObject({ status: 502 });
     expect(create).not.toHaveBeenCalled();
+  });
+  it('stops at its dollars for the day, when Claude answers, and starts again the next day', async () => {
+    state.justice.ask.model = 'gpt-6-luna';
+    answer = () => ({ status: 200, body: { choices: [{ message: { content: 'من غيره' } }], usage: { prompt_tokens: 1_000_000, completion_tokens: 1_000_000 } } });
+    expect(await ask(person, question)).toBe('من غيره');
+    expect(state.justice.ask.other?.dayUsd).toBeCloseTo(0.72); // (0.1 + 0.5) and a fifth
+    state.justice.ask.otherDailyUsd = 0.7;
+    expect(await ask(person, question)).toBe('من كلود');
+    expect(calls.length).toBe(1);
+    expect(healthReport().checks.find((c) => c.id === 'platform-ai')).toMatchObject({ status: 'warn', detail: expect.stringContaining('$0.72 of $0.7 today') });
+    state.justice.ask.monthlyUsd = 0;
+    await expect(ask(person, question)).rejects.toMatchObject({ status: 429, message: expect.stringContaining('الغد') });
+    expect(await ask(person, question, new Date(Date.now() + 86_400_000))).toBe('من غيره');
+  });
+  it('counts a model it does not know at the dearest price', () => {
+    expect(otherCost('mine', 1e6, 0)).toBeCloseTo(6);
+    expect(otherCost('GPT-5.4-mini', 1e6, 0)).toBeCloseTo(0.9);
   });
   it('keeps to the daily count', async () => {
     state.justice.ask.perDay = 1;

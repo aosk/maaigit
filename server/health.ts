@@ -12,7 +12,7 @@ import { alertHealth } from './notify.js';
 import { tradingChecks } from './trading/health.js';
 import { localUsage, renderCheck } from './render-usage.js';
 import { keysCheck } from './keys.js';
-import { otherUse } from './justice/ask.js';
+import { otherSpent, otherUse } from './justice/ask.js';
 import { provider } from './justice/provider.js';
 import { client } from './ai/claude.js';
 
@@ -104,9 +104,11 @@ function platformAi(): HealthCheck {
   if (!key || key.problem) return { id, name, status: 'fail', detail: key?.problem ?? 'JUSTICE_AI_KEY is no longer on the server.', fix: `Check it in Render → Environment. ${meanwhile}` };
   const use = otherUse();
   const check = fromSignal(id, name, signal(id), 'question');
+  const cost = `$${use.dayUsd.toFixed(2)} of $${state.justice.ask.otherDailyUsd} today`;
+  if (otherSpent()) return { id, name, status: 'warn', detail: `${model} (${key.name}) reached its amount for the day: ${cost}.`, fix: `It answers again tomorrow, or raise the amount in Admin → Platform access. ${meanwhile}` };
   return {
     ...check,
-    detail: `${model} (${key.name}). ${check.detail} This month: ${use.questions} answers, ${(use.input + use.output).toLocaleString('en')} tokens.`,
+    detail: `${model} (${key.name}). ${check.detail} This month: ${use.questions} answers, ${(use.input + use.output).toLocaleString('en')} tokens, about $${use.usd.toFixed(2)}; ${cost}.`,
     fix: check.status === 'fail' ? `${/ 40[13]:/.test(check.detail) ? `Check the key and the network rules in ${key.name}.` : / 404:/.test(check.detail) ? 'Check the model’s name in Admin → Platform access.' : / 429:/.test(check.detail) ? `The limit in ${key.name} is reached: raise it, or wait.` : 'It is tried again every half hour.'} ${meanwhile}` : undefined,
   };
 }

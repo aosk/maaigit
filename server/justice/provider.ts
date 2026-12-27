@@ -20,6 +20,34 @@ const key = () => process.env.JUSTICE_AI_KEY?.trim() ?? '';
 /** An Azure resource's own addresses. */
 const AZURE = /\.(openai|services\.ai|cognitiveservices)\.azure\.com$/i;
 
+/**
+ * Azure's chat models, by the name a deployment gets unless it is changed, with dollars per million tokens in and out
+ * (Global Standard, December 2026). Azure does not say through a key which are deployed.
+ */
+const AZURE_MODELS: Record<string, [number, number]> = {
+  'gpt-6-luna': [0.1, 0.5],
+  'DeepSeek-V4.1-Flash': [0.3, 1.2],
+  'gpt-5.4-mini': [0.75, 4.5],
+  'grok-4.3': [1.25, 2.5],
+  'DeepSeek-V4-Pro': [1.74, 3.48],
+  'Kimi-K2.6': [0.95, 4],
+  'gpt-6.1-sol': [2, 10],
+  'gpt-6-sol': [2, 10],
+  'gpt-5.6-terra': [2, 12],
+  'gpt-5.4': [2.5, 15],
+  'gpt-5.5': [5, 30],
+};
+const DEAREST: [number, number] = [5, 30];
+
+/** The models to pick from in Azure, cheapest first. */
+export const azureModels = Object.entries(AZURE_MODELS).map(([name, [input, output]]) => ({ name, input, output }));
+
+/** What an answer cost, in dollars: a fifth above the list price, since some regions charge that; a model not listed counts as the dearest. */
+export function otherCost(model: string, input: number, output: number): number {
+  const [perIn, perOut] = Object.entries(AZURE_MODELS).find(([name]) => name.toLowerCase() === model.toLowerCase())?.[1] ?? DEAREST;
+  return ((input * perIn + output * perOut) / 1e6) * 1.2;
+}
+
 export interface Provider {
   name: string;
   url: string;

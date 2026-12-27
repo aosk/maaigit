@@ -12,6 +12,8 @@ const WHAT: Record<JusticeAttempt['what'], string> = {
   'wrong-code': 'Wrong or expired code',
 };
 type Person = JusticeView['people'][number];
+/** The list's last line: a name typed by hand. */
+const OTHER = '(other)';
 const EMPTY = { name: '', org: '', phone: '', expiresOn: '' };
 const line = { gap: 12, padding: '10px 0', borderBottom: '1px solid var(--sep)' };
 
@@ -23,9 +25,11 @@ export function PlatformAccess() {
   const [form, setForm] = useState(EMPTY);
   /** The person being edited; empty while adding. */
   const [editing, setEditing] = useState('');
-  const [limits, setLimits] = useState<{ perDay: string; monthlyUsd: string } | null>(null);
+  const [limits, setLimits] = useState<{ perDay: string; monthlyUsd: string; otherDailyUsd: string } | null>(null);
   /** The models the other company's key offers, once asked for. */
   const [models, setModels] = useState<string[] | null>(null);
+  /** What is chosen in the list, before it is tried. */
+  const [picked, setPicked] = useState<string | null>(null);
   const file = useRef<HTMLInputElement>(null);
 
   const load = useCallback((background = false) => {
@@ -77,6 +81,9 @@ export function PlatformAccess() {
 
   if (!v) return <p className={error ? 'error' : 'sub'} role={error ? 'alert' : undefined}>{error || 'Loading…'}</p>;
   const channel = v.channel.botOnline ? 'Codes go out through your WhatsApp bot' : v.channel.twilio ? 'The bot is offline: codes go out through Twilio' : 'The bot is offline: no codes can be sent';
+  const choices: { name: string; input?: number; output?: number }[] = models?.map((name) => ({ name })) ?? v.ask.choices ?? [];
+  const current = v.ask.model ?? v.ask.provider?.suggested ?? '';
+  const known = choices.some((m) => m.name === current);
   const field = (key: keyof typeof EMPTY, label: string, type = 'text') => (
     <div className="field" style={{ flex: '1 1 180px', minWidth: 0 }}>
       <label htmlFor={`pf-${key}`}>{label}</label>
@@ -145,43 +152,50 @@ export function PlatformAccess() {
 
       <section aria-label="Platform assistant" className="admin-card">
         <h2 className="h2" style={{ fontSize: 18 }}>Assistant «افهم العدل»</h2>
-        <span className="sub">{v.ask.ready ? `This month $${v.ask.spent.toFixed(2)} of $${v.ask.monthlyUsd}, by MAAI's estimate. At the limit only the assistant stops.` : 'No Claude key: the assistant is off.'}</span>
+        <span className="sub">{v.ask.ready ? `Claude this month: $${v.ask.spent.toFixed(2)} of $${v.ask.monthlyUsd}, by MAAI's estimate.` : 'No Claude key: the assistant is off.'}</span>
         <div className="between wrap" style={{ gap: 10 }}>
           <span>Answered by <b>{v.ask.model && v.ask.provider ? <bdi>{v.ask.model}</bdi> : 'Claude'}</b>{v.ask.model && v.ask.provider && ` (${v.ask.provider.name})`}</span>
           <div className="row wrap" style={{ gap: 8 }}>
-            {v.ask.provider && !v.ask.provider.problem && !models && <button className="btn" type="button" disabled={busy} onClick={() => (v.ask.provider?.typed ? setModels([]) : void listModels())}>Choose the model ({v.ask.provider.name})</button>}
+            {v.ask.provider && !v.ask.provider.problem && !v.ask.provider.typed && !models && <button className="btn" type="button" disabled={busy} onClick={() => void listModels()}>Choose the model ({v.ask.provider.name})</button>}
             {v.ask.model && <button className="btn" type="button" disabled={busy} onClick={() => run(() => api.setJusticeAnswerer(''))}>Back to Claude</button>}
           </div>
         </div>
-        {models && (
-          <form className="row wrap" style={{ gap: 12, alignItems: 'flex-end' }} onSubmit={(e) => {
+        {(models || (v.ask.provider?.typed && !v.ask.provider.problem)) && (
+          <form key={v.ask.model ?? ''} className="row wrap" style={{ gap: 12, alignItems: 'flex-end' }} onSubmit={(e) => {
             e.preventDefault();
-            const model = new FormData(e.currentTarget).get('model');
-            if (typeof model === 'string' && model) void run(() => api.setJusticeAnswerer(model)).then((ok) => ok && setModels(null));
+            const form = new FormData(e.currentTarget);
+            const model = form.get('typed') ?? form.get('model');
+            if (typeof model === 'string' && model) void run(() => api.setJusticeAnswerer(model)).then((ok) => {
+              if (!ok) return;
+              setModels(null);
+              setPicked(null);
+            });
           }}>
             <div className="field" style={{ flex: '1 1 220px', minWidth: 0 }}>
-              <label htmlFor="ask-model">{v.ask.provider?.name === 'Azure' ? 'Deployment name, as in Azure' : 'Model'}</label>
-              {v.ask.provider?.typed ? <input id="ask-model" name="model" dir="ltr" required maxLength={120} autoCapitalize="none" autoCorrect="off" spellCheck={false} defaultValue={v.ask.model ?? v.ask.provider.suggested ?? ''} /> : <select id="ask-model" name="model" dir="ltr" required defaultValue={v.ask.model ?? ''}>
-                <option value="" disabled>{models.length ? 'Choose…' : 'This key offers none'}</option>
-                {models.map((m) => <option key={m}>{m}</option>)}
-              </select>}
+              <label htmlFor="ask-model">Model</label>
+              <select id="ask-model" name="model" dir="ltr" required value={picked ?? (known || !current ? current : OTHER)} onChange={(e) => setPicked(e.target.value)}>
+                <option value="" disabled>{choices.length || v.ask.provider?.typed ? 'Choose…' : 'This key offers none'}</option>
+                {choices.map((m) => <option key={m.name} value={m.name}>{m.name}{m.input !== undefined && ` · $${m.input} in, $${m.output} out`}</option>)}
+                {v.ask.provider?.typed && <option value={OTHER}>Another name…</option>}
+              </select>
+              {(picked ?? (known || !current ? '' : OTHER)) === OTHER && <input name="typed" aria-label="Model name, as the service has it" placeholder="Name of the deployment" dir="ltr" required maxLength={120} autoCapitalize="none" autoCorrect="off" spellCheck={false} defaultValue={current} />}
             </div>
             <button className="btn primary" type="submit" disabled={busy}>{busy ? 'Trying it…' : 'Try it and use it'}</button>
-            <button className="btn" type="button" onClick={() => setModels(null)}>Cancel</button>
+            {models && <button className="btn" type="button" onClick={() => setModels(null)}>Cancel</button>}
           </form>
         )}
         {!v.ask.provider && <span className="sub">To use another company&apos;s model, add its key on Render as JUSTICE_AI_KEY, then choose the model here.</span>}
         {v.ask.provider?.problem && <span style={{ color: 'var(--danger)' }}>{v.ask.provider.problem}</span>}
-        {v.ask.model && v.ask.provider && <span className="sub">{v.ask.other ? `Answers this month: ${v.ask.other.questions} (${v.ask.other.tokens.toLocaleString('en')} tokens). ` : ''}MAAI does not know its price: set a spending limit with {v.ask.provider.name}. If it fails, Claude answers.</span>}
+        {v.ask.model && v.ask.provider && <span className="sub">Today about ${v.ask.other.dayUsd.toFixed(2)} of ${v.ask.otherDailyUsd}; this month {v.ask.other.questions} answers, about ${v.ask.other.usd.toFixed(2)}, by MAAI&apos;s estimate. At the limit, or if it fails, Claude answers.</span>}
         {v.ask.otherFailure && <span className="sub">Last failure {when(v.ask.otherFailure.at)}: {v.ask.otherFailure.why}</span>}
         <form className="row wrap" style={{ gap: 12, alignItems: 'flex-end' }} onSubmit={(e) => {
           e.preventDefault();
-          if (limits) void run(() => api.setJustice({ perDay: Number(limits.perDay), monthlyUsd: Number(limits.monthlyUsd) })).then((ok) => ok && setLimits(null));
+          if (limits) void run(() => api.setJustice({ perDay: Number(limits.perDay), monthlyUsd: Number(limits.monthlyUsd), otherDailyUsd: Number(limits.otherDailyUsd) })).then((ok) => ok && setLimits(null));
         }}>
-          {(['perDay', 'monthlyUsd'] as const).map((k) => (
+          {(['perDay', ...(v.ask.provider ? ['otherDailyUsd' as const] : []), 'monthlyUsd'] as const).map((k) => (
             <div key={k} className="field" style={{ flex: '1 1 150px' }}>
-              <label htmlFor={`ask-${k}`}>{k === 'perDay' ? 'Questions a day, each' : 'Dollars a month, in all'}</label>
-              <input id={`ask-${k}`} type="number" min={0} required value={limits?.[k] ?? String(v.ask[k])} onChange={(e) => setLimits({ perDay: String(v.ask.perDay), monthlyUsd: String(v.ask.monthlyUsd), ...limits, [k]: e.target.value })} />
+              <label htmlFor={`ask-${k}`}>{k === 'perDay' ? 'Questions a day, each' : k === 'otherDailyUsd' ? `Dollars a day, ${v.ask.provider?.name}` : 'Dollars a month, Claude'}</label>
+              <input id={`ask-${k}`} type="number" min={0} step={k === 'perDay' ? 1 : 'any'} required value={limits?.[k] ?? String(v.ask[k])} onChange={(e) => setLimits({ perDay: String(v.ask.perDay), monthlyUsd: String(v.ask.monthlyUsd), otherDailyUsd: String(v.ask.otherDailyUsd), ...limits, [k]: e.target.value })} />
             </div>
           ))}
           <button className="btn" type="submit" disabled={busy || !limits}>Save limits</button>

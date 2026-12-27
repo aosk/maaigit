@@ -257,7 +257,7 @@ function seed(): State {
     addressBook: { cards: [] },
     sessionEpoch: 0,
     revokedSessions: {},
-    justice: { open: false, sessionHours: 24, people: [], log: [], revoked: {}, ask: { perDay: 30, monthlyUsd: 10, used: {} } },
+    justice: { open: false, sessionHours: 24, people: [], log: [], revoked: {}, ask: { perDay: 30, monthlyUsd: 10, otherDailyUsd: 10, used: {} } },
   };
 }
 

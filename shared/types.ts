@@ -1097,8 +1097,10 @@ export interface JusticeState {
     used: Record<string, { day: string; count: number }>;
     /** The other company's model that answers in Claude's place (its key is JUSTICE_AI_KEY); absent: Claude. */
     model?: string;
-    /** What that model answered this month. Its price is not known here. */
-    other?: { month: string; questions: number; input: number; output: number };
+    /** The most that model may cost in a day, by MAAI's estimate; past it Claude answers. */
+    otherDailyUsd: number;
+    /** What that model answered this month, and what it cost today, by MAAI's estimate. */
+    other?: { month: string; questions: number; input: number; output: number; usd?: number; day?: string; dayUsd?: number };
     /** The last time it could not answer and Claude did, or nobody. */
     otherFailure?: { at: string; why: string };
   };
@@ -1113,7 +1115,7 @@ export interface JusticeView {
   people: (JusticePerson & { inContacts: boolean; active: boolean })[];
   log: JusticeAttempt[];
   /** ready: someone can answer. provider: whose key JUSTICE_AI_KEY is; absent when it is not set. */
-  ask: { perDay: number; monthlyUsd: number; spent: number; ready: boolean; model?: string; provider?: { name: string; problem?: string; typed?: boolean; suggested?: string }; other?: { questions: number; tokens: number }; otherFailure?: { at: string; why: string } };
+  ask: { perDay: number; monthlyUsd: number; spent: number; ready: boolean; model?: string; provider?: { name: string; problem?: string; typed?: boolean; suggested?: string }; otherDailyUsd: number; other: { questions: number; tokens: number; usd: number; dayUsd: number }; choices?: { name: string; input: number; output: number }[]; otherFailure?: { at: string; why: string } };
   channel: { botOnline: boolean; twilio: boolean; lastFailure?: { at: string; why: string } };
   files: { ready: boolean; count: number; uploadedAt?: string; title?: string; kb?: number };
 }
