@@ -22,7 +22,7 @@ const SYSTEM = `أنت «${ASSISTANT}»، مساعد داخل «منصة است�
 
 /** The same rules, with the step for when the server supplies the sections and their links. */
 const SYSTEM_KB = `${SYSTEM}
-- كل قسم في «محتوى المنصة» له عنوان ورابط. اختم جوابك بسطر «الأقسام:» ثم عناوين الأقسام التي استندت إليها، كل عنوان رابطًا بصيغة ماركداون [العنوان](الرابط). لا تضع روابط لأقسام لم تستعملها، ولا جملة الاعتذار يتبعها روابط.`;
+- كل قسم في «محتوى المنصة» تحت عنوانه سطر «رابط القسم:» فيه رابط ماركداون جاهز. اختم جوابك بسطر «الأقسام:» ثم انسخ روابط الأقسام التي استندت إليها كما هي حرفًا بحرف، كل رابط في سطر، دون تغيير نصّه الظاهر ولا اختصار العنوان. لا تضع روابط لأقسام لم تستعملها، ولا تُتبع جملة الاعتذار بأي روابط.`;
 
 const MAX_MESSAGES = 13;
 /** The page sends its content with the question it is asking now, the last message; older versions sent all of it (about 130,000 characters) with the first. */
@@ -156,7 +156,7 @@ function retrieve(kbRows: Parameters<typeof pick>[0], texts: { role: 'user' | 'a
   const cur = questionOf(texts[texts.length - 1].text);
   const prev = texts.length >= 3 ? questionOf(texts[texts.length - 3].text) : '';
   const sections = pick(kbRows, cur, prev);
-  const content = sections.map((k) => `## ${k.t}\n${sectionLink(k)}\n${k.x}`).join('\n\n');
+  const content = sections.map((k) => `## ${k.t}\nرابط القسم: [${k.t}](${sectionLink(k)})\n${k.x}`).join('\n\n');
   const out: MessageParam[] = texts.map((t) => ({ role: t.role, content: t.role === 'user' ? questionOf(t.text) : t.text }));
   out[out.length - 1] = { role: 'user', content: `محتوى المنصة:\n${content}${QUESTION}${cur}` };
   return out;
