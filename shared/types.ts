@@ -400,7 +400,7 @@ export type UsagePurpose =
   | 'whatsapp'
   | 'team-replies'
   | 'courier'
-  /** A platform visitor's question to «افهم العدل» (see server/justice/ask.ts). */
+  /** A platform visitor's question to «مستشار المرفق العدلي» (see server/justice/ask.ts). */
   | 'justice-ask'
   | 'voice-fix'
   | 'news'
@@ -1120,4 +1120,6 @@ export interface JusticeView {
   ask: { perDay: number; monthlyUsd: number; spent: number; ready: boolean; model?: string; provider?: { name: string; problem?: string; typed?: boolean; suggested?: string }; otherDailyUsd: number; other: { questions: number; tokens: number; usd: number; dayUsd: number }; choices?: { name: string; input: number; output: number }[]; otherFailure?: { at: string; why: string } };
   channel: { botOnline: boolean; twilio: boolean; lastFailure?: { at: string; why: string } };
   files: { ready: boolean; count: number; uploadedAt?: string; title?: string; kb?: number };
+  /** The consultant's knowledge base (the uploaded skill): whether it is installed, its version and section count. */
+  skill: { ready: boolean; version?: string; count?: number; uploadedAt?: string };
 }

@@ -96,7 +96,7 @@ function claude(): HealthCheck {
 /** The other company's model answering the justice platform's assistant, when one is chosen. */
 function platformAi(): HealthCheck {
   const id = 'platform-ai';
-  const name = 'Platform assistant «افهم العدل»';
+  const name = 'Platform assistant «مستشار المرفق العدلي»';
   const { model } = state.justice.ask;
   const key = provider();
   if (!model) return { id, name, status: 'off', detail: key ? 'A key is set but no model is chosen: Claude answers.' : 'No key of another company: Claude answers.', fix: key ? 'Choose the model in Admin → Platform access.' : undefined };

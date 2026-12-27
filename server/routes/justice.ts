@@ -2,7 +2,8 @@ import express, { Router, type RequestHandler } from 'express';
 import type { JusticeView } from '../../shared/types.js';
 import { botOnline } from '../bot.js';
 import { askReady, askSpend, otherUse, tryOther } from '../justice/ask.js';
-import { filesStatus, installZip } from '../justice/files.js';
+import { filesStatus, installSkill, installZip } from '../justice/files.js';
+import { kbStatus } from '../justice/search.js';
 import { JusticeInputError, addPerson, endSessions, isActive, removePerson, updatePerson } from '../justice/people.js';
 import { azureModels, models, provider } from '../justice/provider.js';
 import { audit, save, state } from '../store.js';
@@ -31,6 +32,7 @@ function view(): JusticeView {
       otherFailure: j.ask.otherFailure },
     channel: { botOnline: botOnline(), twilio: whatsappConfigured, ...(j.lastFailure ? { lastFailure: j.lastFailure } : {}) },
     files: filesStatus(),
+    skill: kbStatus(),
   };
 }
 
@@ -77,7 +79,7 @@ justiceAdmin.get('/admin/justice/models', wrap(async (_req, res) => {
   res.json({ models: await models().catch((error: Error) => { throw new HttpError(502, error.message); }) });
 }));
 
-/** Who answers «افهم العدل»: another company's model, tried with a small question before it is kept, or Claude (empty). */
+/** Who answers «مستشار المرفق العدلي»: another company's model, tried with a small question before it is kept, or Claude (empty). */
 justiceAdmin.put('/admin/justice/answerer', wrap(async (req, res) => {
   const asked = (req.body as { model?: unknown } | null)?.model;
   const model = typeof asked === 'string' ? asked.trim() : '';
@@ -104,4 +106,10 @@ justiceAdmin.put('/admin/justice/files', express.raw({ type: 'application/zip', 
   if (!Buffer.isBuffer(req.body)) throw new JusticeInputError('Choose the platform zip file.');
   installZip(req.body);
   audit('Justice platform files uploaded', 'You', 'done');
+}));
+
+justiceAdmin.put('/admin/justice/skill', express.raw({ type: 'application/zip', limit: '10mb' }), change((req) => {
+  if (!Buffer.isBuffer(req.body)) throw new JusticeInputError('Choose the consultant skill file.');
+  const { version, count } = installSkill(req.body);
+  audit(`Consultant knowledge base uploaded (v${version || '?'}, ${count} sections)`, 'You', 'done');
 }));
