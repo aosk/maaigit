@@ -42,6 +42,8 @@ interface GuardOptions {
   revoked?: { has: (id: string) => boolean; add: (id: string, expires: number) => void };
   /** Called when someone signs out everywhere: whatever else could sign in again (Face ID devices) is forgotten with the sessions. */
   onSignOutEverywhere?: () => void;
+  /** Told of every password sign-in to the admin dashboard: ok, or a wrong try. Not called while the gate is locked. */
+  onAttempt?: (ok: boolean) => void;
 }
 
 export function createGuard(kind: AuthKind, passcode: string, secret: string, now: () => number = Date.now, options: GuardOptions = {}) {
@@ -125,10 +127,12 @@ export function createGuard(kind: AuthKind, passcode: string, secret: string, no
           rounds += 1;
           lockedUntil = now() + Math.min(60 * 60_000, 60_000 * 2 ** (rounds - 1));
         }
+        options.onAttempt?.(false);
         return res.status(401).json({ error: wrong, kind });
       }
       failures = 0;
       rounds = 0;
+      options.onAttempt?.(true);
       res.setHeader('Set-Cookie', [issue(), issueFace()]);
       return res.status(204).end();
     }

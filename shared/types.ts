@@ -599,6 +599,8 @@ export interface NotifyPrefs {
   messages: boolean;
   /** A part of MAAI stopped working (the device bot went silent, Claude failing, data not saving…). */
   health: boolean;
+  /** A note on the user's own WhatsApp when someone signs in to the admin dashboard, or gets the password wrong. */
+  signIn: boolean;
   /** HH:MM in the app's time zone. */
   briefingTime: string;
 }

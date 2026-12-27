@@ -1054,6 +1054,7 @@ const en = {
     briefing: ['Daily briefing', 'A short summary of your day, written by MAAI'],
     messages: ['New WhatsApp messages', 'Who wrote, and what MAAI found out from them'],
     health: ['When something stops working', 'The device bot goes silent, Claude fails, data cannot be saved…'],
+    signIn: ['Admin sign-ins', 'A WhatsApp note when someone opens the dashboard or gets the password wrong'],
   },
   briefingAt: 'Send it at',
   briefingSendNow: 'Send me the briefing now',
@@ -2125,6 +2126,7 @@ const ar: Strings = {
 
     messages: ['رسائل واتساب الجديدة', 'من راسلك، وما عرفه «معي» منه'],
     health: ['إذا توقف شيء عن العمل', 'بوت الجهاز يسكت، Claude يفشل، البيانات ما تنحفظ…'],
+    signIn: ['الدخول للوحة الإدارة', 'رسالة على واتسابك إذا أحد فتح اللوحة أو أدخل كلمة المرور غلط'],
   },
   briefingAt: 'أرسله الساعة',
   briefingSendNow: 'أرسل لي الموجز الآن',
