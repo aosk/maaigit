@@ -299,17 +299,29 @@ describe('«افهم العدل»', () => {
       const cookie = await signIn();
       // The page still sends its big content; the server ignores it and retrieves from the question itself.
       const body = { messages: [{ role: 'user', content: `${'حشو '.repeat(2000)}\n\nالسؤال: كيف أصدر وكالة إلكترونية؟` }] };
-      expect((await post('/justice/ask', body, cookie)).status).toBe(200);
+      const res = await post('/justice/ask', body, cookie);
+      expect(res.status).toBe(200);
       const sent = vi.mocked(create).mock.calls[0][0];
-      // The system prompt is the retrieval one (asks for the «الأقسام:» links), and the content is server-built.
-      expect(sent.system).toContain('الأقسام:');
+      // The system prompt is the retrieval one, and the content is server-built from the right section — no links in it.
+      expect(sent.system).toContain('الخادم يُلحقها');
       expect(sent.system).toContain('مستشار المرفق العدلي');
       const content = sent.messages[sent.messages.length - 1].content as string;
       expect(typeof content).toBe('string');
       expect(content.startsWith('محتوى المنصة:')).toBe(true);
-      expect(content).toContain('/justice/#svc-wakala'); // the right section, with its link
+      expect(content).toContain('لإصدار وكالة إلكترونية'); // the right section's body was retrieved
       expect(content).toContain('السؤال: كيف أصدر وكالة إلكترونية؟');
       expect(content).not.toContain('حشو'); // the page's padding never reaches the model
+      expect(content).not.toContain('/justice/#'); // the model gets clean content; the server adds the links
+      // The server appends «الأقسام:» with the right section as a titled link.
+      const out = res.json() as { text: string };
+      expect(out.text).toContain('الأقسام:');
+      expect(out.text).toContain('[إصدار وكالة إلكترونية](https://maaigit.onrender.com/justice/#svc-wakala)');
+      // An apology (the model prefixes §) is returned stripped, with no section links.
+      vi.mocked(create).mockResolvedValue({ content: [{ type: 'text', text: '§هذا خارج نطاق المنصة.' }] } as never);
+      const sorry = (await post('/justice/ask', { messages: [{ role: 'user', content: 'ما عاصمة فرنسا؟' }] }, cookie)).json() as { text: string };
+      expect(sorry.text).toBe('هذا خارج نطاق المنصة.');
+      expect(sorry.text).not.toContain('الأقسام:');
+      expect(sorry.text).not.toContain('§');
     } finally {
       fs.rmSync(`${dir}/kb.jsonl`, { force: true });
       fs.rmSync(`${dir}/kb-version.txt`, { force: true });
