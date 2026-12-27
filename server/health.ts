@@ -12,6 +12,9 @@ import { alertHealth } from './notify.js';
 import { tradingChecks } from './trading/health.js';
 import { localUsage, renderCheck } from './render-usage.js';
 import { keysCheck } from './keys.js';
+import { otherUse } from './justice/ask.js';
+import { provider } from './justice/provider.js';
+import { client } from './ai/claude.js';
 
 /**
  * Reads how every part of MAAI is doing right now: the server itself, the saved data, Claude, the device bot
@@ -88,6 +91,24 @@ function claude(): HealthCheck {
   if (check.status === 'fail' && /credit/i.test(check.detail)) check.fix = 'Add credit at console.anthropic.com → Billing.';
   else if (check.status === 'fail' && /401|key/i.test(check.detail)) check.fix = 'Check ANTHROPIC_API_KEY in Render → Environment.';
   return check;
+}
+
+/** The other company's model answering the justice platform's assistant, when one is chosen. */
+function platformAi(): HealthCheck {
+  const id = 'platform-ai';
+  const name = 'Platform assistant «افهم العدل»';
+  const { model } = state.justice.ask;
+  const key = provider();
+  if (!model) return { id, name, status: 'off', detail: key ? 'A key is set but no model is chosen: Claude answers.' : 'No key of another company: Claude answers.', fix: key ? 'Choose the model in Admin → Platform access.' : undefined };
+  const meanwhile = client ? 'Claude answers meanwhile, within its monthly limit.' : 'Nobody answers the visitors meanwhile.';
+  if (!key || key.problem) return { id, name, status: 'fail', detail: key?.problem ?? 'JUSTICE_AI_KEY is no longer on the server.', fix: `Check it in Render → Environment. ${meanwhile}` };
+  const use = otherUse();
+  const check = fromSignal(id, name, signal(id), 'question');
+  return {
+    ...check,
+    detail: `${model} (${key.name}). ${check.detail} This month: ${use.questions} answers, ${(use.input + use.output).toLocaleString('en')} tokens.`,
+    fix: check.status === 'fail' ? `${/ 40[13]:/.test(check.detail) ? `Check the key and the network rules in ${key.name}.` : / 404:/.test(check.detail) ? 'Check the model’s name in Admin → Platform access.' : / 429:/.test(check.detail) ? `The limit in ${key.name} is reached: raise it, or wait.` : 'It is tried again every half hour.'} ${meanwhile}` : undefined,
+  };
 }
 
 /** The newest bot version MAAI serves, so an outdated bot shows up. */
@@ -174,7 +195,7 @@ function connections(): HealthCheck[] {
 const RANK: Record<HealthLevel, number> = { off: 0, ok: 0, warn: 1, fail: 2 };
 
 export function healthReport(): HealthReport {
-  const checks = [server(), storage(), renderCheck(), keysCheck(), claude(), ...deviceBot(), ...connections(), ...tradingChecks()];
+  const checks = [server(), storage(), renderCheck(), keysCheck(), claude(), platformAi(), ...deviceBot(), ...connections(), ...tradingChecks()];
   const worst = Math.max(...checks.map((c) => RANK[c.status]));
   return {
     status: worst === 2 ? 'fail' : worst === 1 ? 'warn' : 'ok',

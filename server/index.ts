@@ -27,6 +27,7 @@ import { answerLeftoverMessages } from './bot.js';
 import { startTrading } from './trading/engine.js';
 import { startRenderWatch } from './render-usage.js';
 import { startKeyWatch } from './keys.js';
+import { startPlatformProbe } from './justice/ask.js';
 import { startCourier } from './courier.js';
 import { answering } from './ai/chat.js';
 import { flushTrading } from './trading/store.js';
@@ -107,6 +108,7 @@ startNews(warmNews);
 startTrading();
 startRenderWatch();
 startKeyWatch();
+startPlatformProbe();
 // Delivery couriers are answered with fixed texts (after the team follow-ups, which take their own members first).
 startCourier();
 

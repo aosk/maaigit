@@ -1,5 +1,6 @@
 import type { JusticePerson } from '../../shared/types.js';
 import { client, create, textOf, type MessageParam } from '../ai/claude.js';
+import { failed, failing, ok, signal } from '../signals.js';
 import { save, state } from '../store.js';
 import { dayKey } from '../usage.js';
 import { otherAnswer, provider } from './provider.js';
@@ -48,10 +49,48 @@ export function otherUse(now = new Date()): { month: string; questions: number; 
   return kept?.month === month ? kept : { month, questions: 0, input: 0, output: 0 };
 }
 
+/** Asks the other model, and notes how it went for the health check. */
+async function reach(model: string, system: string, messages: MessageParam[]) {
+  const from = Date.now();
+  try {
+    const answer = await otherAnswer(model, system, messages);
+    ok('platform-ai', Date.now() - from);
+    return answer;
+  } catch (error) {
+    failed('platform-ai', error);
+    throw error;
+  }
+}
+
+/** A small question, to know that a model answers. */
+export const tryOther = (model: string) => reach(model, 'أجب بكلمة واحدة.', [{ role: 'user', content: 'قل: جاهز' }]);
+
+const PROBE_MS = 30 * 60_000;
+const QUIET_MS = 6 * 3_600_000;
+
+/** Tries the chosen model when nobody has asked it for six hours, or while it is failing, so a stop and a recovery are noticed without a visitor. */
+export async function probeOther(now = Date.now()): Promise<void> {
+  const model = otherModel();
+  const last = signal('platform-ai');
+  if (!model || (!failing(last) && last.lastOk && now - Date.parse(last.lastOk) < QUIET_MS)) return;
+  try {
+    await tryOther(model);
+    delete state.justice.ask.otherFailure;
+  } catch (error) {
+    state.justice.ask.otherFailure = { at: new Date(now).toISOString(), why: (error as Error).message };
+  }
+  save();
+}
+
+export function startPlatformProbe(): void {
+  setTimeout(() => void probeOther(), 30_000).unref();
+  setInterval(() => void probeOther(), PROBE_MS).unref();
+}
+
 /** The other model's answer; null when it failed, for Claude to answer instead. */
 async function askOther(model: string, messages: MessageParam[], now: Date): Promise<string | null> {
   try {
-    const answer = await otherAnswer(model, SYSTEM, messages);
+    const answer = await reach(model, SYSTEM, messages);
     const use = otherUse(now);
     state.justice.ask.other = { month: use.month, questions: use.questions + 1, input: use.input + answer.input, output: use.output + answer.output };
     delete state.justice.ask.otherFailure;

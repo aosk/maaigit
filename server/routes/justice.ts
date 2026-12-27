@@ -1,10 +1,10 @@
 import express, { Router, type RequestHandler } from 'express';
 import type { JusticeView } from '../../shared/types.js';
 import { botOnline } from '../bot.js';
-import { askReady, askSpend, otherUse } from '../justice/ask.js';
+import { askReady, askSpend, otherUse, tryOther } from '../justice/ask.js';
 import { filesStatus, installZip } from '../justice/files.js';
 import { JusticeInputError, addPerson, endSessions, isActive, removePerson, updatePerson } from '../justice/people.js';
-import { models, otherAnswer, provider } from '../justice/provider.js';
+import { models, provider } from '../justice/provider.js';
 import { audit, save, state } from '../store.js';
 import { normalizePhone } from '../teams.js';
 import { whatsappConfigured } from '../whatsapp.js';
@@ -78,7 +78,7 @@ justiceAdmin.put('/admin/justice/answerer', wrap(async (req, res) => {
   const asked = (req.body as { model?: unknown } | null)?.model;
   const model = typeof asked === 'string' ? asked.trim() : '';
   if ((asked !== '' && !model) || model.length > 120) throw new HttpError(400, 'Choose a model.');
-  if (model) await otherAnswer(model, 'أجب بكلمة واحدة.', [{ role: 'user', content: 'قل: جاهز' }]).catch((error: Error) => { throw new HttpError(502, `Not changed. ${error.message}`); });
+  if (model) await tryOther(model).catch((error: Error) => { throw new HttpError(502, `Not changed. ${error.message}`); });
   if (model) state.justice.ask.model = model;
   else delete state.justice.ask.model;
   delete state.justice.ask.otherFailure;

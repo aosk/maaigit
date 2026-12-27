@@ -3,7 +3,7 @@
  * memory for the health check. A leaf module: anything can report here without import cycles.
  */
 
-export type Signal = 'claude' | 'storage' | 'gmail' | 'replies' | 'push';
+export type Signal = 'claude' | 'storage' | 'gmail' | 'replies' | 'push' | 'platform-ai';
 
 export interface SignalState {
   lastOk?: string;

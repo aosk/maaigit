@@ -4,7 +4,9 @@ vi.mock('../ai/claude.js', async (original) => ({ ...(await original<typeof impo
 
 import { create } from '../ai/claude';
 import { state } from '../store';
-import { ask, askReady } from './ask';
+import { healthReport } from '../health';
+import { resetSignals, signal } from '../signals';
+import { ask, askReady, probeOther } from './ask';
 import { models, provider } from './provider';
 
 const KEY = 'xai-test-key';
@@ -15,6 +17,7 @@ let answer: (url: string) => { status: number; body: unknown };
 
 beforeEach(() => {
   calls.length = 0;
+  resetSignals();
   process.env.JUSTICE_AI_KEY = KEY;
   delete process.env.JUSTICE_AI_URL;
   state.usageLog = [];
@@ -111,6 +114,31 @@ describe('«افهم العدل» on another model', () => {
     };
     expect(await ask(person, question)).toBe('من غيره');
     expect(calls[1].body).not.toHaveProperty('max_completion_tokens');
+  });
+  it('is watched: its stop and its recovery show in the health check, with no visitor asking', async () => {
+    const check = () => healthReport().checks.find((c) => c.id === 'platform-ai')!;
+    await probeOther();
+    expect(check()).toMatchObject({ status: 'ok', detail: expect.stringContaining('grok-x (xAI (Grok))') });
+    await probeOther(); // asked just now: left alone
+    expect(calls.length).toBe(1);
+    const good = answer;
+    answer = () => ({ status: 403, body: { error: { message: 'Public access is disabled' } } });
+    await probeOther(Date.now() + 7 * 3_600_000);
+    expect(check()).toMatchObject({ status: 'fail', detail: expect.stringContaining('Public access is disabled'), fix: expect.stringContaining('network rules') });
+    expect(state.justice.ask.otherFailure?.why).toContain('403');
+    answer = good;
+    await new Promise((r) => setTimeout(r, 5));
+    await probeOther();
+    expect(signal('platform-ai').failures).toBe(1);
+    expect(check().status).toBe('ok');
+    expect(state.justice.ask.otherFailure).toBeUndefined();
+    delete process.env.JUSTICE_AI_KEY;
+    expect(check().status).toBe('fail');
+    delete state.justice.ask.model;
+    expect(check().status).toBe('off');
+    calls.length = 0;
+    await probeOther();
+    expect(calls).toEqual([]);
   });
   it('is Claude again once the key is taken away', async () => {
     delete process.env.JUSTICE_AI_KEY;
