@@ -394,6 +394,8 @@ export interface StatusInfo {
 /** What a Claude request was for, so token use can be split by feature. */
 export type UsagePurpose =
   | 'chat'
+  /** The cheap first pass that picks which chat tools to offer this turn (see server/ai/route.ts). */
+  | 'chat-route'
   | 'briefing'
   | 'email-digest'
   | 'email-draft'

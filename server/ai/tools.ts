@@ -684,6 +684,32 @@ const SPECS: Record<string, ToolSpec<any>> = { read_email, search_email, read_wh
 // back as a tool error, so nothing downstream relies on strict conformance.
 export const tools: Tool[] = Object.entries(SPECS).map(([name, spec]) => ({ name, ...spec.definition }));
 
+/**
+ * The tools grouped by the kind of request they serve. The chat offers only the groups a cheap first pass judges
+ * relevant to the user's message (see server/ai/route.ts), so a turn carries a handful of tools instead of all of
+ * them: a smaller prompt, and room to grow as tools are added. Every tool belongs to exactly one group (checked in
+ * the tests); when a tool is added, put it in a group here.
+ */
+export const TOOL_GROUPS = {
+  email: ['read_email', 'search_email', 'propose_email'],
+  whatsapp: ['read_whatsapp', 'propose_whatsapp'],
+  asana: ['read_asana_task', 'propose_asana_task', 'propose_asana_update'],
+  calendar: ['propose_meeting', 'propose_reminder'],
+  device: ['propose_device_task', 'propose_device_action'],
+  contacts: ['find_contact', 'my_teams', 'add_team', 'add_team_member'],
+  followups: ['create_followup', 'followups_status'],
+  remember: ['propose_remember'],
+} as const satisfies Record<string, readonly string[]>;
+
+export type ToolGroup = keyof typeof TOOL_GROUPS;
+export const GROUP_KEYS = Object.keys(TOOL_GROUPS) as ToolGroup[];
+
+/** The tools for the given groups, in the tools-table order (de-duplicated). An empty list offers no assistant tools. */
+export function toolsForGroups(groups: readonly ToolGroup[]): Tool[] {
+  const want = new Set<string>(groups.flatMap((g) => [...TOOL_GROUPS[g]]));
+  return tools.filter((t) => want.has(t.name));
+}
+
 /** Runs one tool call and returns its result for Claude, plus a short note for the progress list. */
 /** `said` is what the user themselves wrote lately (this message and the few before it): the only words that may name who MAAI writes to. */
 export async function runTool(block: ToolUse, created: Proposal[], said = ''): Promise<{ result: ToolResult; detail?: string }> {

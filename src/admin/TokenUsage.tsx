@@ -2,6 +2,7 @@ import type { UsageDesk, UsagePurpose, UsageRow } from '../../shared/types';
 
 const LABELS: Record<UsagePurpose, string> = {
   chat: 'Assistant chat',
+  'chat-route': 'Assistant chat · tool router',
   briefing: 'Daily briefing',
   'email-digest': 'Email summary',
   'email-draft': 'Reply drafts',

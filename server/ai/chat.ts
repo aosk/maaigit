@@ -1,9 +1,10 @@
 import type { Lang, Proposal } from '../../shared/types.js';
 import { agentEnabled, audit, id, save, state, type Conversation } from '../store.js';
-import { apiErrorMessage, client, stream, textOf, type MessageParam, type OnEvent, type ServerTool, type ToolUse } from './claude.js';
+import { apiErrorMessage, client, stream, textOf, type MessageParam, type OnEvent, type ServerTool, type Tool, type ToolUse } from './claude.js';
 import { config } from '../config.js';
 import { dayTime, refreshContext, withContext } from './context.js';
 import { runTool, tools } from './tools.js';
+import { routeTools } from './route.js';
 import type { Upload } from '../uploads.js';
 import { demoChat } from './demo.js';
 import { aboutTheUser } from '../profile.js';
@@ -223,6 +224,9 @@ async function answer(conversation: Conversation, userText: string, lang: Lang, 
   const quick = spoken || isQuickOrder(userText, files.length);
   // The user's own words: this message and their last few (an answer to "which Ahmed?" comes a message later).
   const said = [...conversation.turns.filter((t) => t.role === 'user').slice(-SAID_TURNS).map((t) => t.text), userText].join('\n');
+  // A cheap first pass picks which tool groups this turn may need, so the chat carries a handful of tools, not all of
+  // them. Null (no key, a failure) falls back to every tool, the behaviour from before the router.
+  const chatTools = (await routeTools(said)) ?? tools;
   // When the first sign of life (thinking or a step) and the first word of the answer reached the app.
   const started = Date.now();
   const timing: Timing = { rounds: [], tools: [] };
@@ -237,7 +241,7 @@ async function answer(conversation: Conversation, userText: string, lang: Lang, 
   try {
     let text: string;
     try {
-      text = await runLoop(lang, messages, created, onEvent, quick, timing, said);
+      text = await runLoop(lang, messages, created, onEvent, quick, timing, said, chatTools);
     } catch (error) {
       // A saved conversation whose reasoning no longer matches its history heals itself: drop the reasoning, ask once more.
       if (!/signature/i.test((error as Error).message ?? '')) throw error;
@@ -246,14 +250,14 @@ async function answer(conversation: Conversation, userText: string, lang: Lang, 
       dropThinking(messages);
       timing.rounds.length = 0;
       timing.tools.length = 0;
-      text = await runLoop(lang, messages, created, onEvent, quick, timing, said);
+      text = await runLoop(lang, messages, created, onEvent, quick, timing, said, chatTools);
     }
     // The files were for this turn only: what is kept is the question and the answer, not the pixels.
     if (files.length) {
       forgetFiles(messages[before]);
       dropThinking(messages, before + 1);
     }
-    console.log(`Assistant: ${Date.now() - started} ms in all (${quick ? 'low' : 'medium'} effort); first sign after ${firstSign} ms, first word after ${firstText || 'no'} ms; ${timing.rounds.length} round(s): ${timing.rounds.join(', ')} ms; tools: ${timing.tools.join(', ') || 'none'}; ${messages.length} messages kept.`);
+    console.log(`Assistant: ${Date.now() - started} ms in all (${quick ? 'low' : 'medium'} effort); first sign after ${firstSign} ms, first word after ${firstText || 'no'} ms; ${timing.rounds.length} round(s): ${timing.rounds.join(', ')} ms; tools: ${timing.tools.join(', ') || 'none'}; ${chatTools.length}/${tools.length} offered; ${messages.length} messages kept.`);
     conversation.announced = [...(conversation.announced ?? []), ...decisions.ids].slice(-200);
     return { text: text || (lang === 'ar' ? 'تم.' : 'Done.'), proposals: created };
   } catch (error) {
@@ -273,7 +277,7 @@ interface Timing {
   tools: string[];
 }
 
-async function runLoop(lang: Lang, messages: MessageParam[], created: Proposal[], onEvent: OnEvent, quick: boolean, timing: Timing = { rounds: [], tools: [] }, said = ''): Promise<string> {
+async function runLoop(lang: Lang, messages: MessageParam[], created: Proposal[], onEvent: OnEvent, quick: boolean, timing: Timing = { rounds: [], tools: [] }, said = '', chatTools: Tool[] = tools): Promise<string> {
   const system = `${SYSTEM}\n\nThe app is currently set to ${lang === 'ar' ? 'Arabic' : 'English'}.`;
   let reply = '';
   // Searching is the one thing done without the user's approval, so it is bounded: five searches a turn in all (not
@@ -283,7 +287,7 @@ async function runLoop(lang: Lang, messages: MessageParam[], created: Proposal[]
   let readOthers = false;
   for (let round = 0; round < MAX_ROUNDS; round++) {
     const search = !readOthers && searches < MAX_SEARCHES ? [{ ...WEB_SEARCH, max_uses: MAX_SEARCHES - searches }] : [];
-    const ask = () => stream({ purpose: 'chat', system, messages, tools: [...tools, ...search], effort: quick ? 'low' : 'medium', maxTokens: 16000 }, onEvent);
+    const ask = () => stream({ purpose: 'chat', system, messages, tools: [...chatTools, ...search], effort: quick ? 'low' : 'medium', maxTokens: 16000 }, onEvent);
     let response: Awaited<ReturnType<typeof ask>>;
     const roundStarted = Date.now();
     try {

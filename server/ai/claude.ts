@@ -331,6 +331,17 @@ export async function shadowCreate(req: Request): Promise<Message> {
   return response;
 }
 
+/**
+ * A quick classification on the cheap model (READER_MODEL): no stand-in, no fall-back to the main model, so it never
+ * turns into a main-model request behind the caller's back. Any failure throws, for the caller to treat as "no answer".
+ * Used by the chat's tool router (see route.ts). Carries no tools of its own.
+ */
+export async function classify(req: Request): Promise<Message> {
+  const response = await api().create({ ...params(req, true), cache_control: EXTRAS.cache_control });
+  recordUsage(req.purpose, response.usage, new Date(), response.model);
+  return response;
+}
+
 /** For the tests: the reader starts over (current web tools, not set aside). */
 export function resetReader(): void {
   readerTools = 'current';

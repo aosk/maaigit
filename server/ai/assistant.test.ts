@@ -174,7 +174,7 @@ describe('getting to the order faster', () => {
     await chat(conversation(), 'find the secret contract', 'en', (e) => { if (e.type === 'step' && e.detail) steps.push(e.detail); });
     log.mockRestore();
     const line = lines.find((l) => l.startsWith('Assistant:'))!;
-    expect(line).toMatch(/Assistant: \d+ ms in all \(low effort\); first sign after \d+ ms, first word after (\d+|no) ms; 2 round\(s\): \d+, \d+ ms; tools: search_email; \d+ messages kept\./);
+    expect(line).toMatch(/Assistant: \d+ ms in all \(low effort\); first sign after \d+ ms, first word after (\d+|no) ms; 2 round\(s\): \d+, \d+ ms; tools: search_email; \d+\/\d+ offered; \d+ messages kept\./);
     expect(line).not.toMatch(/secret|contract/);
     // the finished step says what it found
     expect(steps).toEqual(['contract (1)']);

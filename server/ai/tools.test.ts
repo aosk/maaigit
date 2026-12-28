@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Proposal } from '../../shared/types';
 import { prayersFor } from '../../shared/prayer';
 import { config } from '../config';
-import { runTool, tools } from './tools';
+import { runTool, tools, TOOL_GROUPS, toolsForGroups } from './tools';
 import type { ToolUse } from './claude';
 
 const call = (name: string, input: unknown): ToolUse => ({ type: 'tool_use', id: 't1', name, input });
@@ -11,6 +11,19 @@ describe('assistant tools', () => {
   it('lists every tool, none declared strict (their grammar together exceeds the API limit)', () => {
     expect(tools.map((t) => t.name).sort()).toEqual(['add_team', 'add_team_member', 'create_followup', 'find_contact', 'followups_status', 'my_teams', 'propose_asana_task', 'propose_asana_update', 'propose_device_action', 'propose_device_task', 'propose_email', 'propose_meeting', 'propose_remember', 'propose_reminder', 'propose_whatsapp', 'read_asana_task', 'read_email', 'read_whatsapp', 'search_email']);
     expect(tools.every((t) => !t.strict)).toBe(true);
+  });
+
+  it('puts every tool in exactly one router group', () => {
+    const grouped = Object.values(TOOL_GROUPS).flat();
+    expect(grouped.slice().sort()).toEqual(tools.map((t) => t.name).sort());
+    expect(new Set(grouped).size).toBe(grouped.length);
+  });
+
+  it('offers only the chosen groups, in the tools-table order, de-duplicated', () => {
+    const picked = toolsForGroups(['email', 'calendar']);
+    expect(picked.map((t) => t.name)).toEqual(['read_email', 'search_email', 'propose_email', 'propose_meeting', 'propose_reminder']);
+    expect(toolsForGroups([])).toEqual([]);
+    expect(toolsForGroups(['email', 'email']).map((t) => t.name)).toEqual(['read_email', 'search_email', 'propose_email']);
   });
 
   it('turns a meeting into a pending card, dropping times during a prayer', async () => {
