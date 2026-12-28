@@ -172,6 +172,12 @@ deviceApi.post('/alert', wrap(async (req, res) => {
   res.json({ sent });
 }));
 
+/** The alert number, for the one thing the bot must say without MAAI: that MAAI itself stopped answering. */
+deviceApi.get('/owner', wrap((_req, res) => {
+  seen();
+  res.json({ alertPhone: state.teamSettings.alertPhone ?? '' });
+}));
+
 /** For the bot's own screen: the markets, the other site and MAAI's health (see board.ts for what is left out). */
 deviceApi.get(
   '/board',

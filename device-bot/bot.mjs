@@ -68,7 +68,7 @@ const XAI_BASE = (process.env.XAI_BASE_URL || 'https://api.x.ai/v1').replace(/\/
 const SYNC_MS = Math.max(5, Number(process.env.SYNC_MINUTES) || 60) * 60_000;
 const DEVICE = 'WhatsApp bot';
 /** Shown in MAAI's server log, so it is clear which copy of the bot is running. */
-const VERSION = '2026-12-29a';
+const VERSION = '2026-12-29b';
 if (!/^https:\/\//.test(BASE) && !/^http:\/\/localhost(:\d+)?\//.test(BASE)) {
   const found = fs.readdirSync(HERE).filter((f) => f.startsWith('.env'));
   const where = !envUsed
@@ -1555,6 +1555,7 @@ function startPanel(actions) {
       if (!screenLock.locked() || Date.now() - seenAt < 90_000 || /^(off|no|false|0)$/i.test(process.env.PANEL_OPEN ?? '')) return;
       seenAt = Date.now();
       log('The frozen panel was closed: opening it again.');
+      void actions.alert?.({ kind: 'status', tone: 'warn', items: ['شاشة المراقبة المجمّدة انقفلت، وفتحتها من جديد'] });
       openPanel(`http://127.0.0.1:${port}`);
     }, 15_000).unref();
   });
@@ -1610,6 +1611,41 @@ function tellOwner(body) {
     },
   );
 }
+/**
+ * MAAI itself not answering cannot be told through MAAI. The bot keeps the alert number (asked of MAAI, held in
+ * memory only) and, after five minutes without an answer (an update of MAAI takes one or two), says so on WhatsApp
+ * by itself; and says when MAAI answers again.
+ */
+let ownerPhone = '';
+let maaiDownTold = false;
+const askOwner = () => askMaai('GET', '/owner').then((r) => { ownerPhone = /^\d{8,15}$/.test(String(r?.alertPhone ?? '')) ? String(r.alertPhone) : ''; }, () => {});
+setTimeout(askOwner, 15_000).unref();
+setInterval(askOwner, 3_600_000).unref();
+async function sayDirect(text) {
+  if (!ownerPhone || panel.wa !== 'ready' || /^(off|no|false|0)$/i.test(process.env.ALERTS ?? '')) return false;
+  const target = chatOf[ownerPhone] || `${ownerPhone}@c.us`;
+  try {
+    rememberSent(target, text);
+    await typeLikeAPerson(target, text);
+    await withTimeout(wa.sendMessage(target, text), 60_000, 'sending an alert').finally(() => typing.stop(target));
+    log('Told you on WhatsApp directly (MAAI is not answering, or is back).');
+    return true;
+  } catch (error) {
+    log(`Could not send an alert on WhatsApp directly (${why(error)}).`);
+    return false;
+  }
+}
+const oneOf = (list) => list[Math.floor(Math.random() * list.length)];
+async function watchMaai(now) {
+  const quiet = now - Math.max(panel.maaiAt, panel.startedAt);
+  if (!maaiDownTold && panel.maaiError && quiet > 5 * 60_000) {
+    maaiDownTold = true; // said once, even when it could not be sent: the next word is "back"
+    await sayDirect(`🔴 ${oneOf(['معي ما يرد', 'خادم معي واقف', 'الاتصال بمعي مقطوع'])} من ${Math.round(quiet / 60_000)} دقايق. ${oneOf(['الرسائل تنتظر عندي لين يرجع.', 'أحتفظ بالرسائل وأرسلها أول ما يرجع.'])}`);
+  } else if (maaiDownTold && !panel.maaiError && now - panel.maaiAt < 60_000) {
+    maaiDownTold = false;
+    await sayDirect(`🟢 ${oneOf(['رجع معي يرد', 'معي رجع يشتغل', 'رجع الاتصال بمعي'])}.`);
+  }
+}
 /** The first time this arrives on a computer, one test alert goes out by itself, so the user sees the way works. */
 const TEST_MARK = path.join(HERE, '.alert-test');
 let testTried = false;
@@ -1639,6 +1675,7 @@ setInterval(() => {
       testTried = true;
       void tellOwner({ kind: 'test' }).then((ok) => ok && writePrivate(TEST_MARK, VERSION));
     }
+    void watchMaai(now);
     const status = alertWatch(alertsOf(state, { now, down: false, online: true, battery: power }), now);
     if (status) void tellOwner(status);
     for (const l of panel.lines) {

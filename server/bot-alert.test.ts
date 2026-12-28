@@ -4,7 +4,7 @@ vi.hoisted(() => {
   Object.assign(process.env, { MAAI_DATA_DIR: '/tmp/claude-0/bot-alert-data', MAAI_DATA_FILE: '/tmp/claude-0/bot-alert-data/store.json', MAAI_PASSWORD: 'bot-alert-pass' });
 });
 import { createKey } from './bot';
-import { type BotAlert, botAlertText, readBotAlert, resetBotAlerts, tellBotAlert } from './bot-alert';
+import { type BotAlert, botAlertText, readBotAlert, resetBotAlerts, tellBotAlert, watchBotAway } from './bot-alert';
 import { resetBotLimits } from './routes/bot';
 import { listen, raw } from './security/helpers';
 import { createInnerApp, createOnlineSite } from './site';
@@ -89,10 +89,42 @@ describe('alerts from the bot panel to the alert number', () => {
     const post = (body: unknown, auth?: string) => raw(site.port, 'POST', '/bot/v1/alert', { headers: auth ? { authorization: `Bearer ${auth}` } : {}, body: JSON.stringify(body) });
     expect((await post({ kind: 'pin', count: 3 })).status).toBe(401);
     expect((await post({ kind: 'nonsense' }, key)).status).toBe(400);
+    // The alert number, for the notice the bot sends by itself when MAAI is the thing that is down.
+    const owner = (auth?: string) => raw(site.port, 'GET', '/bot/v1/owner', { headers: auth ? { authorization: `Bearer ${auth}` } : {} });
+    expect((await owner()).status).toBe(401);
+    expect((await owner(key)).json()).toEqual({ alertPhone: '966500000001' });
     expect((await post({ kind: 'test' }, key)).json()).toEqual({ sent: 'whatsapp' });
     const ok = await post({ kind: 'pin', count: 4 }, key);
     expect(ok.status).toBe(200);
     expect(ok.json()).toEqual({ sent: 'whatsapp' });
     expect(sent()).toHaveLength(2);
+  });
+
+  it('notices by itself that the computer went silent, and says when it is back', async () => {
+    const first = () => 0;
+    const up = NOW - 3_600_000;
+    state.bot.lastSeen = new Date(NOW).toISOString();
+    expect(await watchBotAway(NOW + 60_000, up, first)).toBeUndefined();
+    // Three minutes without a word: the phones are told (WhatsApp goes through that computer), once.
+    expect(await watchBotAway(NOW + 200_000, up, first)).toBe('away');
+    expect(state.alerts.map((a) => a.body).join()).toContain('انقطع');
+    expect(sent()).toHaveLength(0);
+    expect(await watchBotAway(NOW + 400_000, up, first)).toBeUndefined();
+    // Heard again: said on WhatsApp, with how long it was away.
+    state.bot.lastSeen = new Date(NOW + 600_000).toISOString();
+    expect(await watchBotAway(NOW + 610_000, up, first)).toBe('back');
+    expect(sent()).toHaveLength(1);
+    expect(sent()[0].text).toMatch(/^🟢 رجع الكمبيوتر.*١٠ دقايق\.$/);
+    expect(await watchBotAway(NOW + 640_000, up, first)).toBeUndefined();
+  });
+
+  it('does not take an update of MAAI for a silent computer, nor a bot that never connected', async () => {
+    state.bot.lastSeen = new Date(NOW - 10 * 60_000).toISOString();
+    // The server itself started a minute ago: the silence is counted from then.
+    expect(await watchBotAway(NOW, NOW - 60_000)).toBeUndefined();
+    expect(await watchBotAway(NOW + 3 * 60_000, NOW - 60_000)).toBe('away');
+    resetBotAlerts();
+    state.bot = { commands: [] };
+    expect(await watchBotAway(NOW + 3_600_000, NOW - 3_600_000)).toBeUndefined();
   });
 });

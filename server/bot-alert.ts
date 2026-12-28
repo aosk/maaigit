@@ -70,6 +70,7 @@ let sentAt: number[] = [];
 /** For the tests. */
 export function resetBotAlerts(): void {
   sentAt = [];
+  awayFrom = undefined;
 }
 
 export async function tellBotAlert(body: unknown, now = Date.now()): Promise<'whatsapp' | 'push' | 'held' | 'refused'> {
@@ -88,4 +89,43 @@ export async function tellBotAlert(body: unknown, now = Date.now()): Promise<'wh
   console.log(`Bot alert (${alert.kind}) sent to the phones as a push`);
   await alertWhatsAppApproval(text, { ar: 'تنبيه من مكتب معي', en: 'Alert from the MAAI desk' });
   return 'push';
+}
+
+/**
+ * A computer with no network, no power or a closed lid cannot say so itself: MAAI notices that the bot stopped
+ * asking (it asks every half minute) and tells the phones as a push, since WhatsApp goes through that computer.
+ * The silence is counted from when this server started at the earliest, so an update of MAAI is not taken for one.
+ * When the bot is heard again, that is said on WhatsApp, with how long it was away.
+ */
+const AWAY_MS = 3 * 60_000;
+const STARTED = Date.now();
+/** When the bot was last heard before the silence the user was told about; undefined while nothing is told. */
+let awayFrom: number | undefined;
+
+export async function watchBotAway(now = Date.now(), up = STARTED, random: Random = randomInt): Promise<'away' | 'back' | undefined> {
+  const last = Date.parse(state.bot.lastSeen ?? '');
+  if (!botConnected() || !Number.isFinite(last)) return undefined;
+  const clock = new Intl.DateTimeFormat('ar-SA', { timeZone: 'Asia/Riyadh', hour: 'numeric', minute: '2-digit' }).format(new Date(now));
+  if (awayFrom === undefined) {
+    if (now - Math.max(last, up) < AWAY_MS) return undefined;
+    awayFrom = last;
+    const text = `📡 ${pick(['الكمبيوتر انقطع عن معي', 'ما عاد يوصلنا شي من كمبيوتر البوت', 'بوت الواتساب سكت'], random)} (${clock}). ${pick(['شيّك على الشبكة أو الكهرباء أو إن الجهاز مطفي.', 'ممكن الشبكة أو الكهرباء أو الجهاز نام.'], random)} الواتساب ما يرد لين يرجع.`;
+    console.log('Device bot went silent: told the phones');
+    await alertWhatsAppApproval(text, { ar: 'الكمبيوتر انقطع', en: 'The computer went silent' });
+    return 'away';
+  }
+  if (last <= awayFrom) return undefined;
+  const minutes = Math.max(1, Math.round((last - awayFrom) / 60_000));
+  awayFrom = undefined;
+  const text = `🟢 ${pick(['رجع الكمبيوتر واتصل بمعي', 'الكمبيوتر رجع يشتغل', 'رجع بوت الواتساب'], random)} (${clock})، ${pick(['كان مقطوع', 'غاب', 'انقطع'], random)} ${minutes.toLocaleString('ar-SA')} ${minutes > 10 ? 'دقيقة' : minutes > 2 ? 'دقايق' : minutes === 2 ? 'دقيقتين' : 'دقيقة'}.`.replace('٢ دقيقتين', 'دقيقتين').replace('١ دقيقة', 'دقيقة');
+  console.log(`Device bot is back after ${minutes} min`);
+  const to = state.teamSettings.alertPhone;
+  if (to) queueCommand({ kind: 'reply', phone: to, toName: '', text, automatic: true, tag: 'self' }, now);
+  else await alertWhatsAppApproval(text, { ar: 'رجع الكمبيوتر', en: 'The computer is back' });
+  return 'back';
+}
+
+/** Looks every half minute. */
+export function startBotAwayWatch(): void {
+  setInterval(() => void watchBotAway().catch(() => {}), 30_000).unref();
 }
