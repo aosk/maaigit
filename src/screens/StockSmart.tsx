@@ -60,7 +60,12 @@ export function StockSmart() {
       return 'sa';
     }
   });
-  setTradingMarket(market);
+  // Point the API's default desk at the one on screen — on commit, not during render: a render that React throws away
+  // (StrictMode, a concurrent re-render) must not leave the shared default pointing at a desk that was never shown,
+  // where an action from the desk still mounted would act on the wrong market.
+  useEffect(() => {
+    setTradingMarket(market);
+  }, [market]);
   // The desk on screen right now. A reply that was on its way for another desk (a poll, a retry, a slow action)
   // is dropped: shown under the wrong desk, its Stop, limits and LIVE buttons would act on the desk selected.
   const showing = useRef(market);

@@ -110,7 +110,9 @@ export function Admin() {
   // The keys are read on every visit: the menu's badge counts the ones to renew.
   const [keyList, setKeyList] = useState<ApiKeyView[] | null>(null);
   useEffect(() => {
-    api.adminKeys().then(setKeyList).catch(() => setKeyList([]));
+    // Keep the last known list on a transient error instead of wiping it to empty, which would hide keys that are due
+    // to renew (the menu badge counts them) and tell the user there are none.
+    api.adminKeys().then(setKeyList).catch(() => {});
   }, [section]);
   useEffect(() => {
     if (section !== '' && section !== 'usage') return;
