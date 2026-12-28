@@ -111,6 +111,18 @@ async function ask(method: string, url: string, body?: unknown, background = fal
 const restartingMessage = () =>
   document.documentElement.lang === 'ar' ? '«معي» يُعاد تشغيله بعد تحديث. جرّب بعد دقيقة.' : 'MAAI is restarting after an update. Try again in a minute.';
 
+/**
+ * Turns a failed raw-body fetch (uploads and contacts — the few calls that cannot go through `ask`) into the same
+ * thrown error `ask` would: the friendly "restarting" message on a 502/503/504, the Face ID lock event on a locked
+ * 401, else the server's own error or the fallback. Keeps these calls in step with every other one.
+ */
+async function rawFailure(res: Response, fallback: string): Promise<never> {
+  if (RESTARTING.has(res.status)) throw new Error(restartingMessage());
+  const data = (await res.json().catch(() => ({}))) as { error?: string; kind?: string; face?: boolean };
+  if (res.status === 401 && data.error === 'locked') window.dispatchEvent(new CustomEvent(LOCKED_EVENT, { detail: { kind: data.kind, face: data.face === true } }));
+  throw new Error(data.error ?? fallback);
+}
+
 /** Which «أسهمي» desk the trading calls work on: Tadawul, or the US (chosen on the screen). */
 export type TradingMarket = 'sa' | 'us' | 'crypto';
 let tradingMarket: TradingMarket = 'sa';
@@ -209,11 +221,7 @@ export const api = {
   /** Uploads a photo or PDF for the assistant; answers with the id to attach to the next message. */
   upload: async (file: Blob, name: string): Promise<UploadInfo> => {
     const res = await acting(fetch('/api/uploads', { method: 'POST', headers: { 'Content-Type': file.type || 'application/octet-stream', 'X-Filename': encodeURIComponent(name) }, body: file }));
-    if (!res.ok) {
-      const data = (await res.json().catch(() => ({}))) as { error?: string; kind?: string; face?: boolean };
-      if (res.status === 401 && data.error === 'locked') window.dispatchEvent(new CustomEvent(LOCKED_EVENT, { detail: { kind: data.kind, face: data.face === true } }));
-      throw new Error(data.error ?? `Upload failed (${res.status})`);
-    }
+    if (!res.ok) await rawFailure(res, `Upload failed (${res.status})`);
     return (await res.json()) as UploadInfo;
   },
   /** Streams MAAI's progress (thinking, steps, reply text) and resolves with the final reply. `signal` abandons it (the screen was left). */
@@ -224,7 +232,9 @@ export const api = {
     const res = await acting(fetch(`/api/chat/hear?lang=${lang}`, { method: 'POST', headers: { 'Content-Type': 'audio/wav' }, body: audio, signal: AbortSignal.timeout(60_000) }));
     const data = (await res.json().catch(() => ({}))) as { text?: string; error?: string; why?: string; kind?: string; face?: boolean };
     if (res.status === 401 && data.error === 'locked') window.dispatchEvent(new CustomEvent(LOCKED_EVENT, { detail: { kind: data.kind, face: data.face === true } }));
-    if (!res.ok || !data.text) throw new Error(data.why ?? (res.status === 401 ? 'locked' : 'error'));
+    // A code, not a sentence: the screen words it, and falls back to the phone's recogniser on some. MAAI itself answers
+    // 503 with its reason (the computer is away); the same status without one is the host, while MAAI restarts.
+    if (!res.ok || !data.text) throw new Error(data.why ?? (res.status === 401 ? 'locked' : RESTARTING.has(res.status) ? 'restarting' : 'error'));
     return data.text;
   },
   contacts: () => call<ContactCount>('GET', '/contacts'),
@@ -253,11 +263,7 @@ export const api = {
   /** The cards were read from the file in the browser; only names, numbers, emails and companies are sent. */
   importContacts: async (cards: AddressCard[]): Promise<ContactCount> => {
     const res = await acting(fetch('/api/contacts/import', { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify(cards) }));
-    if (!res.ok) {
-      const data = (await res.json().catch(() => ({}))) as { error?: string; kind?: string; face?: boolean };
-      if (res.status === 401 && data.error === 'locked') window.dispatchEvent(new CustomEvent(LOCKED_EVENT, { detail: { kind: data.kind, face: data.face === true } }));
-      throw new Error(data.error ?? `Import failed (${res.status})`);
-    }
+    if (!res.ok) await rawFailure(res, `Import failed (${res.status})`);
     return (await res.json()) as ContactCount;
   },
   clearContacts: () => call<ContactCount>('DELETE', '/contacts'),
