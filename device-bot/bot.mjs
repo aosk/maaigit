@@ -68,7 +68,7 @@ const XAI_BASE = (process.env.XAI_BASE_URL || 'https://api.x.ai/v1').replace(/\/
 const SYNC_MS = Math.max(5, Number(process.env.SYNC_MINUTES) || 60) * 60_000;
 const DEVICE = 'WhatsApp bot';
 /** Shown in MAAI's server log, so it is clear which copy of the bot is running. */
-const VERSION = '2026-12-28e';
+const VERSION = '2026-12-29a';
 if (!/^https:\/\//.test(BASE) && !/^http:\/\/localhost(:\d+)?\//.test(BASE)) {
   const found = fs.readdirSync(HERE).filter((f) => f.startsWith('.env'));
   const where = !envUsed
@@ -262,24 +262,18 @@ const PANEL_PAGE = String.raw`<!doctype html>
 <link rel="apple-touch-icon" href="/icon-192.png">
 <meta name="theme-color" content="#204c33">
 <style>
-:root {
-  --bg: #f3f5f4; --panel: #ffffff; --panel2: #f9fafb; --line: #e5e7eb; --ink: #161616; --soft: #4d5761; --brand: #204c33; --mint: #1b8354; --tint: #1b8354; --tint-text: #1b8354; --tint-soft: #f3fcf6; --on-tint: #ffffff;
-  --tech: #0e7490; --tech-soft: #e0f6fa; --task: #b54708; --task-soft: #fffaeb; --mail: #b42318; --mail-soft: #fef3f2; --chat: #067647; --chat-soft: #ecfdf3; --rem: #6d28d9; --rem-soft: #f4f0ff;
-  --in: #0e7490; --out: #067647; --voice: #6d28d9; --maai: #1b8354; --wa: #067647; --update: #175cd3; --other: #6c737f; --good: #079455; --warn: #b54708; --bad: #d92d20;
-}
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #0e1411; --panel: #18201b; --panel2: #121915; --line: #2a332d; --ink: #f3f4f6; --soft: #b3bac2; --mint: #54c08a; --tint: #54c08a; --tint-text: #6fd29d; --tint-soft: #15301f; --on-tint: #0b2a1b;
-    --tech: #67e8f9; --tech-soft: #0c2f38; --task: #fdb022; --task-soft: #3a2a0c; --mail: #fda29b; --mail-soft: #44141f; --chat: #75e0a7; --chat-soft: #123222; --rem: #c4a6ff; --rem-soft: #2a1d4a;
-    --in: #67e8f9; --out: #75e0a7; --voice: #c4a6ff; --maai: #54c08a; --wa: #75e0a7; --update: #84caff; --other: #9da4ae; --good: #47cd89; --warn: #fdb022; --bad: #f97066;
-  }
+/* One look for every view: the navy of the agents' design, each agent in its own colour. */
+:root { color-scheme: dark;
+  --bg: #080c16; --panel: #0e1524; --panel2: #121a2c; --line: #222c40; --ink: #f3f6ff; --soft: #97a6c1; --brand: #66f1d2; --mint: #66f1d2; --tint: #66f1d2; --tint-text: #66f1d2; --tint-soft: #0f2c33; --on-tint: #06241f;
+  --tech: #5fdffc; --tech-soft: #0c2a3a; --task: #ffb963; --task-soft: #33240f; --mail: #ff829f; --mail-soft: #3a1524; --chat: #61edab; --chat-soft: #0e2f26; --rem: #ae90ff; --rem-soft: #231c44;
+  --in: #5fdffc; --out: #61edab; --voice: #ae90ff; --maai: #66f1d2; --wa: #61edab; --update: #89acff; --other: #97a6c1; --good: #61edab; --warn: #ffb963; --bad: #ff6b81;
 }
 * { box-sizing: border-box; }
 html, body { height: 100%; }
 body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.5 'IBM Plex Sans Arabic', system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif; display: grid; grid-template-rows: auto auto auto 1fr; overflow: hidden; }
-button { font: inherit; font-weight: 600; min-height: 38px; padding: 0 14px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel2); color: var(--ink); cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+button { font: inherit; font-weight: 600; min-height: 38px; padding: 0 14px; border-radius: 11px; border: 1px solid var(--line); background: var(--panel2); color: var(--ink); cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
 button:hover { border-color: var(--mint); }
-button.primary { background: var(--brand); border-color: var(--brand); color: #fff; }
+button.primary { background: var(--brand); border-color: var(--brand); color: var(--on-tint); }
 button:disabled { opacity: 0.45; cursor: default; }
 button:focus-visible, input:focus-visible, .desk:focus-visible { outline: 3px solid var(--mint); outline-offset: 2px; }
 header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 16px; background: var(--panel); border-bottom: 1px solid var(--line); }
@@ -293,7 +287,7 @@ header .spacer { flex: 1; }
 .led.good { background: var(--good); box-shadow: 0 0 8px var(--good); } .led.warn { background: var(--warn); box-shadow: 0 0 8px var(--warn); } .led.bad { background: var(--bad); box-shadow: 0 0 8px var(--bad); animation: blink 1s infinite; }
 @keyframes blink { 50% { opacity: 0.3; } }
 main { min-height: 0; display: grid; gap: 12px; padding: 12px; grid-template-columns: minmax(0, 1fr) minmax(300px, 380px); grid-template-rows: minmax(0, 1fr); grid-template-areas: "office side"; }
-.box { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+.box { background: var(--panel); border: 1px solid var(--line); border-radius: 20px; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
 .box > h2 { margin: 0; padding: 10px 14px 0; font-size: 13px; color: var(--soft); font-weight: 600; display: flex; align-items: center; gap: 8px; }
 #side { grid-area: side; display: flex; flex-direction: column; gap: 10px; min-height: 0; overflow: auto; }
 #side > * { flex: none; }
@@ -377,22 +371,30 @@ body.locked main { grid-template-columns: minmax(0, 1fr) 300px; grid-template-ar
 @keyframes dash { to { stroke-dashoffset: -22; } }
 .core { transform-box: fill-box; transform-origin: center; } .ob.awake .core { animation: breathe 2.6s ease-in-out infinite; }
 @keyframes breathe { 50% { transform: scale(1.12); } }
-.me-dot { fill: var(--tint); } .me { font-size: 14px; font-weight: 700; fill: var(--on-tint); text-anchor: middle; }
-.ob:not(.awake) .core { opacity: .3; } .ob:not(.awake) .me-dot { fill: var(--soft); } .ob:not(.awake) .route { stroke: var(--soft); }
+.me { font-size: 13px; font-weight: 700; fill: var(--tint-text); text-anchor: middle; paint-order: stroke; stroke: var(--bg); stroke-width: 4px; stroke-linejoin: round; }
+.ob:not(.awake) .core { opacity: .3; } .ob:not(.awake) .route { stroke: var(--soft); }
 .nd, .cap { cursor: pointer; outline: none; }
-.nd .ring { stroke-width: 1.3; } .nd .halo, .cap .halo, .nd .spin { opacity: 0; transition: opacity .35s; } .nd .spin { fill: none; stroke-width: 1.3; stroke-dasharray: 3 6; transform-box: fill-box; transform-origin: center; }
-.nd.hot .halo, .cap.hot .halo { opacity: .45; } .nd.hot .ring, .cap.hot .body { stroke-width: 2.6; } .nd.hot .spin { opacity: 1; animation: spin 5s linear infinite; }
+.nd .ring { stroke-width: 1.6; opacity: 0; } .nd .halo, .cap .halo, .nd .spin { opacity: 0; transition: opacity .35s; } .nd .spin { fill: none; stroke-width: 1.3; stroke-dasharray: 3 6; transform-box: fill-box; transform-origin: center; }
+.nd.hot .halo, .cap.hot .halo { opacity: .5; } .cap.hot .body { stroke-width: 2.6; } .nd.hot .spin { opacity: 1; animation: spin 5s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .nd.idle { opacity: .5; } .nd.sleep, .cap.sleep { opacity: .65; filter: grayscale(1); }
 .nd .flag { display: none; } .nd.bad .flag { display: inline; }
-.nd:focus-visible .ring, .cap:focus-visible .body { stroke: var(--ink) !important; stroke-width: 3; }
+.nd:focus-visible .ring, .cap:focus-visible .body { stroke: var(--ink) !important; stroke-width: 3; opacity: 1; }
+/* Each agent is a small robot in its own colour; «معي» in the middle is a voice inside a ball. */
+.bob { animation: bob 4s ease-in-out infinite; } @keyframes bob { 50% { transform: translateY(-3px); } } .nd.idle .bob, .nd.sleep .bob { animation: none; }
+.eye { transform-box: fill-box; transform-origin: center; animation: blink 5s infinite; } @keyframes blink { 46%, 51% { transform: scaleY(1); } 49% { transform: scaleY(.08); } }
+.nd.hot .eye { animation-duration: 2s; } .nd.sleep .eye { animation: none; transform: scaleY(.15); }
+.turn { transform-origin: 50px 50px; animation: spin 16s linear infinite; } .wave path { transform-box: fill-box; transform-origin: center; }
+.ob.busy .wave path { animation: wave .7s ease-in-out infinite alternate; } .ob.busy .wave path:nth-child(even) { animation-delay: -.35s; } @keyframes wave { to { transform: scaleY(.45); } }
+.ob:not(.awake) .me-orb { opacity: .45; filter: grayscale(1); } .ob:not(.awake) .turn { animation: none; }
+#scene { background: radial-gradient(ellipse at center, rgba(20,51,83,.34), transparent 65%), radial-gradient(ellipse at 85% 22%, rgba(52,38,120,.2), transparent 50%); border-radius: 16px; }
 .nd .lbl { font-size: 13px; font-weight: 600; fill: var(--ink); text-anchor: middle; paint-order: stroke; stroke: var(--panel); stroke-width: 4px; stroke-linejoin: round; }
 .cap .body { stroke-width: 1.3; } .cap .ttl { font-size: 14.5px; font-weight: 700; fill: var(--ink); text-anchor: end; } .cap .csub { font-size: 11.5px; fill: var(--soft); text-anchor: end; } .cap .tag { font-size: 11.5px; font-weight: 700; fill: var(--panel); text-anchor: middle; }
 .bridge { fill: none; stroke: var(--line); stroke-width: 2.4; stroke-dasharray: 2 6; } .bridge.flow { stroke: var(--tint); animation: dash 1.2s linear infinite; }
 #hub text { text-anchor: middle; font-size: 12.5px; font-weight: 700; fill: var(--tint-text); paint-order: stroke; stroke: var(--panel); stroke-width: 5px; } #hub.bad text { fill: var(--bad); } #hub .rim { fill: var(--panel); stroke: var(--tint); stroke-width: 1.6; } #hub.bad .rim { stroke: var(--bad); }
 #hub, .spark { pointer-events: none; } .spark circle:last-child { fill: #fff; }
 .now { display: flex; gap: 10px; align-items: flex-start; border-radius: 12px; padding: 8px 12px; font-size: 13px; line-height: 1.5; min-height: 57px; max-height: 57px; overflow: hidden; background: var(--panel2); overflow-wrap: anywhere; }
-.now svg { flex: none; width: 20px; height: 20px; margin-top: 1px; } .now .w { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; } .now time { color: var(--soft); font-size: 12px; }
+.now svg { flex: none; width: 20px; height: 20px; margin-top: 1px; } .now svg.robot { width: 34px; height: 34px; margin-top: -2px; } .now .w { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; } .now time { color: var(--soft); font-size: 12px; }
 /* The views */
 nav { display: flex; align-items: center; gap: 4px; padding: 0 16px; background: var(--panel); border-bottom: 1px solid var(--line); }
 nav button { border: 0; border-bottom: 3px solid transparent; border-radius: 0; background: transparent; color: var(--soft); min-height: 42px; padding: 0 16px; } nav button[aria-current="page"] { color: var(--tint-text); border-bottom-color: var(--tint); }
@@ -400,7 +402,7 @@ nav .fresh { margin-inline-start: auto; color: var(--soft); font-size: 12px; }
 main[hidden], .view[hidden], [hidden] { display: none !important; }
 .view { min-height: 0; overflow: auto; padding: 14px; display: grid; gap: 12px; align-content: start; }
 .cards { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
-.card { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 20px; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .card h2, .card h3 { margin: 0; font-size: 16px; } .card h3 { font-size: 13px; color: var(--soft); font-weight: 600; }
 .between { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
 .big { font-size: 30px; font-weight: 800; line-height: 1.1; font-variant-numeric: tabular-nums; } .up { color: var(--good); } .down { color: var(--bad); } .dim { color: var(--soft); font-size: 12.5px; }
@@ -409,22 +411,19 @@ main[hidden], .view[hidden], [hidden] { display: none !important; }
 .checks { display: grid; gap: 6px; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); }
 .check { display: grid; grid-template-columns: 8px 1fr auto; gap: 2px 10px; align-items: center; padding: 8px 12px; border-radius: 10px; background: var(--panel2); } .check b { font-weight: 600; } .check small { grid-column: 2 / -1; color: var(--soft); direction: ltr; text-align: left; overflow-wrap: anywhere; }
 .stats { display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); } .stat { background: var(--panel2); border-radius: 12px; padding: 10px 12px; min-width: 0; } .stat span { color: var(--soft); font-size: 12px; } .stat b { display: block; font-size: 20px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.acts { display: flex; gap: 8px; flex-wrap: wrap; } .acts a { font-weight: 600; min-height: 38px; padding: 0 14px; border-radius: 10px; background: var(--brand); color: #fff; text-decoration: none; display: inline-flex; align-items: center; }
+.acts { display: flex; gap: 8px; flex-wrap: wrap; } .acts a { font-weight: 600; min-height: 38px; padding: 0 14px; border-radius: 10px; background: var(--brand); color: var(--on-tint); text-decoration: none; display: inline-flex; align-items: center; }
 /* Frozen */
 /* The colour of the whole place, seen from across the room: green, yellow or red, with why. */
-#alertbar { display: flex; align-items: center; gap: 10px; padding: 7px 16px; color: #fff; font-weight: 600; min-height: 44px; background: #17603c; transition: background .4s; } #alertbar .grow { flex: 1; }
-#alertbar.warn { background: #f5b301; color: #231a00; } #alertbar.bad { background: #c1121f; animation: alarm 1.6s ease-in-out infinite; } @keyframes alarm { 50% { background: #8e0d17; } }
-#alertbar b { font-size: 16px; } #alertbar .lamp { width: 14px; height: 14px; border-radius: 50%; background: currentColor; flex: none; box-shadow: 0 0 0 4px rgba(255,255,255,.25); }
-#al-list { display: flex; gap: 6px; flex-wrap: wrap; min-width: 0; } .al-chip { font-weight: 500; font-size: 12.5px; padding: 2px 10px; border-radius: 999px; background: rgba(255,255,255,.2); white-space: nowrap; } #alertbar.warn .al-chip { background: rgba(0,0,0,.1); }
-#alertbar button { min-height: 32px; background: rgba(255,255,255,.16); color: inherit; border-color: transparent; } #alertbar #unlock { background: #fff; color: #14573a; }
+#alertbar { display: flex; align-items: center; gap: 10px; padding: 7px 16px; color: #06241f; font-weight: 600; min-height: 44px; background: #3fcfa0; transition: background .4s; } #alertbar .grow { flex: 1; }
+#alertbar.warn { background: #ffb963; color: #2b1a00; } #alertbar.bad { background: #e5384f; color: #fff; animation: alarm 1.6s ease-in-out infinite; } @keyframes alarm { 50% { background: #9c1c30; } }
+#alertbar b { font-size: 16px; } #alertbar .lamp { width: 14px; height: 14px; border-radius: 50%; background: currentColor; flex: none; box-shadow: 0 0 0 4px rgba(255,255,255,.3); }
+#al-list { display: flex; gap: 6px; flex-wrap: wrap; min-width: 0; } .al-chip { font-weight: 500; font-size: 12.5px; padding: 2px 10px; border-radius: 999px; background: rgba(0,0,0,.12); white-space: nowrap; } #alertbar.bad .al-chip { background: rgba(255,255,255,.2); }
+#alertbar button { min-height: 32px; background: rgba(0,0,0,.14); color: inherit; border-color: transparent; } #alertbar.bad button { background: rgba(255,255,255,.18); } #alertbar #unlock, #alertbar.bad #unlock { background: #080c16; color: #f3f6ff; }
 .only-locked { display: none !important; } body.locked .only-locked { display: inline-flex !important; }
-.ob-frame { fill: none; stroke: none; } .ob-frame.warn { stroke: #f5b301; stroke-width: 3; fill: rgba(245,179,1,.06); } .ob-frame.bad { stroke: #e5383b; stroke-width: 4; fill: rgba(229,56,59,.08); animation: frame 1.6s ease-in-out infinite; } @keyframes frame { 50% { stroke-opacity: .35; } }
+.ob-frame { fill: none; stroke: none; } .ob-frame.warn { stroke: #ffb963; stroke-width: 3; fill: rgba(255,185,99,.06); } .ob-frame.bad { stroke: #ff6b81; stroke-width: 4; fill: rgba(255,107,129,.08); animation: frame 1.6s ease-in-out infinite; } @keyframes frame { 50% { stroke-opacity: .35; } }
 .qr { display: block; margin: 10px auto 0; width: 240px; height: auto; image-rendering: pixelated; border-radius: 8px; }
 /* Frozen: the room's wall. Dark, everything on one screen, nothing to press but the PIN. */
-body.locked { user-select: none;
-  --bg: #070b09; --panel: #101713; --panel2: #0b110e; --line: #223029; --ink: #f3f4f6; --soft: #a9b4ad; --mint: #54c08a; --tint: #54c08a; --tint-text: #6fd29d; --tint-soft: #15301f; --on-tint: #0b2a1b;
-  --tech: #67e8f9; --tech-soft: #0c2f38; --task: #fdb022; --task-soft: #3a2a0c; --mail: #fda29b; --mail-soft: #44141f; --chat: #75e0a7; --chat-soft: #123222; --rem: #c4a6ff; --rem-soft: #2a1d4a;
-  --in: #67e8f9; --out: #75e0a7; --voice: #c4a6ff; --maai: #54c08a; --wa: #75e0a7; --update: #84caff; --other: #9da4ae; --good: #47cd89; --warn: #fdb022; --bad: #f97066; }
+body.locked { user-select: none; --bg: #060912; }
 body.locked .hide-locked { display: none !important; } body.locked .nd, body.locked .cap, body.locked .tile { cursor: default; }
 #wall { display: none; grid-area: wall; min-height: 0; overflow: auto; scrollbar-width: none; gap: 10px; align-content: start; } body.locked #wall { display: grid; }
 #wall .card { padding: 10px 12px; gap: 6px; } #wall h2 { font-size: 13px; margin: 0; color: var(--soft); font-weight: 600; display: flex; justify-content: space-between; gap: 8px; }
@@ -590,6 +589,32 @@ var CX = 178, CY = 270, RI = 82, RO = 140, MAIN_AT = [[-135, RI], [-45, RI], [45
 function at(deg, r) { return [CX + r * Math.cos(deg * Math.PI / 180), CY + r * Math.sin(deg * Math.PI / 180)]; }
 function xy(p) { return p[0].toFixed(1) + ' ' + p[1].toFixed(1); }
 function glyph(k, x, y, size, color, parent) { var s = el('svg', { x: x - size / 2, y: y - size / 2, width: size, height: size, viewBox: '0 0 24 24', fill: 'none', 'stroke-width': 1.9, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', style: 'stroke:' + color }, parent); el('path', { d: ICON[k] || ICON.decision }, s); return s; }
+/* The agents' look. Which of the three heads a robot has (antenna, pointed ears, ear pads) comes from its name, so it never changes. */
+var botN = 0;
+function shell(size, x, y, cls, parent) {
+  var s = el('svg', { x: x - size / 2, y: y - size / 2, width: size, height: size, viewBox: '0 0 100 100', 'class': cls, overflow: 'visible' }, parent), id = 'rb' + (botN += 1);
+  var gr = el('radialGradient', { id: id, cx: 0.32, cy: 0.18, r: 0.88 }, el('defs', {}, s)); s.paint = 'url(#' + id + ')';
+  return [s, gr];
+}
+function shine(gr, c) { el('stop', { 'stop-color': '#fff' }, gr); el('stop', { offset: 0.34, style: 'stop-color:' + c }, gr); el('stop', { offset: 0.76, style: 'stop-color:' + c + ';stop-opacity:.68' }, gr); el('stop', { offset: 1, 'stop-color': '#172745' }, gr); }
+function robot(key, color, x, y, size, parent) {
+  var h = 0, i, c = 'var(--' + color + ')', made = shell(size, x, y, 'robot', parent), s = made[0]; for (i = 0; i < key.length; i += 1) h += key.charCodeAt(i);
+  shine(made[1], c);
+  var b = el('g', { fill: s.paint, style: 'stroke:' + c, 'stroke-width': 1.3 }, s);
+  if (h % 3 === 1) { el('path', { d: 'M50 30V10' }, b); el('circle', { cx: 50, cy: 10, r: 5 }, b); } else if (h % 3 === 2) el('path', { d: 'M17 48L16 10L46 28M83 48L84 10L54 28' }, b); else el('rect', { x: 4, y: 39, width: 92, height: 29, rx: 12 }, b);
+  el('ellipse', { cx: 50, cy: 83, rx: 21, ry: 11 }, b); el('rect', { x: 12, y: 22, width: 76, height: 58, rx: h % 2 ? 28 : 20 }, b);
+  el('rect', { x: 20, y: 34, width: 60, height: 37, rx: 18, fill: '#091426' }, s);
+  var e = el('g', { 'class': 'eye', style: 'fill:' + c + ';animation-delay:-' + (h % 50) / 10 + 's' }, s); el('rect', { x: 34, y: 44, width: 8, height: 16, rx: 4 }, e); el('rect', { x: 58, y: 44, width: 8, height: 16, rx: 4 }, e);
+  el('path', { d: 'M44 61Q50 67 56 61', fill: 'none', style: 'stroke:' + c, 'stroke-width': 2 }, s);
+  return s;
+}
+function orb(x, y, size, parent) {
+  var c = 'var(--tint)', made = shell(size, x, y, 'me-orb', parent), s = made[0]; shine(made[1], c);
+  var ring = el('g', { 'class': 'turn', fill: 'none', style: 'stroke:' + c }, s); el('circle', { cx: 50, cy: 50, r: 47, 'stroke-dasharray': '1 4' }, ring); el('ellipse', { transform: 'rotate(35 50 50)', cx: 50, cy: 50, rx: 49, ry: 37 }, ring); el('circle', { cx: 50, cy: 3, r: 3, fill: '#fff', stroke: 'none' }, ring);
+  el('circle', { cx: 50, cy: 50, r: 36, fill: s.paint }, s); el('circle', { cx: 50, cy: 50, r: 29, fill: '#092634' }, s);
+  var w = el('g', { 'class': 'wave', style: 'stroke:' + c, 'stroke-width': 4, 'stroke-linecap': 'round' }, s); [4, 10, 17, 8, 13, 6, 3].forEach(function (up, j) { el('path', { d: 'M' + (29 + j * 7) + ' ' + (50 - up) + 'v' + up * 2 }, w); });
+  return s;
+}
 /* spec: main (5 agents: id, name, icon, color), start and end (title, sub, tag, icon, color), route (paths), facing (the side the other ring is on: 0 right, 180 left), pick(id). */
 function Orbit(spec) {
   var me = this, root = el('g', {}, $('orbits')); me.root = root; me.spec = spec; me.nodes = {}; me.queue = []; me.busy = false; me.sideKey = ''; me.x = 0; me.shown = true;
@@ -605,7 +630,7 @@ function Orbit(spec) {
   if (spec.direct) { me.trip[3] = 'M' + core + 'L' + p[3]; me.trip[4] = 'M' + p[2] + 'L' + p[4]; }
   el('circle', { class: 'orbit', cx: CX, cy: CY, r: RI }, root); el('circle', { class: 'orbit outer', cx: CX, cy: CY, r: RO }, root);
   (spec.direct ? [me.trip[0], me.trip[1], 'M' + core + 'L' + p[2] + 'L' + p[4] + bottom, 'M' + core + 'L' + p[3] + 'L' + p[4]] : [me.trip[0], me.trip[1], 'M' + core + 'L' + p[2] + 'A' + RI + ' ' + RI + ' 0 0 1 ' + p[3] + 'L' + p[4] + bottom]).forEach(function (d) { el('path', { class: 'route', d: d }, root); });
-  el('circle', { class: 'core', cx: CX, cy: CY, r: 52, fill: 'url(#coreg)' }, root); el('circle', { class: 'me-dot', cx: CX, cy: CY, r: 26 }, root); el('text', { class: 'me', x: CX, y: CY + 5 }, root).textContent = 'معي';
+  el('circle', { class: 'core', cx: CX, cy: CY, r: 56, fill: 'url(#coreg)' }, root); orb(CX, CY, 70, root); el('text', { class: 'me', x: CX, y: CY + 52 }, root).textContent = 'معي';
   me.sides = el('g', {}, root);
   spec.main.forEach(function (n, i) { var q = at(MAIN_AT[i][0], MAIN_AT[i][1]); me.node(n, q[0], q[1], 20, false, root); });
   ['start', 'end'].forEach(function (k) { me.capsule(k, spec[k], k === 'start' ? 10 : 474); });
@@ -615,13 +640,13 @@ function pressable(g, name, fn) {
   g.addEventListener('click', fn); g.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fn(); } });
 }
 Orbit.prototype.node = function (n, x, y, r, above, parent) {
-  var me = this, c = 'var(--' + n.color + ')', g = el('g', { class: 'nd' }, parent);
-  el('circle', { class: 'halo', cx: x, cy: y, r: r + 9, style: 'fill:' + c, filter: 'url(#blur)' }, g);
-  el('circle', { class: 'ring', cx: x, cy: y, r: r, style: 'fill:var(--' + n.color + '-soft);stroke:' + c }, g);
-  el('circle', { class: 'spin', cx: x, cy: y, r: r + 6, style: 'stroke:' + c }, g);
-  glyph(n.icon || n.id, x, y, r * 1.04, c, g);
-  el('text', { class: 'lbl', x: x, y: above ? y - r - 8 : y + r + 16 }, g).textContent = n.name;
-  el('circle', { class: 'flag', cx: x + r * 0.75, cy: y - r * 0.75, r: 5, fill: 'var(--bad)', stroke: 'var(--panel)', 'stroke-width': 1.5 }, g);
+  var me = this, c = 'var(--' + n.color + ')', half = r * 1.35, g = el('g', { class: 'nd' }, parent);
+  el('circle', { class: 'halo', cx: x, cy: y, r: half + 5, style: 'fill:' + c, filter: 'url(#blur)' }, g);
+  el('circle', { class: 'ring', cx: x, cy: y, r: half + 4, style: 'fill:none;stroke:' + c }, g);
+  el('circle', { class: 'spin', cx: x, cy: y, r: half + 7, style: 'stroke:' + c }, g);
+  robot(n.icon || n.id, n.color, x, y, half * 2, el('g', { 'class': 'bob', style: 'animation-delay:-' + (Math.round(x * 7 + y * 3) % 40) / 10 + 's' }, g));
+  el('text', { class: 'lbl', x: x, y: above ? y - half - 6 : y + half + 13 }, g).textContent = n.name;
+  el('circle', { class: 'flag', cx: x + half * 0.75, cy: y - half * 0.75, r: 5, fill: 'var(--bad)', stroke: 'var(--panel)', 'stroke-width': 1.5 }, g);
   pressable(g, n.name, function () { if (!locked) me.spec.pick(n.id); });
   me.nodes[n.id] = g;
 };
@@ -670,7 +695,8 @@ function pill(o, tone, text) { var p = o.pill; p.className = 'ob-pill ' + tone; 
 function now(o, icon, color, name, text, when) {
   var box = o.now, key = [icon, name, text, when].join('|'); if (box.key === key) return; box.key = key; box.textContent = '';
   box.style.background = icon ? 'var(--' + color + '-soft)' : '';
-  if (icon) { var s = glyph(icon, 12, 12, 24, 'var(--' + color + ')', box); s.removeAttribute('x'); s.removeAttribute('y'); }
+  /* The start and the end of a route are places, not agents: they keep their sign. */
+  if (icon) { var s = ['chat', 'done', 'market', 'broker'].indexOf(icon) < 0 ? robot(icon, color, 17, 17, 34, box) : glyph(icon, 12, 12, 24, 'var(--' + color + ')', box); s.removeAttribute('x'); s.removeAttribute('y'); }
   var w = document.createElement('span'); w.className = 'w'; if (name) { var b = document.createElement('b'); b.style.color = 'var(--' + color + ')'; b.textContent = name + ': '; w.append(b); }
   var t = document.createElement('span'); t.dir = 'auto'; t.textContent = text; w.append(t);
   if (when) { var m = document.createElement('time'); m.textContent = ' · ' + new Date(when).toLocaleTimeString('ar-SA-u-nu-latn', { hour: 'numeric', minute: '2-digit' }); w.append(m); }
