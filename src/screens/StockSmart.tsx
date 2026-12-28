@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import type { TradeEvent, TradeLimits, TradingState } from '../../shared/trading';
 import { api, onMarket, setTradingMarket, type TradingMarket } from '../api';
+import { latinDigits } from '../digits';
 import { ago, time } from '../format';
 import { useOnRefresh } from '../refresh';
 import { useSettings } from '../settings';
@@ -47,9 +48,6 @@ function clock12(hm: string, lang: string): string {
   const h12 = h % 12 || 12;
   return `${h12}:${String(m).padStart(2, '0')} ${lang === 'ar' ? (pm ? 'م' : 'ص') : pm ? 'PM' : 'AM'}`;
 }
-
-/** ٠-٩ and ۰-۹ as 0-9, so a number typed on an Arabic keypad is read. */
-const latinDigits = (s: string) => s.replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x0660)).replace(/[\u06F0-\u06F9]/g, (d) => String(d.charCodeAt(0) - 0x06f0)).replace('٫', '.');
 
 export function StockSmart() {
   const { t, settings } = useSettings();

@@ -1,12 +1,11 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { browserSupportsWebAuthn, startAuthentication, type PublicKeyCredentialRequestOptionsJSON } from '@simplewebauthn/browser';
 import { api } from '../api';
+import { latinDigits } from '../digits';
 import { Wordmark } from '../components/Logo';
 import { useSettings } from '../settings';
 
 /** Sign-in: the PIN from the computer's terminal at home, or the password when MAAI is online. */
-/** ٠-٩ and ۰-۹ as 0-9: a phone set to Arabic numerals can still type the PIN. */
-const latinDigits = (v: string) => v.replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x0660)).replace(/[\u06F0-\u06F9]/g, (d) => String(d.charCodeAt(0) - 0x06f0));
 
 export function Unlock({ kind, idle = false }: { kind: 'pin' | 'password'; idle?: boolean }) {
   const { t, settings, update } = useSettings();

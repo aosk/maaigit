@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from 'react';
 import type { Lang, ReplyMode, ReplyRules, StatusInfo } from '../../shared/types';
 import type { TradingSummary } from '../../shared/trading';
 import { api } from '../api';
+import { latinDigits } from '../digits';
 import { forgetFeeds } from '../inboxCache';
 import { dayTime } from '../format';
 import { useSettings, type Look, type ToggleId } from '../settings';
@@ -230,7 +231,7 @@ function ReplyModeCard({ mode, wait, rules, onChanged }: { mode: ReplyMode; wait
     });
   };
   const addQuiet = () => {
-    const digits = number.replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).replace(/\D/g, '');
+    const digits = latinDigits(number).replace(/\D/g, '');
     if (digits.length < 8 || digits.length > 15) return setError(t.replyQuietBad);
     setNumber('');
     change({ ...mine, quiet: [...mine.quiet, digits] });
