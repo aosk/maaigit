@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import type { MonitorResult } from '../../shared/types';
 import { api } from '../api';
 import { readSite } from '../monitorSite';
-import { sections } from '../monitorView';
+import { sections } from '../../shared/monitorView';
 import { MonitorSite } from './MonitorSite';
 import { useSettings } from '../settings';
 

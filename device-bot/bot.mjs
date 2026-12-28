@@ -62,7 +62,7 @@ const XAI_BASE = (process.env.XAI_BASE_URL || 'https://api.x.ai/v1').replace(/\/
 const SYNC_MS = Math.max(5, Number(process.env.SYNC_MINUTES) || 60) * 60_000;
 const DEVICE = 'WhatsApp bot';
 /** Shown in MAAI's server log, so it is clear which copy of the bot is running. */
-const VERSION = '2026-12-23b';
+const VERSION = '2026-12-28a';
 if (!/^https:\/\//.test(BASE) && !/^http:\/\/localhost(:\d+)?\//.test(BASE)) {
   const found = fs.readdirSync(HERE).filter((f) => f.startsWith('.env'));
   const where = !envUsed
@@ -167,6 +167,9 @@ const panel = {
   contacts: 0,
   /** The last health check: when, and each part with its state (see healthReport). */
   health: null,
+  /** What MAAI last said of the markets, its agents and its own health (GET /board), and when. */
+  board: null,
+  boardAt: 0,
 };
 /** Keeps what MAAI says about the WhatsApp AI limit (only plain numbers and flags). */
 function keepBudget(b) {
@@ -246,26 +249,29 @@ const PANEL_PAGE = String.raw`<!doctype html>
 <link rel="icon" href="/logo.svg" type="image/svg+xml">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/icon-192.png">
-<meta name="theme-color" content="#0c1511">
+<meta name="theme-color" content="#204c33">
 <style>
 :root {
-  --bg: #0c1511; --panel: #121e18; --panel2: #18271f; --line: #23362b; --ink: #e8f1ec; --soft: #93a89c; --brand: #204c33; --mint: #75e0a7;
-  --in: #5aa9ff; --out: #75e0a7; --voice: #c58cff; --maai: #4fd1c5; --task: #ffcf5a; --wa: #34c759; --update: #8fa3ff; --other: #93a89c;
-  --good: #3ddc84; --warn: #ffb547; --bad: #ff6b5e;
-  --wall: #172a20; --wall2: #1d3328; --floor: #101c16; --floorline: #1a2b22; --desk: #6b4f3a; --desktop: #8a6a4f; --screen: #0b2a1c;
+  --bg: #f3f5f4; --panel: #ffffff; --panel2: #f9fafb; --line: #e5e7eb; --ink: #161616; --soft: #4d5761; --brand: #204c33; --mint: #1b8354; --tint: #1b8354; --tint-text: #1b8354; --tint-soft: #f3fcf6; --on-tint: #ffffff;
+  --tech: #0e7490; --tech-soft: #e0f6fa; --task: #b54708; --task-soft: #fffaeb; --mail: #b42318; --mail-soft: #fef3f2; --chat: #067647; --chat-soft: #ecfdf3; --rem: #6d28d9; --rem-soft: #f4f0ff;
+  --in: #0e7490; --out: #067647; --voice: #6d28d9; --maai: #1b8354; --wa: #067647; --update: #175cd3; --other: #6c737f; --good: #079455; --warn: #b54708; --bad: #d92d20;
 }
-@media (prefers-color-scheme: light) {
-  :root { --bg: #eef3f0; --panel: #ffffff; --panel2: #f5f8f6; --line: #dbe4df; --ink: #14211a; --soft: #5b6b62; --wall: #e3ede7; --wall2: #d6e5dc; --floor: #cfdcd4; --floorline: #c2d1c8; --screen: #13382a; --good: #1f9a52; --warn: #b86e00; --bad: #d23c2e; --in: #2a7ae2; --out: #1f9a6a; --voice: #8a4fd8; --maai: #128a80; --task: #a77a00; --wa: #1f9a52; --update: #4b5fd6; }
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0e1411; --panel: #18201b; --panel2: #121915; --line: #2a332d; --ink: #f3f4f6; --soft: #b3bac2; --mint: #54c08a; --tint: #54c08a; --tint-text: #6fd29d; --tint-soft: #15301f; --on-tint: #0b2a1b;
+    --tech: #67e8f9; --tech-soft: #0c2f38; --task: #fdb022; --task-soft: #3a2a0c; --mail: #fda29b; --mail-soft: #44141f; --chat: #75e0a7; --chat-soft: #123222; --rem: #c4a6ff; --rem-soft: #2a1d4a;
+    --in: #67e8f9; --out: #75e0a7; --voice: #c4a6ff; --maai: #54c08a; --wa: #75e0a7; --update: #84caff; --other: #9da4ae; --good: #47cd89; --warn: #fdb022; --bad: #f97066;
+  }
 }
 * { box-sizing: border-box; }
 html, body { height: 100%; }
-body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.5 system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif; display: grid; grid-template-rows: auto 1fr; overflow: hidden; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.5 'IBM Plex Sans Arabic', system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif; display: grid; grid-template-rows: auto auto 1fr; overflow: hidden; }
 button { font: inherit; font-weight: 600; min-height: 38px; padding: 0 14px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel2); color: var(--ink); cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
 button:hover { border-color: var(--mint); }
 button.primary { background: var(--brand); border-color: var(--brand); color: #fff; }
 button:disabled { opacity: 0.45; cursor: default; }
 button:focus-visible, input:focus-visible, .desk:focus-visible { outline: 3px solid var(--mint); outline-offset: 2px; }
-header { display: flex; align-items: center; gap: 12px; padding: 10px 16px; background: var(--panel); border-bottom: 1px solid var(--line); }
+header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 16px; background: var(--panel); border-bottom: 1px solid var(--line); }
 header img { width: 36px; height: 36px; border-radius: 9px; }
 header h1 { margin: 0; font-size: 18px; }
 header .sub { color: var(--soft); font-size: 12px; }
@@ -275,13 +281,10 @@ header .spacer { flex: 1; }
 .led { width: 8px; height: 8px; border-radius: 50%; background: var(--soft); box-shadow: 0 0 0 3px color-mix(in srgb, currentColor 0%, transparent); flex: none; }
 .led.good { background: var(--good); box-shadow: 0 0 8px var(--good); } .led.warn { background: var(--warn); box-shadow: 0 0 8px var(--warn); } .led.bad { background: var(--bad); box-shadow: 0 0 8px var(--bad); animation: blink 1s infinite; }
 @keyframes blink { 50% { opacity: 0.3; } }
-main { min-height: 0; display: grid; gap: 12px; padding: 12px; grid-template-columns: minmax(0, 1.55fr) minmax(300px, 1fr); grid-template-rows: minmax(0, 1.3fr) minmax(0, 1fr); grid-template-areas: "office side" "log log"; }
+main { min-height: 0; display: grid; gap: 12px; padding: 12px; grid-template-columns: minmax(0, 1fr) minmax(300px, 380px); grid-template-rows: minmax(0, 1fr); grid-template-areas: "office side"; }
 .box { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
 .box > h2 { margin: 0; padding: 10px 14px 0; font-size: 13px; color: var(--soft); font-weight: 600; display: flex; align-items: center; gap: 8px; }
-#office { grid-area: office; position: relative; }
-#office svg { width: 100%; height: 100%; display: block; }
 #side { grid-area: side; display: flex; flex-direction: column; gap: 10px; min-height: 0; overflow: auto; }
-#log-box { grid-area: log; }
 #side > * { flex: none; }
 #side > #chart-box { flex: 1 0 150px; }
 .banner { position: absolute; inset: 10px 10px auto 10px; z-index: 3; padding: 10px 14px; border-radius: 12px; font-weight: 600; display: none; align-items: center; gap: 10px; flex-wrap: wrap; }
@@ -289,7 +292,7 @@ main { min-height: 0; display: grid; gap: 12px; padding: 12px; grid-template-col
 .banner.bad { background: color-mix(in srgb, var(--bad) 18%, var(--panel)); border: 1px solid var(--bad); }
 .banner.warn { background: color-mix(in srgb, var(--warn) 18%, var(--panel)); border: 1px solid var(--warn); }
 .banner .code { font: 700 26px ui-monospace, Menlo, Consolas, monospace; letter-spacing: 4px; direction: ltr; background: var(--panel); padding: 2px 12px; border-radius: 8px; }
-.tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .tile { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 8px 12px 6px; position: relative; overflow: hidden; cursor: pointer; }
 .tile:hover { border-color: currentColor; }
 .tile .k { font-size: 12px; color: var(--soft); display: flex; align-items: center; gap: 6px; }
@@ -303,6 +306,7 @@ main { min-height: 0; display: grid; gap: 12px; padding: 12px; grid-template-col
 .row { display: flex; align-items: center; gap: 10px; padding: 5px 10px; border-radius: 10px; background: var(--panel2); }
 .row .name { color: var(--soft); width: 92px; flex: none; font-size: 12px; }
 .row .val { font-weight: 600; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row.budget .when { flex: 1 0 100%; white-space: normal; }
 .row .when { color: var(--soft); font-size: 11px; white-space: nowrap; }
 .row.budget { flex-wrap: wrap; }
 .meter { position: relative; flex: 1 0 100%; height: 6px; border-radius: 3px; background: var(--line); }
@@ -343,56 +347,71 @@ main { min-height: 0; display: grid; gap: 12px; padding: 12px; grid-template-col
 #hc-list li { display: grid; grid-template-columns: 8px 110px 1fr; gap: 2px 10px; align-items: center; padding: 8px 10px; border-radius: 10px; background: var(--panel2); }
 #hc-list .name { color: var(--soft); font-size: 12px; } #hc-list .val { font-weight: 600; overflow-wrap: anywhere; } #hc-list .fix { grid-column: 3; font-size: 12px; color: var(--soft); }
 .hc-foot { display: flex; gap: 8px; margin-top: 14px; }
-/* The office */
-.wall { fill: var(--wall); } .wall2 { fill: var(--wall2); } .floor { fill: var(--floor); } .fl { stroke: var(--floorline); stroke-width: 1; }
-.desk { cursor: pointer; }
-.desk .top { fill: var(--desktop); } .desk .leg { fill: var(--desk); }
-.desk .mon { fill: #263a30; } .desk .scr { fill: var(--screen); transition: fill 0.4s; }
-.desk .skin { fill: #d9a57a; } .desk .hair { fill: #2b211b; } .desk .shirt { transition: fill 0.4s; }
-.desk .plate { fill: var(--panel); stroke: var(--line); }
-.desk .nm { fill: var(--ink); font: 700 15px system-ui, sans-serif; text-anchor: middle; }
-.desk .st { fill: var(--soft); font: 12px system-ui, sans-serif; text-anchor: middle; }
-.desk .lamp { transition: fill 0.4s; }
-.desk:hover .plate, .desk:focus .plate { stroke: var(--mint); }
-.desk.picked .plate { stroke: var(--mint); stroke-width: 2.5; }
-.desk .hand { transform-box: fill-box; }
-.desk.busy .hand.a { animation: type 0.28s infinite alternate; } .desk.busy .hand.b { animation: type 0.28s 0.14s infinite alternate; }
-@keyframes type { to { transform: translateY(-5px); } }
-.desk.busy .scr { fill: #1d6b47; }
-.desk.busy .code-line { animation: scroll 1.2s linear infinite; }
-@keyframes scroll { from { transform: translateY(0); } to { transform: translateY(-8px); } }
-.desk .head { transform-box: fill-box; transform-origin: 50% 100%; transition: transform 0.6s; }
-.desk.sleep .head { transform: rotate(18deg) translate(4px, 4px); }
-.desk .zz { opacity: 0; font: 700 14px system-ui, sans-serif; fill: var(--soft); }
-.desk.sleep .zz { animation: zz 2.4s infinite; }
-@keyframes zz { 0% { opacity: 0; transform: translate(0, 0); } 30% { opacity: 1; } 100% { opacity: 0; transform: translate(14px, -26px); } }
-.desk .alert { opacity: 0; }
-.desk.alarm .alert { opacity: 1; animation: blink 0.8s infinite; }
-.desk.alarm .scr { fill: #5a1a16; }
-.bubble { transition: opacity 0.3s; }
-.bubble rect { fill: var(--panel); stroke: var(--line); }
-.bubble text { fill: var(--ink); font: 600 12px system-ui, sans-serif; text-anchor: middle; }
-.rack .body { fill: #1e2b25; stroke: #34483e; }
-.rack .slot { fill: #121b17; }
-.rack .led2 { fill: #27443a; transition: fill 0.3s; }
-.rack.good .led2:nth-child(odd) { fill: var(--good); animation: blink 1.3s infinite; } .rack.good .led2:nth-child(even) { fill: var(--good); animation: blink 0.9s 0.3s infinite; }
-.rack.warn .led2 { fill: var(--warn); animation: blink 2s infinite; } .rack.bad .led2 { fill: var(--bad); animation: blink 0.6s infinite; }
-.rack .nm { fill: var(--ink); font: 700 15px system-ui, sans-serif; text-anchor: middle; }
-.rack .st { fill: var(--soft); font: 12px system-ui, sans-serif; text-anchor: middle; }
-.cable { fill: none; stroke: var(--line); stroke-width: 3; stroke-dasharray: 2 6; }
-.cable.flow { stroke: var(--maai); animation: flow 1s linear infinite; }
-@keyframes flow { to { stroke-dashoffset: -16; } }
-.offline .desk, .offline .rack { filter: grayscale(1) brightness(0.6); }
-.env { pointer-events: none; }
-.wave { fill: none; stroke: var(--voice); stroke-width: 3; stroke-linecap: round; opacity: 0; }
-.desk.listening .wave { animation: wave 1s infinite; }
-@keyframes wave { 0% { opacity: 0; transform: scale(0.6); } 40% { opacity: 1; } 100% { opacity: 0; transform: scale(1.3); } }
-.pile rect { fill: #f3efe6; stroke: #cfc7b4; }
-.sky { transition: fill 2s; }
+/* The agents: two rings, the app's own picture («وكلاء أسهمي»), joined by «معي» */
+#office { grid-area: office; position: relative; padding: 12px 14px; gap: 8px; }
+.heads, .nows { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; flex: none; }
+.strip { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; flex: none; font-size: 12.5px; color: var(--soft); } .strip .pill.off { opacity: .55; }
+body.locked main { grid-template-columns: 1fr; grid-template-areas: "office"; } body.locked #side { display: none; } body.locked .ohead h2 { font-size: 15px; } body.locked .now { font-size: 12.5px; }
+.ohead { display: flex; align-items: center; gap: 8px 10px; flex-wrap: wrap; } .ohead h2 { margin: 0; font-size: 17px; } .ohead .grow { flex: 1; }
+.ob-pill { border-radius: 999px; padding: 3px 12px; font-size: 12.5px; font-weight: 600; background: var(--tint-soft); color: var(--tint-text); display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.ob-pill i { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.ob-pill.off { background: var(--panel2); color: var(--soft); } .ob-pill.bad { background: var(--mail-soft); color: var(--mail); } .ob-pill.hot i { animation: blink 1s infinite; }
+.desks { display: inline-flex; gap: 2px; padding: 2px; border-radius: 10px; background: var(--panel2); border: 1px solid var(--line); }
+.desks button { min-height: 28px; padding: 0 10px; border: 0; background: transparent; font-size: 12.5px; color: var(--soft); border-radius: 8px; } .desks button[aria-pressed="true"] { background: var(--panel); color: var(--tint-text); box-shadow: 0 1px 3px rgba(0,0,0,.15); }
+#scene { flex: 1; min-height: 0; width: 100%; display: block; direction: ltr; }
+#scene text { font-family: inherit; }
+.orbit { fill: none; stroke: var(--line); stroke-width: 1.2; } .orbit.outer { stroke-dasharray: 2 6; }
+.route { fill: none; stroke: var(--tint); stroke-opacity: .45; stroke-width: 1.6; stroke-dasharray: 5 6; stroke-linejoin: round; }
+.ob.awake .route { animation: dash 2.4s linear infinite; } .ob.busy .route { stroke-opacity: .8; animation-duration: 1.1s; }
+@keyframes dash { to { stroke-dashoffset: -22; } }
+.core { transform-box: fill-box; transform-origin: center; } .ob.awake .core { animation: breathe 2.6s ease-in-out infinite; }
+@keyframes breathe { 50% { transform: scale(1.12); } }
+.me-dot { fill: var(--tint); } .me { font-size: 14px; font-weight: 700; fill: var(--on-tint); text-anchor: middle; }
+.ob:not(.awake) .core { opacity: .3; } .ob:not(.awake) .me-dot { fill: var(--soft); } .ob:not(.awake) .route { stroke: var(--soft); }
+.nd, .cap { cursor: pointer; outline: none; }
+.nd .ring { stroke-width: 1.3; } .nd .halo, .cap .halo, .nd .spin { opacity: 0; transition: opacity .35s; } .nd .spin { fill: none; stroke-width: 1.3; stroke-dasharray: 3 6; transform-box: fill-box; transform-origin: center; }
+.nd.hot .halo, .cap.hot .halo { opacity: .45; } .nd.hot .ring, .cap.hot .body { stroke-width: 2.6; } .nd.hot .spin { opacity: 1; animation: spin 5s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.nd.idle { opacity: .5; } .nd.sleep, .cap.sleep { opacity: .65; filter: grayscale(1); }
+.nd .flag { display: none; } .nd.bad .flag { display: inline; }
+.nd:focus-visible .ring, .cap:focus-visible .body { stroke: var(--ink) !important; stroke-width: 3; }
+.nd .lbl { font-size: 13px; font-weight: 600; fill: var(--ink); text-anchor: middle; paint-order: stroke; stroke: var(--panel); stroke-width: 4px; stroke-linejoin: round; }
+.cap .body { stroke-width: 1.3; } .cap .ttl { font-size: 14.5px; font-weight: 700; fill: var(--ink); text-anchor: end; } .cap .csub { font-size: 11.5px; fill: var(--soft); text-anchor: end; } .cap .tag { font-size: 11.5px; font-weight: 700; fill: var(--panel); text-anchor: middle; }
+.bridge { fill: none; stroke: var(--line); stroke-width: 2.4; stroke-dasharray: 2 6; } .bridge.flow { stroke: var(--tint); animation: dash 1.2s linear infinite; }
+#hub text { text-anchor: middle; font-size: 12.5px; font-weight: 700; fill: var(--tint-text); paint-order: stroke; stroke: var(--panel); stroke-width: 5px; } #hub.bad text { fill: var(--bad); } #hub .rim { fill: var(--panel); stroke: var(--tint); stroke-width: 1.6; } #hub.bad .rim { stroke: var(--bad); }
+#hub, .spark { pointer-events: none; } .spark circle:last-child { fill: #fff; }
+.now { display: flex; gap: 10px; align-items: flex-start; border-radius: 12px; padding: 8px 12px; font-size: 13px; line-height: 1.5; min-height: 57px; max-height: 57px; overflow: hidden; background: var(--panel2); overflow-wrap: anywhere; }
+.now svg { flex: none; width: 20px; height: 20px; margin-top: 1px; } .now .w { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; } .now time { color: var(--soft); font-size: 12px; }
+/* The views */
+nav { display: flex; align-items: center; gap: 4px; padding: 0 16px; background: var(--panel); border-bottom: 1px solid var(--line); }
+nav button { border: 0; border-bottom: 3px solid transparent; border-radius: 0; background: transparent; color: var(--soft); min-height: 42px; padding: 0 16px; } nav button[aria-current="page"] { color: var(--tint-text); border-bottom-color: var(--tint); }
+nav .fresh { margin-inline-start: auto; color: var(--soft); font-size: 12px; }
+main[hidden], .view[hidden], [hidden] { display: none !important; }
+.view { min-height: 0; overflow: auto; padding: 14px; display: grid; gap: 12px; align-content: start; }
+.cards { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.card h2, .card h3 { margin: 0; font-size: 16px; } .card h3 { font-size: 13px; color: var(--soft); font-weight: 600; }
+.between { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.big { font-size: 30px; font-weight: 800; line-height: 1.1; font-variant-numeric: tabular-nums; } .up { color: var(--good); } .down { color: var(--bad); } .dim { color: var(--soft); font-size: 12.5px; }
+.breadth { display: flex; gap: 2px; height: 8px; } .breadth i { border-radius: 3px; min-width: 2px; } 
+.movers { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; } .movers div { display: grid; gap: 4px; align-content: start; min-width: 0; } .movers p { margin: 0; display: flex; justify-content: space-between; gap: 8px; } .movers p span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.checks { display: grid; gap: 6px; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); }
+.check { display: grid; grid-template-columns: 8px 1fr auto; gap: 2px 10px; align-items: center; padding: 8px 12px; border-radius: 10px; background: var(--panel2); } .check b { font-weight: 600; } .check small { grid-column: 2 / -1; color: var(--soft); direction: ltr; text-align: left; overflow-wrap: anywhere; }
+.stats { display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); } .stat { background: var(--panel2); border-radius: 12px; padding: 10px 12px; min-width: 0; } .stat span { color: var(--soft); font-size: 12px; } .stat b { display: block; font-size: 20px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.acts { display: flex; gap: 8px; flex-wrap: wrap; } .acts a { font-weight: 600; min-height: 38px; padding: 0 14px; border-radius: 10px; background: var(--brand); color: #fff; text-decoration: none; display: inline-flex; align-items: center; }
+/* Frozen */
+#frozen { display: none; align-items: center; gap: 12px; padding: 8px 16px; background: var(--brand); color: #fff; font-weight: 600; } #frozen .grow { flex: 1; } #frozen button { background: #fff; color: #14573a; border-color: #fff; }
+body.locked #frozen { display: flex; } body.locked .hide-locked { display: none !important; } body.locked { grid-template-rows: auto auto auto 1fr; user-select: none; } body.locked .nd, body.locked .cap, body.locked .tile { cursor: default; }
+#pin { width: min(340px, calc(100vw - 24px)); padding: 20px; border: 1px solid var(--line); border-radius: 18px; background: var(--panel); color: var(--ink); text-align: center; } #pin::backdrop { background: rgba(0,0,0,.6); }
+#pin h2 { margin: 0 0 4px; font-size: 18px; } #pin p { margin: 0; color: var(--soft); font-size: 13px; min-height: 40px; } #pin p.bad { color: var(--bad); font-weight: 600; }
+#dots { direction: ltr; display: flex; justify-content: center; gap: 10px; height: 34px; align-items: center; } #dots i { width: 13px; height: 13px; border-radius: 50%; border: 2px solid var(--tint); } #dots i.on { background: var(--tint); }
+#pad { direction: ltr; display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 10px 0; } #pad button { min-height: 52px; justify-content: center; font-size: 20px; }
+#pin .acts { justify-content: center; }
 @media (max-width: 980px) {
   header { flex-wrap: wrap; }
   body { overflow: auto; display: block; }
-  main { grid-template-columns: 1fr; grid-template-rows: 380px auto 520px; grid-template-areas: "office" "side" "log"; }
+  main { grid-template-columns: 1fr; grid-template-rows: 640px auto; grid-template-areas: "office" "side"; }
+  #v-log { height: 80vh; }
   #side { overflow: visible; }
   .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
@@ -405,61 +424,45 @@ main { min-height: 0; display: grid; gap: 12px; padding: 12px; grid-template-col
   <div><h1>مكتب معي</h1><div class="sub" id="sub">واتساب على هذا الجهاز</div></div>
   <span class="pill" id="p-up"><span class="led good"></span><span>شغال من <b id="uptime">…</b></span></span>
   <div class="spacer"></div>
+  <span class="pill" id="p-bat" hidden><span class="led" id="l-bat"></span><span>البطارية <b id="v-bat"></b></span></span>
+  <span class="pill" id="p-net"><span class="led" id="l-net"></span><span>الشبكة <b id="v-net"></b></span></span>
   <span class="pill" id="clock-pill"><b id="now">…</b></span>
-  <button id="health" type="button" title="يفحص كل جزء من البوت الحين"><span class="led" id="l-health"></span>فحص البوت</button>
-  <button id="sync" type="button" title="يرسل الرسائل المنتظرة لمعي الحين">⇪ أرسل الحين</button>
-  <button class="primary" id="restart" type="button">↻ إعادة تشغيل</button>
-  <button id="full" type="button" title="ملء الشاشة (F)">⛶</button>
-  <button id="install" type="button" hidden>تثبيت كتطبيق</button>
+  <button id="freeze" class="hide-locked" type="button" title="يجمّد الشاشة على وضعية المراقبة وما تنفتح إلا بالرقم السري">🔒 تجميد</button>
+  <button id="health" class="hide-locked" type="button" title="يفحص كل جزء من البوت الحين"><span class="led" id="l-health"></span>فحص البوت</button>
+  <button id="sync" class="hide-locked" type="button" title="يرسل الرسائل المنتظرة لمعي الحين">⇪ أرسل الحين</button>
+  <button class="primary hide-locked" id="restart" type="button">↻ إعادة تشغيل</button>
+  <button id="full" class="hide-locked" type="button" title="ملء الشاشة (F)">⛶</button>
+  <button id="install" class="hide-locked" type="button" hidden>تثبيت كتطبيق</button>
 </header>
-<main>
-  <section class="box" id="office" aria-label="المكتب: كل جزء من البوت موظف على مكتبه">
+<div id="frozen" role="status"><span aria-hidden="true">🔒</span><span>الشاشة مجمّدة · وضعية المراقبة</span><span class="grow"></span><button id="unlock" type="button">فتح بالرقم السري</button></div>
+<nav aria-label="أقسام اللوحة" id="nav">
+  <button type="button" data-view="agents" aria-current="page">الوكلاء</button>
+  <button type="button" data-view="market">حالة السوق</button>
+  <button type="button" data-view="watch">المراقبة</button>
+  <button type="button" data-view="admin" class="hide-locked">الإدارة</button>
+  <button type="button" data-view="log" class="hide-locked">السجل</button>
+  <span class="fresh" id="board-at"></span>
+</nav>
+<main id="v-agents">
+  <section class="box" id="office" aria-label="وكلاء السوق ووكلاء الواتساب">
     <div class="banner bad" id="linkbanner" role="alert"></div>
     <div class="banner bad" id="budgetbanner" role="alert"></div>
-    <div class="banner warn" id="down" role="status">البوت يعيد التشغيل… المكتب يرجع لحاله خلال ثواني.</div>
-    <svg viewBox="0 0 900 470" preserveAspectRatio="xMidYMid meet" id="scene" role="img" aria-labelledby="scene-title">
-      <title id="scene-title">مكتب معي</title>
+    <div class="banner warn" id="down" role="status">البوت يعيد التشغيل… يرجع لحاله خلال ثواني.</div>
+    <span class="desks hide-locked" id="desks" role="group" aria-label="السوق"></span>
+    <div class="heads" id="heads"></div>
+    <svg viewBox="0 0 760 528" preserveAspectRatio="xMidYMid meet" id="scene" role="group" aria-label="رسمة الوكلاء: وكلاء السوق ووكلاء الواتساب مربوطين بمعي">
       <defs>
-        <linearGradient id="skyg" x1="0" y1="0" x2="0" y2="1"><stop id="sky1" offset="0" stop-color="#7ec8ff"/><stop id="sky2" offset="1" stop-color="#d9f1ff"/></linearGradient>
-        <g id="envelope"><rect x="-13" y="-9" width="26" height="18" rx="3" fill="#fff" stroke="#9aa"/><path d="M-13 -8 L0 2 L13 -8" fill="none" stroke="#9aa" stroke-width="1.5"/></g>
+        <filter id="blur" x="-100%" y="-100%" width="300%" height="300%"><feGaussianBlur stdDeviation="9"/></filter>
+        <filter id="blur-s" x="-200%" y="-200%" width="500%" height="500%"><feGaussianBlur stdDeviation="2.5"/></filter>
+        <radialGradient id="coreg"><stop offset="0" style="stop-color:var(--tint);stop-opacity:.95"/><stop offset=".6" style="stop-color:var(--tint);stop-opacity:.25"/><stop offset="1" style="stop-color:var(--tint);stop-opacity:0"/></radialGradient>
       </defs>
-      <rect class="wall" x="-800" y="-400" width="2500" height="625"/>
-      <rect class="wall2" x="-800" y="205" width="2500" height="20"/>
-      <rect class="floor" x="-800" y="225" width="2500" height="600"/>
-      <g id="floorlines"></g>
-      <!-- window: messages come and go through it -->
-      <g transform="translate(40 30)">
-        <rect x="-6" y="-6" width="192" height="132" rx="8" fill="#3a2c22"/>
-        <rect class="sky" x="0" y="0" width="180" height="120" rx="4" fill="url(#skyg)"/>
-        <circle id="sun" cx="140" cy="34" r="14" fill="#ffd34d"/>
-        <path d="M0 96 L30 70 L52 84 L84 52 L120 88 L150 66 L180 90 L180 120 L0 120 Z" fill="#2f5d47" opacity="0.8"/>
-        <rect x="88" y="0" width="4" height="120" fill="#3a2c22"/><rect x="0" y="58" width="180" height="4" fill="#3a2c22"/>
-        <text x="90" y="146" text-anchor="middle" fill="var(--soft)" font-size="12">واتساب</text>
-      </g>
-      <!-- wall clock -->
-      <g transform="translate(450 82)">
-        <circle r="40" fill="var(--panel)" stroke="var(--line)" stroke-width="4"/>
-        <g id="ticks"></g>
-        <line id="hh" x1="0" y1="0" x2="0" y2="-20" stroke="var(--ink)" stroke-width="4" stroke-linecap="round"/>
-        <line id="mh" x1="0" y1="0" x2="0" y2="-30" stroke="var(--ink)" stroke-width="3" stroke-linecap="round"/>
-        <line id="sh" x1="0" y1="4" x2="0" y2="-32" stroke="var(--bad)" stroke-width="1.5"/>
-        <circle r="3" fill="var(--ink)"/>
-      </g>
-      <!-- poster -->
-      <g transform="translate(590 40)"><rect width="96" height="96" rx="14" fill="#204c33"/><image href="/logo.svg" x="8" y="8" width="80" height="80"/></g>
-      <!-- cables to the server -->
-      <path id="cab-wa" class="cable" d="M210 330 C 400 440, 640 440, 790 360"/>
-      <path id="cab-out" class="cable" d="M640 330 C 700 380, 740 380, 790 330"/>
-      <!-- server rack: MAAI -->
-      <g class="rack" id="rack" transform="translate(800 120)" tabindex="0" role="button" aria-label="الاتصال بمعي">
-        <rect class="body" x="-38" y="0" width="76" height="240" rx="8"/>
-        <g id="slots"></g>
-        <rect class="plate" x="-56" y="252" width="112" height="46" rx="10" fill="var(--panel)" stroke="var(--line)"/>
-        <text class="nm" x="0" y="272">معي</text><text class="st" x="0" y="290" id="rack-st">…</text>
-      </g>
-      <g id="desks"></g>
-      <g id="flying"></g>
+      <path id="bridge" class="bridge" d="M204 270L556 270"/>
+      <g id="orbits"></g>
+      <g id="hub" transform="translate(380 270)"><rect class="rim" x="-27" y="-27" width="54" height="54" rx="15"/><image href="/logo.svg" x="-22" y="-22" width="44" height="44"/><text y="46" id="hub-st">…</text></g>
+      <g id="sparks"></g>
     </svg>
+    <div class="nows" id="nows"></div>
+    <div class="strip" id="strip"></div>
   </section>
   <aside id="side">
     <div class="tiles">
@@ -484,6 +487,14 @@ main { min-height: 0; display: grid; gap: 12px; padding: 12px; grid-template-col
       <div class="legend"><span><i style="background:var(--in)"></i>وصلت</span><span><i style="background:var(--out)"></i>أُرسلت</span><span><i style="background:var(--voice)"></i>صوت</span><span><i style="background:var(--maai)"></i>معي</span><span><i style="background:var(--bad)"></i>مشاكل</span></div>
     </section>
   </aside>
+</main>
+<section class="view" id="v-market" aria-label="حالة السوق" hidden></section>
+<section class="view" id="v-watch" aria-label="المراقبة" hidden></section>
+<section class="view" id="v-admin" aria-label="الإدارة" hidden>
+  <div class="card"><h2>البوت على هذا الجهاز</h2><div class="acts" id="admin-acts"></div></div>
+  <div id="admin-body" style="display:grid;gap:12px"></div>
+</section>
+<section class="view" id="v-log" style="align-content:stretch;grid-template-rows:minmax(0,1fr)" hidden>
   <section class="box" id="log-box" aria-label="السجل">
     <div class="logbar">
       <h2>السجل</h2>
@@ -495,7 +506,13 @@ main { min-height: 0; display: grid; gap: 12px; padding: 12px; grid-template-col
     </div>
     <div id="log" tabindex="0" aria-label="سطور السجل" aria-live="off"></div>
   </section>
-</main>
+</section>
+<dialog id="pin" aria-labelledby="pin-title">
+  <h2 id="pin-title"></h2><p id="pin-say" role="status"></p>
+  <div id="dots" aria-hidden="true"></div>
+  <div id="pad"></div>
+  <div class="acts"><button class="primary" id="pin-ok" type="button">تم</button><button id="pin-no" type="button">إلغاء</button></div>
+</dialog>
 <dialog id="hc" aria-labelledby="hc-title">
   <div class="hc-head"><h2 id="hc-title">فحص البوت</h2><span class="when" id="hc-at"></span></div>
   <p id="hc-sum" role="status"></p>
@@ -517,8 +534,7 @@ var KINDS = {
   other: { ar: 'عام', color: 'var(--other)' },
   problems: { ar: 'المشاكل', color: 'var(--bad)' }
 };
-var after = -1, lines = [], restartable = false, failures = 0, filter = 'all', query = '', first = true, state = null, picked = '';
-var lastAct = { wa: 0, voice: 0, out: 0, maai: 0 }, alarmUntil = { wa: 0, voice: 0, out: 0, maai: 0 };
+var after = -1, lines = [], restartable = false, failures = 0, filter = 'all', query = '', first = true, state = null, locked = false, down = false, leaving = false;
 function $(id) { return document.getElementById(id); }
 var NS = 'http://www.w3.org/2000/svg';
 function el(name, attrs, parent) { var e = document.createElementNS(NS, name); for (var k in attrs) e.setAttribute(k, attrs[k]); if (parent) parent.appendChild(e); return e; }
@@ -526,132 +542,363 @@ function ago(ms) { if (!ms) return 'ما صار'; var s = Math.round((Date.now()
 function since(ms) { var m = Math.round((Date.now() - ms) / 60000); if (m < 60) return m + ' دقيقة'; var h = Math.floor(m / 60); return h < 48 ? h + ' ساعة ' + (m % 60) + ' د' : Math.floor(h / 24) + ' يوم'; }
 function toast(text) { var t = $('toast'); t.textContent = text; t.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(function () { t.classList.remove('show'); }, 3200); }
 
-/* ---------- The office ---------- */
-var DESKS = [
-  { id: 'wa', x: 170, name: 'واتساب', shirt: '#34c759', kind: 'wa' },
-  { id: 'voice', x: 400, name: 'الصوت', shirt: '#a77bff', kind: 'voice' },
-  { id: 'out', x: 630, name: 'المرسل', shirt: '#4fa3ff', kind: 'out' }
-];
-var deskEls = {};
-(function build() {
-  var fl = $('floorlines');
-  for (var i = 1; i < 14; i++) el('line', { class: 'fl', x1: -800, y1: 225 + i * 30, x2: 1700, y2: 225 + i * 30 }, fl);
-  for (var j = -16; j < 17; j++) el('line', { class: 'fl', x1: 450 + j * 80, y1: 225, x2: 450 + j * 240, y2: 820 }, fl);
-  var ticks = $('ticks');
-  for (var t = 0; t < 12; t++) { var a = t * Math.PI / 6; el('line', { x1: Math.sin(a) * 32, y1: -Math.cos(a) * 32, x2: Math.sin(a) * 36, y2: -Math.cos(a) * 36, stroke: 'var(--soft)', 'stroke-width': 2 }, ticks); }
-  var slots = $('slots');
-  for (var s = 0; s < 7; s++) { var g = el('g', { transform: 'translate(0 ' + (16 + s * 31) + ')' }, slots); el('rect', { class: 'slot', x: -28, y: 0, width: 56, height: 22, rx: 3 }, g); for (var d = 0; d < 4; d++) el('circle', { class: 'led2', cx: -18 + d * 9, cy: 11, r: 2.6 }, g); el('rect', { x: 12, y: 8, width: 12, height: 6, rx: 1, fill: '#27443a' }, g); }
-  var desks = $('desks');
-  DESKS.forEach(function (d) {
-    var g = el('g', { class: 'desk', transform: 'translate(' + d.x + ' 300)', tabindex: 0, role: 'button', 'aria-label': d.name }, desks);
-    // the person (behind the desk)
-    var p = el('g', { class: 'person' }, g);
-    el('rect', { x: -20, y: -70, width: 40, height: 22, rx: 10, fill: '#3d2f27' }, p); // chair back
-    var head = el('g', { class: 'head' }, p);
-    el('circle', { class: 'skin', cx: 12, cy: -64, r: 14 }, head);
-    el('path', { class: 'hair', d: 'M-2 -66 a14 14 0 0 1 28 0 q-6 -6 -14 -5 q-8 -1 -14 5 z' }, head);
-    if (d.id === 'voice') { el('path', { d: 'M-3 -64 a15 15 0 0 1 30 0', fill: 'none', stroke: '#222', 'stroke-width': 3 }, head); el('rect', { x: -6, y: -68, width: 6, height: 10, rx: 2, fill: '#222' }, head); el('rect', { x: 24, y: -68, width: 6, height: 10, rx: 2, fill: '#222' }, head); }
-    el('path', { class: 'shirt', d: 'M-10 -48 q22 -10 44 0 l4 40 h-52 z', fill: d.shirt }, p);
-    el('text', { class: 'zz', x: 30, y: -80 }, p).textContent = 'z';
-    // the desk
-    el('rect', { class: 'leg', x: -78, y: 6, width: 8, height: 50, rx: 2 }, g);
-    el('rect', { class: 'leg', x: 70, y: 6, width: 8, height: 50, rx: 2 }, g);
-    el('rect', { class: 'top', x: -88, y: -8, width: 176, height: 16, rx: 4 }, g);
-    // monitor
-    el('rect', { class: 'mon', x: -72, y: -62, width: 62, height: 44, rx: 4 }, g);
-    el('rect', { class: 'scr', x: -68, y: -58, width: 54, height: 36, rx: 2 }, g);
-    var clip = 'clip-' + d.id; var cp = el('clipPath', { id: clip }, g); el('rect', { x: -68, y: -58, width: 54, height: 36 }, cp);
-    var lines2 = el('g', { 'clip-path': 'url(#' + clip + ')' }, g); var cl = el('g', { class: 'code-line' }, lines2);
-    for (var k = 0; k < 8; k++) el('rect', { x: -64, y: -54 + k * 8, width: 14 + ((k * 13) % 30), height: 3, rx: 1.5, fill: '#75e0a7', opacity: 0.7 }, cl);
-    el('rect', { class: 'leg', x: -45, y: -18, width: 8, height: 10 }, g);
-    // hands typing
-    el('rect', { class: 'hand a skin', x: -2, y: -14, width: 12, height: 8, rx: 4 }, g);
-    el('rect', { class: 'hand b skin', x: 18, y: -14, width: 12, height: 8, rx: 4 }, g);
-    // a small thing on each desk
-    if (d.id === 'wa') { el('rect', { x: 44, y: -30, width: 16, height: 26, rx: 3, fill: '#1b1b1b' }, g); el('rect', { x: 46, y: -27, width: 12, height: 19, rx: 1, fill: '#34c759' }, g); }
-    if (d.id === 'voice') { for (var w = 0; w < 3; w++) el('path', { class: 'wave', d: 'M48 ' + (-40 - w * 2) + ' a' + (8 + w * 6) + ' ' + (8 + w * 6) + ' 0 0 1 0 ' + (16 + w * 4), style: 'transform-origin: 48px -32px; animation-delay:' + w * 0.25 + 's' }, g); el('rect', { x: 40, y: -36, width: 8, height: 26, rx: 4, fill: '#cfcfcf' }, g); }
-    if (d.id === 'out') { var pile = el('g', { class: 'pile', id: 'pile' }, g); for (var q = 0; q < 6; q++) el('rect', { x: 36, y: -14 - q * 5, width: 34, height: 6, rx: 1, style: 'display:none' }, pile); }
-    // lamp
-    el('circle', { class: 'lamp', cx: 76, cy: -16, r: 6, fill: 'var(--soft)' }, g);
-    // alert sign
-    var al = el('g', { class: 'alert' }, g); el('circle', { cx: 12, cy: -104, r: 13, fill: 'var(--bad)' }, al); el('text', { x: 12, y: -99, 'text-anchor': 'middle', fill: '#fff', 'font-weight': 800, 'font-size': 16 }, al).textContent = '!';
-    // speech bubble
-    var b = el('g', { class: 'bubble', opacity: 0 }, g); var br = el('rect', { x: -70, y: -150, width: 164, height: 28, rx: 12 }, b); el('path', { d: 'M8 -122 l6 8 l6 -8', fill: 'var(--panel)', stroke: 'var(--line)' }, b); var bt = el('text', { x: 12, y: -131 }, b);
-    // name plate
-    el('rect', { class: 'plate', x: -70, y: 62, width: 140, height: 46, rx: 10 }, g);
-    el('text', { class: 'nm', x: 0, y: 82 }, g).textContent = d.name;
-    var st = el('text', { class: 'st', x: 0, y: 100 }, g);
-    g.addEventListener('click', function () { pick(d.kind); });
-    g.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(d.kind); } });
-    deskEls[d.id] = { g: g, st: st, bubble: b, bt: bt, br: br, lamp: g.querySelector('.lamp') };
-  });
-  $('rack').addEventListener('click', function () { pick('maai'); });
-  $('rack').addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick('maai'); } });
-})();
-function say(id, text) { var d = deskEls[id]; if (!d) return; d.bt.textContent = text || ''; d.bubble.setAttribute('opacity', text ? 1 : 0); if (text) { var w = Math.max(80, Math.min(230, text.length * 7 + 24)); d.br.setAttribute('width', w); d.br.setAttribute('x', 12 - w / 2); } }
-function mood(id, cls, status, lampColor) { var d = deskEls[id]; ['busy', 'sleep', 'alarm', 'listening'].forEach(function (c) { d.g.classList.toggle(c, cls.indexOf(c) >= 0); }); d.st.textContent = status; d.lamp.setAttribute('fill', lampColor); }
-function point(id) { if (id === 'window') return [130, 90]; if (id === 'rack') return [800, 200]; var d = DESKS.filter(function (x) { return x.id === id; })[0]; return [d.x + 12, 250]; }
-function fly(path, color) {
-  var g = el('g', { class: 'env' }, $('flying')); var u = el('use', { href: '#envelope' }, g); if (color) el('circle', { cx: 11, cy: -8, r: 4, fill: color }, g);
-  var pts = path.map(point), seg = pts.length - 1, dur = 900 * seg, t0 = performance.now();
+/* ---------- The agents ---------- */
+/* The same picture as «وكلاء أسهمي» in the app: the route from the start, through the agents around «معي», to the end. */
+var ICON = {
+  technical: 'M3 3v18h18 M7 15l4-4 3 3 6-7', news: 'M5 5h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z M7 9h6M7 13h10M7 16h7',
+  decision: 'M12 3.5a8.5 8.5 0 1 0 0 17a8.5 8.5 0 1 0 0-17z M12 8a4 4 0 1 0 0 8a4 4 0 1 0 0-8z', risk: 'M12 3 4.5 6v6c0 4.5 3.2 8 7.5 9 4.3-1 7.5-4.5 7.5-9V6z M9 12l2.2 2.2L15.5 10',
+  executor: 'M13 3 5 14h6l-1 7 8-11h-6z', fundamentals: 'M5 20V11M12 20V5M19 20v-6', calendar: 'M5 5h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z M3 10h18M8 3v4M16 3v4',
+  second: 'M4 5h11v8H9l-3 3v-3H4z M15 9h5v8h-2v3l-3-3h-4', holders: 'M9 4.8a3.2 3.2 0 1 0 0 6.4a3.2 3.2 0 1 0 0-6.4z M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6 M16 5.5a3 3 0 0 1 0 5.6M18 14.5c1.9.7 3 2.6 3 5',
+  scoring: 'M12 3.5a8.5 8.5 0 1 0 0 17a8.5 8.5 0 1 0 0-17z M8.5 12.5l2.5 2.5 4.5-5', review: 'M7 4h10a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z M9 4h6v3H9z M9 12h6M9 16h4',
+  shariah: 'M19 14.5A8 8 0 1 1 10 4a6.5 6.5 0 0 0 9 10.5z', market: 'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18z M3 12h18M12 3c3 3.2 3 14.8 0 18M12 3c-3 3.2-3 14.8 0 18', broker: 'M3 10 12 4l9 6M5 10v8M9.7 10v8M14.3 10v8M19 10v8M3 20.5h18',
+  chat: 'M4 5h16v11H10l-5 4v-4H4z', inbox: 'M4 5h16v14H4z M4 13h5l1.5 2.5h3L15 13h5', mic: 'M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3z M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21', pen: 'M4 20l1-4L16.5 4.5l3 3L8 19z M14 7l3 3', send: 'M21 3 10 14M21 3l-7 18-4-7-7-4z',
+  done: 'M2.5 13l4 4 8-9M11 16l1.5 1.5 8.5-9.5', queue: 'M4 6h16M4 12h16M4 18h10', brain: 'M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z M19 16v4M17 18h4', update: 'M20 11a8 8 0 0 0-14.5-3.5L4 9M4 4v5h5M4 13a8 8 0 0 0 14.5 3.5L20 15M20 20v-5h-5', money: 'M4 7h16v11H4z M4 11h16M8 15h3'
+};
+var CX = 178, CY = 270, RI = 82, RO = 140, MAIN_AT = [[-135, RI], [-45, RI], [45, RI], [135, RI], [90, RO]];
+function at(deg, r) { return [CX + r * Math.cos(deg * Math.PI / 180), CY + r * Math.sin(deg * Math.PI / 180)]; }
+function xy(p) { return p[0].toFixed(1) + ' ' + p[1].toFixed(1); }
+function glyph(k, x, y, size, color, parent) { var s = el('svg', { x: x - size / 2, y: y - size / 2, width: size, height: size, viewBox: '0 0 24 24', fill: 'none', 'stroke-width': 1.9, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', style: 'stroke:' + color }, parent); el('path', { d: ICON[k] || ICON.decision }, s); return s; }
+/* spec: main (5 agents: id, name, icon, color), start and end (title, sub, tag, icon, color), route (paths), facing (the side the other ring is on: 0 right, 180 left), pick(id). */
+function Orbit(spec) {
+  var me = this, root = el('g', {}, $('orbits')); me.root = root; me.spec = spec; me.nodes = {}; me.queue = []; me.busy = false; me.sideKey = ''; me.x = 0; me.shown = true;
+  /* Its heading (with the pill that says how it is) above the picture, and its last step under it. */
+  me.head = tag('div', 'ohead', null, $('heads')); me.title = tag('h2', '', '', me.head); me.slot = tag('span', '', null, me.head); tag('span', 'grow', null, me.head);
+  me.pill = tag('span', 'ob-pill off', null, me.head); tag('i', '', null, me.pill); tag('span', '', '…', me.pill);
+  me.now = tag('div', 'now', null, $('nows'));
+  root.setAttribute('class', 'ob');
+  var p = MAIN_AT.map(function (a) { return xy(at(a[0], a[1])); }), core = CX + ' ' + CY, top = 'M' + CX + ' 56L', bottom = 'L' + CX + ' 474';
+  /* The trip of each step: into «معي» for the ones that read, out of it for the ones that act. */
+  me.trip = { 0: top + p[0] + 'L' + core, 1: top + p[1] + 'L' + core, 2: 'M' + core + 'L' + p[2], 3: 'M' + p[2] + 'A' + RI + ' ' + RI + ' 0 0 1 ' + p[3], 4: 'M' + p[3] + 'L' + p[4], end: 'M' + p[4] + bottom };
+  if (spec.direct) { me.trip[3] = 'M' + core + 'L' + p[3]; me.trip[4] = 'M' + p[2] + 'L' + p[4]; }
+  el('circle', { class: 'orbit', cx: CX, cy: CY, r: RI }, root); el('circle', { class: 'orbit outer', cx: CX, cy: CY, r: RO }, root);
+  (spec.direct ? [me.trip[0], me.trip[1], 'M' + core + 'L' + p[2] + 'L' + p[4] + bottom, 'M' + core + 'L' + p[3] + 'L' + p[4]] : [me.trip[0], me.trip[1], 'M' + core + 'L' + p[2] + 'A' + RI + ' ' + RI + ' 0 0 1 ' + p[3] + 'L' + p[4] + bottom]).forEach(function (d) { el('path', { class: 'route', d: d }, root); });
+  el('circle', { class: 'core', cx: CX, cy: CY, r: 52, fill: 'url(#coreg)' }, root); el('circle', { class: 'me-dot', cx: CX, cy: CY, r: 26 }, root); el('text', { class: 'me', x: CX, y: CY + 5 }, root).textContent = 'معي';
+  me.sides = el('g', {}, root);
+  spec.main.forEach(function (n, i) { var q = at(MAIN_AT[i][0], MAIN_AT[i][1]); me.node(n, q[0], q[1], 20, false, root); });
+  ['start', 'end'].forEach(function (k) { me.capsule(k, spec[k], k === 'start' ? 10 : 474); });
+}
+function pressable(g, name, fn) {
+  g.setAttribute('role', 'button'); g.setAttribute('tabindex', '0'); g.setAttribute('aria-label', name);
+  g.addEventListener('click', fn); g.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fn(); } });
+}
+Orbit.prototype.node = function (n, x, y, r, above, parent) {
+  var me = this, c = 'var(--' + n.color + ')', g = el('g', { class: 'nd' }, parent);
+  el('circle', { class: 'halo', cx: x, cy: y, r: r + 9, style: 'fill:' + c, filter: 'url(#blur)' }, g);
+  el('circle', { class: 'ring', cx: x, cy: y, r: r, style: 'fill:var(--' + n.color + '-soft);stroke:' + c }, g);
+  el('circle', { class: 'spin', cx: x, cy: y, r: r + 6, style: 'stroke:' + c }, g);
+  glyph(n.icon || n.id, x, y, r * 1.04, c, g);
+  el('text', { class: 'lbl', x: x, y: above ? y - r - 8 : y + r + 16 }, g).textContent = n.name;
+  el('circle', { class: 'flag', cx: x + r * 0.75, cy: y - r * 0.75, r: 5, fill: 'var(--bad)', stroke: 'var(--panel)', 'stroke-width': 1.5 }, g);
+  pressable(g, n.name, function () { if (!locked) me.spec.pick(n.id); });
+  me.nodes[n.id] = g;
+};
+Orbit.prototype.capsule = function (id, c, y) {
+  var me = this, ink = 'var(--' + c.color + ')', g = el('g', { class: 'cap' }, me.root);
+  el('rect', { class: 'halo', x: 58, y: y - 4, width: 240, height: 52, rx: 26, style: 'fill:' + ink, filter: 'url(#blur)' }, g);
+  el('rect', { class: 'body', x: 62, y: y, width: 232, height: 44, rx: 22, style: 'fill:var(--' + c.color + '-soft);stroke:' + ink }, g);
+  glyph(c.icon, 273, y + 22, 22, ink, g);
+  el('text', { class: 'ttl', x: 252, y: y + 19 }, g).textContent = c.title; var sub = el('text', { class: 'csub', x: 252, y: y + 36 }, g); sub.textContent = c.sub;
+  el('rect', { x: 72, y: y + 11, width: 54, height: 22, rx: 11, style: 'fill:' + ink }, g); el('text', { class: 'tag', x: 99, y: y + 26 }, g).textContent = c.tag;
+  pressable(g, c.title, function () { if (!locked) me.spec.pick(id); });
+  me.nodes[id] = g; g.sub = sub;
+};
+/* The outer ring: near on the side the picture faces, far on the other, each spread evenly around its middle. */
+Orbit.prototype.side = function (near, far) {
+  var key = near.concat(['|'], far).map(function (n) { return n.id || n; }).join(); if (key === this.sideKey) return; this.sideKey = key;
+  var me = this, face = this.spec.facing; this.sides.textContent = '';
+  [[near, face, this.spec.nearStep || 27], [far, face + 180, 30]].forEach(function (g) { g[0].forEach(function (n, i) { var q = at(g[1] + (i - (g[0].length - 1) / 2) * g[2], RO); me.node(n, q[0], q[1], 15, q[1] < CY - 50, me.sides); }); });
+};
+Orbit.prototype.show = function (on, x, title) {
+  this.shown = on; this.x = x; this.root.style.display = on ? '' : 'none'; this.root.setAttribute('transform', 'translate(' + x + ' 0)'); this.head.hidden = this.now.hidden = !on; this.title.textContent = title;
+};
+Orbit.prototype.state = function (id, cls, bad) { var g = this.nodes[id]; if (g) g.setAttribute('class', (id === 'start' || id === 'end' ? 'cap ' : 'nd ') + (this.hot === id ? 'hot' : cls) + (bad ? ' bad' : '')); };
+Orbit.prototype.play = function (steps) { this.queue = this.queue.concat(steps).slice(-14); if (!this.busy) this.next(); };
+Orbit.prototype.next = function () {
+  var me = this, s = this.queue.shift(); this.busy = Boolean(s); this.hot = s ? s.stop : ''; this.current = s || null; this.root.classList.toggle('busy', this.busy);
+  this.spec.redraw(); if (!s) return;
+  var i = this.spec.main.map(function (n) { return n.id; }).indexOf(s.stop), trip = this.trip[s.stop === 'end' ? 'end' : i];
+  if (trip && this.shown) spark(trip, this.x, s.color || 'tint', i === 0 || i === 1);
+  setTimeout(function () { me.next(); }, i === 0 || i === 1 ? 1100 : 1500);
+};
+/* A light on its way; one that reached «معي» goes on over the bridge to the logo in the middle. */
+var calm = matchMedia('(prefers-reduced-motion: reduce)');
+function spark(d, dx, color, intoMe) {
+  if (calm.matches || document.hidden) return;
+  var layer = $('sparks'), path = el('path', { d: d, fill: 'none' }, layer), len = path.getTotalLength(), t0 = performance.now(), g = el('g', { class: 'spark' }, layer);
+  el('circle', { r: 8, filter: 'url(#blur-s)', style: 'fill:var(--' + color + ')' }, g); el('circle', { r: 3.8 }, g);
   (function step(now) {
-    var f = Math.max(0, Math.min(1, (now - t0) / dur)), i = Math.min(seg - 1, Math.floor(f * seg)), lf = f * seg - i, a = pts[i], b = pts[i + 1], e = lf < 0.5 ? 2 * lf * lf : 1 - Math.pow(-2 * lf + 2, 2) / 2;
-    var x = a[0] + (b[0] - a[0]) * e, y = a[1] + (b[1] - a[1]) * e - Math.sin(e * Math.PI) * 50;
-    g.setAttribute('transform', 'translate(' + x + ' ' + y + ') rotate(' + (Math.sin(now / 120) * 8) + ')');
-    if (f < 1) requestAnimationFrame(step); else g.remove();
+    var f = Math.max(0, Math.min(1, (now - t0) / 950)), pt = path.getPointAtLength(f * len); g.setAttribute('transform', 'translate(' + (pt.x + dx) + ' ' + pt.y + ')');
+    if (f < 1) return requestAnimationFrame(step);
+    g.remove(); path.remove(); if (intoMe) { var c = dx + CX, side = hubX > c ? 1 : -1; spark('M' + (c + 26 * side) + ' 270L' + (hubX - 28 * side) + ' 270', 0, color, false); }
   })(t0);
 }
+var hubX = 380;
+function pill(o, tone, text) { var p = o.pill; p.className = 'ob-pill ' + tone; p.lastElementChild.textContent = text; }
+function now(o, icon, color, name, text, when) {
+  var box = o.now, key = [icon, name, text, when].join('|'); if (box.key === key) return; box.key = key; box.textContent = '';
+  box.style.background = icon ? 'var(--' + color + '-soft)' : '';
+  if (icon) { var s = glyph(icon, 12, 12, 24, 'var(--' + color + ')', box); s.removeAttribute('x'); s.removeAttribute('y'); }
+  var w = document.createElement('span'); w.className = 'w'; if (name) { var b = document.createElement('b'); b.style.color = 'var(--' + color + ')'; b.textContent = name + ': '; w.append(b); }
+  var t = document.createElement('span'); t.dir = 'auto'; t.textContent = text; w.append(t);
+  if (when) { var m = document.createElement('time'); m.textContent = ' · ' + new Date(when).toLocaleTimeString('ar-SA-u-nu-latn', { hour: 'numeric', minute: '2-digit' }); w.append(m); }
+  box.append(w);
+}
+
+/* WhatsApp: what the bot itself is doing, from its own log. */
+var WA = [{ id: 'in', name: 'المستقبل', icon: 'inbox', color: 'tech', log: 'in' }, { id: 'voice', name: 'الصوت', icon: 'mic', color: 'rem', log: 'voice' }, { id: 'write', name: 'كاتب الرد', icon: 'pen', color: 'task', log: 'maai' }, { id: 'task', name: 'المهام', icon: 'risk', color: 'mail', log: 'task' }, { id: 'out', name: 'المرسل', icon: 'send', color: 'chat', log: 'out' }];
+var WA_SIDE = [{ id: 'queue', name: 'الطابور', color: 'tech' }, { id: 'contacts', name: 'جهات الاتصال', icon: 'holders', color: 'tech' }, { id: 'grok', name: 'Grok', icon: 'brain', color: 'rem' }, { id: 'budget', name: 'حد الذكاء', icon: 'money', color: 'task' }, { id: 'update', name: 'التحديث', color: 'rem' }];
+var DID = { in: 'وصلت رسالة وراحت لمعي', voice: 'كتبت رسالة صوتية', write: 'معي يكتب الرد', task: 'أنفّذ مهمة وافقت عليها', out: 'أرسلت الرد' };
+var waBad = {}, waLast = null;
+var waOrbit = new Orbit({
+  main: WA, facing: 180, nearStep: 54, direct: true, redraw: drawAgents,
+  start: { title: 'واتساب · الوارد', sub: '…', tag: 'البداية', icon: 'chat', color: 'chat' }, end: { title: 'واتساب · المحادثة', sub: 'الرد يوصل لصاحبه', tag: 'النهاية', icon: 'done', color: 'chat' },
+  pick: function (id) { var n = WA.filter(function (x) { return x.id === id; })[0]; go('log'); pick(n ? n.log : { start: 'wa', end: 'out', update: 'update', grok: 'task', contacts: 'maai', queue: 'maai', budget: 'maai' }[id] || 'all'); }
+});
+waOrbit.side(WA_SIDE.slice(0, 2), WA_SIDE.slice(2));
+function stepsOf(l) {
+  if (l.level !== 'log') return [];
+  if (l.kind === 'in') return [{ stop: 'start' }, { stop: 'in' }];
+  if (l.kind === 'voice') return l.said ? [{ stop: 'voice' }] : [];
+  if (l.kind === 'maai') return l.writes ? [{ stop: 'write' }] : [];
+  if (l.kind === 'task') return [{ stop: 'task' }];
+  if (l.kind === 'out') return [{ stop: 'out' }, { stop: 'end' }];
+  return [];
+}
 function react(l) {
-  var now = Date.now(), problem = l.level !== 'log';
-  if (l.kind === 'in') { lastAct.wa = now; fly(['window', 'wa', 'rack'], 'var(--in)'); say('wa', 'وصلت رسالة، أرسلتها لمعي'); }
-  if (l.kind === 'out') { lastAct.out = now; fly(['rack', 'out', 'window'], 'var(--out)'); say('out', 'أرسلت الرد ✓'); }
-  if (l.kind === 'voice') { lastAct.voice = now; say('voice', problem ? 'ما قدرت أسمعها' : 'كتبت الرسالة الصوتية'); }
-  if (l.kind === 'maai') { lastAct.maai = now; }
-  if (l.kind === 'task') { lastAct.out = now; say('out', 'أنفّذ مهمة'); }
-  if (problem) {
-    var who = l.kind === 'voice' ? 'voice' : l.kind === 'out' || l.kind === 'task' ? 'out' : l.kind === 'maai' ? 'maai' : 'wa';
-    alarmUntil[who] = now + 20000;
-    if (l.level === 'error' || /⚠/.test(l.text)) toast('⚠ ' + l.text.slice(0, 120));
+  if (l.level !== 'log') {
+    waBad[l.kind === 'voice' ? 'voice' : l.kind === 'out' ? 'out' : l.kind === 'task' ? 'task' : l.kind === 'maai' ? 'hub' : 'start'] = Date.now() + 20000;
+    if (l.text && (l.level === 'error' || /⚠/.test(l.text))) toast('⚠ ' + l.text.slice(0, 120));
   }
+  waOrbit.play(stepsOf(l).map(function (s) { s.at = l.at; s.text = DID[s.stop] || DID[l.kind]; return s; }));
 }
-function drawOffice() {
-  var s = state, now = Date.now();
-  if (!s) return;
-  var wa = s.wa;
-  var waAlarm = wa === 'link' || wa === 'lost' || alarmUntil.wa > now;
-  mood('wa', waAlarm ? ['alarm'] : wa === 'ready' ? (now - lastAct.wa < 8000 ? ['busy'] : []) : ['busy'], { starting: 'يفتح واتساب…', link: 'يحتاج ربط', linked: 'يجهّز المحادثات', ready: 'يستقبل الرسائل', lost: 'انفصل' }[wa] || wa, waAlarm ? 'var(--bad)' : wa === 'ready' ? 'var(--good)' : 'var(--warn)');
-  if (wa === 'link') say('wa', 'اربطني من الجوال!'); else if (wa === 'lost') say('wa', 'انقطع واتساب، أرجع خلال ٣٠ ث'); else if (now - lastAct.wa > 6000 && wa !== 'ready') say('wa', wa === 'starting' ? 'لحظة، أفتح واتساب…' : 'أقرأ المحادثات…');
-  var voiceBusy = now - lastAct.voice < 10000;
-  mood('voice', alarmUntil.voice > now ? ['alarm'] : voiceBusy ? ['busy', 'listening'] : ['sleep'], voiceBusy ? 'يسمع ويكتب' : 'ينتظر رسالة صوتية', alarmUntil.voice > now ? 'var(--bad)' : voiceBusy ? 'var(--voice)' : 'var(--soft)');
-  var outBusy = now - lastAct.out < 8000 || s.queue > 0;
-  mood('out', alarmUntil.out > now ? ['alarm'] : outBusy ? ['busy'] : ['sleep'], s.queue ? s.queue + ' تنتظر' : outBusy ? 'يرسل' : 'ما فيه شي ينتظر', alarmUntil.out > now ? 'var(--bad)' : outBusy ? 'var(--out)' : 'var(--soft)');
-  var pile = $('pile'); if (pile) Array.prototype.forEach.call(pile.children, function (r, i) { r.style.display = i < Math.min(6, s.queue || 0) ? '' : 'none'; });
-  ['wa', 'voice', 'out'].forEach(function (id) { var g = deskEls[id]; if (now - Math.max(lastAct[id] || 0, 0) > 7000 && !(id === 'wa' && (wa === 'link' || wa === 'lost' || wa === 'starting' || wa === 'linked'))) say(id, ''); });
-  var fresh = s.maaiAt && now - s.maaiAt < 3 * 60000;
-  var rk = $('rack'); rk.setAttribute('class', 'rack ' + (alarmUntil.maai > now || !s.maaiAt ? 'bad' : fresh ? 'good' : 'warn'));
-  $('rack-st').textContent = !s.maaiAt ? 'غير متصل' : fresh ? 'متصل' : 'متأخر';
-  $('cab-wa').classList.toggle('flow', fresh && now - lastAct.wa < 8000);
-  $('cab-out').classList.toggle('flow', fresh && now - lastAct.out < 8000);
-  Array.prototype.forEach.call(document.querySelectorAll('.desk'), function (g, i) { g.classList.toggle('picked', picked === DESKS[i].kind); });
+/* The last thing the bot did, for the line under its ring when nothing is playing. */
+function lastStep() { for (var i = lines.length - 1; i >= 0; i--) { var s = stepsOf(lines[i]).filter(function (x) { return DID[x.stop]; })[0]; if (s) return { stop: s.stop, text: DID[s.stop], at: lines[i].at }; } return null; }
+function drawWa() {
+  var s = state, t = Date.now(); if (!s) return;
+  var ready = s.wa === 'ready', o = waOrbit, off = down || !ready;
+  o.root.classList.toggle('awake', !off);
+  function bad(id) { return (waBad[id] || 0) > t; }
+  WA.forEach(function (n) { o.state(n.id, off ? 'sleep' : n.id === 'voice' && s.voice === 'off' ? 'idle' : '', bad(n.id)); });
+  o.state('start', off ? 'sleep' : '', false); o.state('end', off ? 'sleep' : '', false);
+  o.nodes.start.sub.textContent = down ? 'البوت متوقف' : { starting: 'يفتح واتساب…', link: 'يحتاج ربط من الجوال', linked: 'يجهّز المحادثات', ready: 'مربوط ويستقبل', lost: 'انفصل، يعيد المحاولة' }[s.wa] || '';
+  o.state('queue', off ? 'sleep' : s.queue ? '' : 'idle', false); o.state('contacts', off ? 'sleep' : s.contacts ? '' : 'idle', false); o.state('grok', off ? 'sleep' : s.grok ? '' : 'idle', false);
+  o.state('budget', off ? 'sleep' : '', Boolean(s.budget && s.budget.paused)); o.state('update', off ? 'sleep' : s.latest && s.latest !== s.version ? '' : 'idle', false);
+  pill(o, down ? 'off' : s.wa === 'link' || s.wa === 'lost' ? 'bad' : o.busy ? 'hot' : ready ? '' : 'off', down ? 'البوت متوقف' : s.wa === 'link' ? 'يحتاج ربط' : s.wa === 'lost' ? 'انفصل' : !ready ? 'يجهّز…' : o.busy ? 'يشتغلون الآن' : s.queue ? s.queue + ' تنتظر الإرسال' : 'جاهزين');
+  var cur = o.current && DID[o.current.stop] ? o.current : lastStep(), n = cur && WA.filter(function (x) { return x.id === cur.stop; })[0];
+  if (n) now(o, n.icon, n.color, o.busy ? n.name : 'آخر حركة', cur.text, cur.at); else now(o, '', '', '', 'ما فيه حركة من بدأ البوت. اضغط أي وكيل وتشوف سطوره في السجل.');
+  var ok = !down && s.maaiAt && t - s.maaiAt < 3 * 60000 && !s.maaiError && !bad('hub'), hub = $('hub');
+  hub.setAttribute('class', ok ? '' : 'bad'); $('hub-st').textContent = ok ? 'متصل' : s.maaiAt && !down ? 'متأخر' : 'غير متصل';
+  $('bridge').setAttribute('class', 'bridge' + (ok ? ' flow' : ''));
 }
-function clock() {
-  var d = new Date(), h = d.getHours(), m = d.getMinutes(), sec = d.getSeconds();
-  $('hh').setAttribute('transform', 'rotate(' + ((h % 12) * 30 + m / 2) + ')');
-  $('mh').setAttribute('transform', 'rotate(' + (m * 6 + sec / 10) + ')');
-  $('sh').setAttribute('transform', 'rotate(' + sec * 6 + ')');
-  $('now').textContent = d.toLocaleTimeString('ar-SA-u-nu-latn', { hour: 'numeric', minute: '2-digit' });
-  var sky = h < 5 || h >= 20 ? ['#0b1b3a', '#28406e'] : h < 7 ? ['#f7a96b', '#ffd9a8'] : h < 17 ? ['#5fb4ff', '#d9f1ff'] : ['#ff8a5c', '#ffcf9e'];
-  $('sky1').setAttribute('stop-color', sky[0]); $('sky2').setAttribute('stop-color', sky[1]);
-  var night = h < 5 || h >= 20; $('sun').setAttribute('fill', night ? '#f2f2e6' : '#ffd34d');
-  $('sun').setAttribute('cy', night ? 30 : h < 7 || h >= 17 ? 70 : 34);
+
+/* The market: what MAAI's agents are doing on each desk, asked by the bot every few seconds. */
+var MK = [{ id: 'technical', name: 'التحليل الفني', color: 'tech' }, { id: 'news', name: 'الأخبار', color: 'tech' }, { id: 'decision', name: 'القرار', color: 'task' }, { id: 'risk', name: 'بوابة المخاطر', color: 'mail' }, { id: 'executor', name: 'المنفّذ', color: 'chat' }];
+var MK_SIDE = { calendar: ['التقويم', 'tech'], second: ['الرأي الثاني', 'task'], fundamentals: ['الأساسيات', 'tech'], holders: ['كبار الملاك', 'tech'], scoring: ['التقييم', 'rem'], review: ['المراجعة', 'rem'], shariah: ['الشرعي', 'rem'] };
+var DESK = { sa: 'السعودي', us: 'الأمريكي', crypto: 'الكريبتو' };
+var desk = '', deskUntil = 0, seen = {}, asked = null, mk = {}, arranged = '';
+['sa', 'us', 'crypto'].forEach(function (id) {
+  mk[id] = new Orbit({
+    main: MK, facing: 0, redraw: drawAgents,
+    start: { title: 'السوق', sub: 'أسعار وأخبار', tag: 'البداية', icon: 'market', color: 'tech' }, end: { title: 'الوسيط · Broker', sub: 'الأوامر توصل هنا', tag: 'النهاية', icon: 'broker', color: 'chat' },
+    pick: function (stop) { if (stop === 'start') return go('market'); var mine = asked = { desk: id, stop: stop }; setTimeout(function () { if (asked === mine) asked = null; drawAgents(); }, 12000); drawAgents(); }
+  });
+});
+/* Open: WhatsApp and one desk. Frozen: everyone on one screen, WhatsApp and the three desks, all joined through «معي». */
+function arrange() {
+  var all = ['sa', 'us', 'crypto'], shown = locked ? all : [desk || 'sa'], key = shown.join() + locked; if (key === arranged) return; arranged = key;
+  var n = shown.length + 1, w = n * 404 - 48, x = w - 356; hubX = x - 24;
+  $('scene').setAttribute('viewBox', '0 0 ' + w + ' 528'); $('hub').setAttribute('transform', 'translate(' + hubX + ' 270)'); $('bridge').setAttribute('d', 'M204 270L' + (w - 204) + ' 270');
+  $('heads').style.gridTemplateColumns = $('nows').style.gridTemplateColumns = 'repeat(' + n + ', minmax(0, 1fr))';
+  waOrbit.show(true, x, 'وكلاء الواتساب');
+  all.forEach(function (id) { var i = shown.indexOf(id); mk[id].show(i >= 0, i < 0 ? 0 : x - 404 * (i + 1), locked ? 'أسهمي · ' + DESK[id] : 'وكلاء أسهمي'); });
+  mk[shown[0]].slot.append($('desks'));
 }
+function markets() { return (state && state.board && state.board.markets) || []; }
+function stopName(id) { var n = MK.filter(function (x) { return x.id === id; })[0]; return n || { name: 'الوسيط', icon: 'broker', color: 'chat' }; }
+function mins(ms) { return Math.max(0, Math.ceil((ms - Date.now()) / 60000)); }
+function until(m) { return m < 60 ? m + ' د' : m < 2880 ? Math.round(m / 60) + ' س' : Math.round(m / 1440) + ' يوم'; }
+/* Which desk to show: the one picked in the last two minutes, else the one at work, else the one that last did something. */
+function chooseDesk() {
+  var all = markets(); if (!all.length) return null;
+  function last(m) { var e = m.agents.events; return e.length ? Date.parse(e[e.length - 1].at) : 0; }
+  if (!(Date.now() < deskUntil) && !(mk[desk] && mk[desk].busy)) desk = all.slice().sort(function (a, b) { return b.agents.running - a.agents.running || last(b) - last(a) || b.open - a.open; })[0].id;
+  return all.filter(function (m) { return m.id === desk; })[0] || all[0];
+}
+function readMarkets() {
+  chooseDesk();
+  markets().forEach(function (m) {
+    var ev = m.agents.events, newest = ev.length ? ev[ev.length - 1].id : 0, before = seen[m.id];
+    seen[m.id] = Math.max(before || 0, newest);
+    if (before === undefined || !mk[m.id]) return;
+    var fresh = ev.filter(function (e) { return e.id > before; });
+    if (fresh.length) mk[m.id].play((mk[m.id].busy ? [] : [{ stop: 'start', text: 'وصلت أسعار وأخبار جديدة' }]).concat(fresh.map(function (e) { return { stop: e.stop, text: e.text || stopName(e.stop).name + ' خلّص خطوته', at: e.at }; })));
+  });
+}
+function drawMk(m) {
+  var o = mk[m.id], box = $('desks');
+  if (!box.children.length) markets().forEach(function (x) { var b = document.createElement('button'); b.type = 'button'; b.textContent = DESK[x.id] || x.name; b.dataset.id = x.id; b.onclick = function () { desk = x.id; deskUntil = Date.now() + 120000; asked = null; drawAgents(); }; box.append(b); });
+  Array.prototype.forEach.call(box.children, function (b) { b.setAttribute('aria-pressed', b.dataset.id === desk); });
+  var a = m.agents, stale = down || !state.boardAt || Date.now() - state.boardAt > 3 * 60000, sleep = !m.open || a.halted || stale, count = 0;
+  o.root.classList.toggle('awake', !sleep);
+  var ring = a.side.filter(function (x) { return MK_SIDE[x.id]; }).map(function (x) { return { id: x.id, name: MK_SIDE[x.id][0], color: MK_SIDE[x.id][1] }; });
+  /* As in the app: the ones that read (and the second opinion) on one side, the ones that learn on the other. */
+  o.side(ring.filter(function (n) { return n.color !== 'rem'; }), ring.filter(function (n) { return n.color === 'rem'; }));
+  a.main.forEach(function (x) { count += x.enabled; o.state(x.id, sleep ? 'sleep' : x.enabled ? '' : 'idle', x.failed); });
+  a.side.forEach(function (x) { count += x.on; o.state(x.id, sleep ? 'sleep' : x.on ? '' : 'idle', false); });
+  o.state('start', sleep ? 'sleep' : '', false); o.state('end', sleep ? 'sleep' : '', false);
+  o.nodes.start.sub.textContent = (DESK[m.id] || '') + ' · ' + (m.open ? 'مفتوح' : 'مقفل'); o.nodes.end.sub.textContent = 'الأوامر توصل هنا · ' + (a.live ? 'حقيقي' : 'تجريبي');
+  var next = a.nextAt ? mins(Date.parse(a.nextAt)) : null;
+  pill(o, stale || a.halted || !m.open ? 'off' : a.running || o.busy ? 'hot' : '', (stale ? 'ما وصل تحديث' : a.halted ? 'متوقفين' : a.running || (o.busy && m.open) ? 'يشتغلون الآن' : !m.open ? 'نايمين · يفتح بعد ' + until(m.minutesToChange) : count + ' جاهزين' + (next === null ? '' : next ? ' · الجولة بعد ' + next + ' د' : ' · الجولة الحين')));
+  var ev = a.events, c = o.current, e;
+  if (asked && asked.desk === m.id && !o.busy) {
+    var q = asked.stop; e = ev.filter(function (x) { return x.stop === q; }).pop(); var name = MK_SIDE[q] ? { name: MK_SIDE[q][0], color: MK_SIDE[q][1], icon: q } : q === 'end' ? stopName('end') : { name: stopName(q).name, color: stopName(q).color, icon: q };
+    now(o, name.icon, name.color, name.name, e ? e.text : MK_SIDE[q] ? 'تفاصيله في معي ← أسهمي.' : 'ما له حركة قريبة.', e && e.at); return;
+  }
+  e = c || ev[ev.length - 1];
+  if (!e) return now(o, '', '', '', 'ما فيه حركة مسجلة لهذا السوق.');
+  var who = c && c.stop === 'start' ? { name: 'السوق', color: 'tech', icon: 'market' } : stopName(e.stop);
+  now(o, who.icon || e.stop, who.color, c ? who.name : 'آخر حركة', e.text || who.name + ' خلّص خطوته', e.at);
+}
+function drawAgents() {
+  if (!waOrbit || !mk || !mk.crypto) return;
+  chooseDesk(); arrange(); drawWa();
+  var all = markets(); all.forEach(function (m) { if (mk[m.id] && mk[m.id].shown) drawMk(m); });
+  if (!all.length) Object.keys(mk).forEach(function (id) { mk[id].root.classList.remove('awake'); now(mk[id], '', '', '', 'ينتظر حالة وكلاء السوق من معي…'); });
+  drawStrip();
+}
+/* Under the pictures: MAAI's own agents, and what the bot counted since it started. */
+function drawStrip() {
+  var s = state, box = $('strip'); if (!s) return;
+  var a = (s.board && s.board.admin && s.board.admin.agents) || [], c = s.counts || {}, key = JSON.stringify([a, c, locked]); if (box.key === key) return; box.key = key; box.textContent = '';
+  if (a.length) tag('b', '', 'وكلاء معي:', box);
+  a.forEach(function (x) { var p = tag('span', 'pill' + (x.enabled ? '' : ' off'), null, box); tag('span', 'led' + (x.enabled ? ' good' : ''), null, p); tag('span', '', x.name, p); });
+  if (locked) tag('span', '', 'وصلت ' + (c.in || 0) + ' · أُرسلت ' + (c.out || 0) + ' · صوت ' + (c.voice || 0) + ' · تنبيهات ' + (c.problems || 0), box).style.marginInlineStart = 'auto';
+}
+/* This computer: its battery and its network, as the browser knows them. */
+function drawNet() { var c = navigator.connection, on = navigator.onLine; $('l-net').className = 'led ' + (on ? 'good' : 'bad'); $('v-net').textContent = on ? 'متصلة' : 'مقطوعة'; $('p-net').title = on && c && c.downlink ? 'السرعة التقريبية ' + c.downlink + ' Mb' : ''; }
+addEventListener('online', drawNet); addEventListener('offline', drawNet); if (navigator.connection && navigator.connection.addEventListener) navigator.connection.addEventListener('change', drawNet); drawNet();
+if (navigator.getBattery) navigator.getBattery().then(function (b) {
+  function draw() { var p = Math.round(b.level * 100); $('p-bat').hidden = false; $('l-bat').className = 'led ' + (b.charging ? 'good' : p <= 20 ? 'bad' : p <= 40 ? 'warn' : 'good'); $('v-bat').textContent = '\u2066' + p + '%\u2069' + (b.charging ? ' ⚡' : ''); $('p-bat').title = b.charging ? 'على الشاحن' : 'بدون شاحن'; }
+  b.addEventListener('levelchange', draw); b.addEventListener('chargingchange', draw); draw();
+}, function () {});
+function clock() { $('now').textContent = new Date().toLocaleTimeString('ar-SA-u-nu-latn', { hour: 'numeric', minute: '2-digit' }); }
+
+/* ---------- The other views ---------- */
+function tag(name, cls, text, parent) { var e = document.createElement(name); if (cls) e.className = cls; if (text !== undefined && text !== null) e.textContent = text; if (parent) parent.append(e); return e; }
+function pct(n) { return '\u2066' + (n > 0 ? '+' : '') + n.toFixed(2) + '%\u2069'; }
+function toneOf(n) { return n > 0 ? 'up' : n < 0 ? 'down' : ''; }
+var MOOD = { strong_up: 'صاعد بقوة', up: 'إيجابي', mixed: 'متذبذب', down: 'سلبي', strong_down: 'هابط بقوة' };
+var view = 'agents', drawnBoard = '';
+function go(v) {
+  view = v; ['agents', 'market', 'watch', 'admin', 'log'].forEach(function (x) { $('v-' + x).hidden = x !== v; });
+  Array.prototype.forEach.call($('nav').querySelectorAll('button'), function (b) { if (b.dataset.view === v) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
+  if (v === 'log') drawLog();
+}
+Array.prototype.forEach.call($('nav').querySelectorAll('button'), function (b) { b.onclick = function () { go(b.dataset.view); }; });
+function stat(parent, name, value) { var s = tag('div', 'stat', null, parent); tag('span', '', name, s); tag('b', '', value, s).dir = 'auto'; }
+function drawMarket(b) {
+  var root = $('v-market'), cards = tag('div', 'cards'); root.textContent = ''; root.append(cards);
+  b.markets.forEach(function (m) {
+    var c = tag('div', 'card', null, cards), h = tag('div', 'between', null, c); tag('h2', '', DESK[m.id] || m.name, h);
+    var p = tag('span', 'ob-pill' + (m.open ? '' : ' off'), null, h); tag('i', '', null, p); tag('span', '', m.open ? (m.id === 'crypto' ? 'مفتوح دائماً' : 'مفتوح · يقفل بعد ' + until(m.minutesToChange)) : (m.label === 'holiday' ? 'إجازة' : m.label === 'weekend' ? 'نهاية الأسبوع' : 'مقفل') + ' · يفتح بعد ' + until(m.minutesToChange), p);
+    if (m.index) { tag('div', 'dim', m.indexName, c); var r = tag('div', 'between', null, c); tag('span', 'big', m.index.value.toLocaleString('en', { maximumFractionDigits: 2 }), r); tag('b', toneOf(m.index.changePct), pct(m.index.changePct), r).style.fontSize = '18px'; } else tag('div', 'dim', 'المؤشر ما وصل للحين.', c);
+    var n = m.breadth.up + m.breadth.down + m.breadth.flat;
+    if (n) {
+      tag('div', '', 'النبض: ' + (MOOD[m.mood] || m.mood), c);
+      var bar = tag('div', 'breadth', null, c); [['up', 'good'], ['flat', 'line'], ['down', 'bad']].forEach(function (x) { if (m.breadth[x[0]]) { var i = tag('i', '', null, bar); i.style.flex = m.breadth[x[0]]; i.style.background = 'var(--' + x[1] + ')'; } });
+      tag('div', 'dim', m.breadth.up + ' طالع · ' + m.breadth.down + ' نازل · ' + m.breadth.flat + ' ثابت', c);
+      var mv = tag('div', 'movers', null, c); [['الأكثر ارتفاعاً', m.gainers], ['الأكثر انخفاضاً', m.losers]].forEach(function (x) { var d = tag('div', '', null, mv); tag('h3', '', x[0], d); if (!x[1].length) tag('p', 'dim', 'ما فيه', d); x[1].forEach(function (g) { var l = tag('p', '', null, d); tag('span', '', g.name, l); tag('b', toneOf(g.changePct), pct(g.changePct), l); }); });
+    } else tag('div', 'dim', 'الأسعار ما وصلت للحين.', c);
+    m.reasons.forEach(function (x) { tag('div', 'dim', '• ' + x, c); });
+    tag('div', 'dim', (m.simulated ? 'أسعار تجريبية' : 'الأسعار') + (m.asOf ? ' حتى ' + new Date(m.asOf).toLocaleString('ar-SA-u-ca-gregory-nu-latn', { weekday: 'short', hour: 'numeric', minute: '2-digit' }) : ''), c);
+  });
+}
+var LEVEL = { ok: 'good', warn: 'warn', fail: 'bad', off: '' }, SAYS = { ok: 'سليم', warn: 'تنبيه', fail: 'مشكلة', off: 'غير مستخدم' };
+function drawWatch(b) {
+  var root = $('v-watch'), c = tag('div', 'card'), h = tag('div', 'between', null, c), rank = { fail: 0, warn: 1, ok: 2, off: 3 }; root.textContent = ''; root.append(c);
+  tag('h2', '', 'صحة معي', h); var p = tag('span', 'ob-pill' + (b.health.status === 'ok' ? '' : ' bad'), null, h); tag('i', '', null, p); tag('span', '', b.health.status === 'ok' ? 'كل شي شغال' : b.health.status === 'warn' ? 'فيه تنبيه' : 'فيه مشكلة', p);
+  var g = tag('div', 'checks', null, c);
+  b.health.checks.slice().sort(function (x, y) { return rank[x.status] - rank[y.status]; }).forEach(function (x) { var r = tag('div', 'check', null, g); tag('span', 'led ' + LEVEL[x.status], null, r); tag('b', '', x.name, r); tag('span', 'dim', SAYS[x.status], r); if (x.detail) tag('small', '', x.detail, r); });
+  var s = tag('div', 'card', null, root); tag('h2', '', 'موقعك الثاني · آخر ٧ أيام', s);
+  if (!b.site.configured) tag('div', 'dim', 'مفتاح المراقبة غير مضاف في الخادم.', s); else if (!b.site.ok) tag('div', 'dim', 'الموقع ما رد الحين؛ يعيد المحاولة لحاله.', s); else if (!b.site.groups.length) tag('div', 'dim', 'الموقع رد بدون أرقام.', s);
+  b.site.groups.forEach(function (x) { if (x.title) tag('h3', '', x.title, s); var d = tag('div', 'stats', null, s); x.tiles.forEach(function (t) { stat(d, t.name || 'القيمة', t.value); }); });
+}
+function money(n) { return '\u2066$' + n.toFixed(2) + '\u2069'; }
+function drawAdmin(b) {
+  var root = $('admin-body'), a = b.admin; root.textContent = '';
+  if (!a || locked) return;
+  var c = tag('div', 'card', null, root), h = tag('div', 'between', null, c); tag('h2', '', 'إدارة معي', h);
+  if (state.app) { var acts = tag('div', 'acts', null, h), link = tag('a', '', 'افتح الإدارة في معي', acts); link.href = state.app + '/#/admin'; link.target = '_blank'; link.rel = 'noopener'; }
+  var s = tag('div', 'stats', null, c); stat(s, 'بطاقات تنتظر موافقتك', a.waiting); stat(s, 'صرف Claude اليوم', money(a.spentToday)); stat(s, 'حد القراءة اليومي', money(a.dailyBudget)); stat(s, 'طلبات اليوم', a.requestsToday); stat(s, 'نسخة الخادم', a.version || '—'); stat(s, 'الخادم شغال من', since(Date.parse(a.startedAt)));
+  var w = tag('div', 'card', null, root); tag('h2', '', 'وكلاء معي', w); var g = tag('div', 'checks', null, w);
+  a.agents.forEach(function (x) { var r = tag('div', 'check', null, g); tag('span', 'led' + (x.enabled ? ' good' : ''), null, r); tag('b', '', x.name, r); tag('span', 'dim', x.enabled ? 'مفعّل' : 'موقوف', r); });
+  tag('div', 'dim', 'التعديل والموافقات من تطبيق معي؛ هذي الشاشة للعرض.', w);
+}
+function drawBoard() {
+  var b = state && state.board, at = state && state.boardAt; $('board-at').textContent = at ? 'تحديث معي ' + ago(at) : '';
+  if (!b) { ['v-market', 'v-watch'].forEach(function (id) { if (!$(id).children.length) tag('div', 'card', 'ينتظر أول تحديث من معي…', $(id)); }); return; }
+  var key = b.at + locked; if (key === drawnBoard) return; drawnBoard = key;
+  readMarkets(); drawMarket(b); drawWatch(b); drawAdmin(b);
+}
+
+/* ---------- Frozen: a screen to look at, opened only with the PIN ---------- */
+var typed = '', pinStep = null;
+function dots() { var d = $('dots'); d.textContent = ''; for (var i = 0; i < Math.max(4, typed.length); i++) tag('i', i < typed.length ? 'on' : '', null, d); }
+/* Asks for each PIN in turn, then hands them to done(), which answers with an error to show or nothing. */
+function askPin(title, steps, done) {
+  pinStep = { steps: steps, got: [], done: done, sending: false }; typed = ''; $('pin-title').textContent = title; pinSay(steps[0]); dots(); if (!$('pin').open) $('pin').showModal(); $('pin-ok').focus();
+}
+function pinSay(text, bad) { $('pin-say').textContent = text; $('pin-say').className = bad ? 'bad' : ''; }
+function pinKey(k) {
+  if (!pinStep || pinStep.sending) return;
+  if (k === 'del') typed = typed.slice(0, -1); else if (typed.length < 8) typed += k;
+  dots();
+}
+function pinDone() {
+  var p = pinStep; if (!p || p.sending) return;
+  if (typed.length < 4) return pinSay('الرقم السري من ٤ إلى ٨ أرقام.', true);
+  p.got.push(typed); typed = ''; dots();
+  if (p.got.length < p.steps.length) return pinSay(p.steps[p.got.length]);
+  p.sending = true; pinSay('لحظة…');
+  p.done(p.got).then(function () { pinStep = null; $('pin').close(); }, function (e) { p.sending = false; p.got = []; pinSay(e.message + (p.steps.length > 1 ? ' ' + p.steps[0] : ''), true); });
+}
+[1, 2, 3, 4, 5, 6, 7, 8, 9, 'del', 0].forEach(function (k) { var b = tag('button', '', k === 'del' ? '⌫' : k, $('pad')); b.type = 'button'; if (k === 'del') b.setAttribute('aria-label', 'امسح رقم'); b.onclick = function () { pinKey(String(k)); }; });
+$('pin-ok').onclick = pinDone; $('pin-no').onclick = function () { $('pin').close(); }; $('pin').addEventListener('close', function () { pinStep = null; typed = ''; });
+function same(got) { return got[got.length - 1] === got[got.length - 2] ? null : Promise.reject(new Error('الرقمين ما تطابقوا.')); }
+function post(path, body) { return call(path, { method: 'POST', body: JSON.stringify(body || {}) }); }
+function hold() {
+  /* Full screen, with the keys the browser may keep (Esc, Alt+Tab, Windows): only a page in full screen can ask. */
+  var full = document.fullscreenElement ? Promise.resolve() : document.documentElement.requestFullscreen();
+  full.then(function () { if (navigator.keyboard && navigator.keyboard.lock) return navigator.keyboard.lock(); }).catch(function () {});
+}
+function setLocked(on) {
+  if (on === locked) return false; locked = on; document.body.classList.toggle('locked', on);
+  lines = []; after = -1; first = true; drawnBoard = ''; $('log').textContent = ''; $('q').value = ''; query = ''; asked = null; [waOrbit, mk.sa, mk.us, mk.crypto].forEach(function (o) { o.queue = []; o.current = null; }); if ($('hc').open) $('hc').close(); $('hc-list').textContent = ''; $('toast').classList.remove('show');
+  if (on) { go('agents'); $('admin-body').textContent = ''; hold(); } else if (navigator.keyboard && navigator.keyboard.unlock) navigator.keyboard.unlock();
+  drawAgents();
+  return true;
+}
+$('freeze').onclick = function () {
+  hold();
+  if (state && state.hasPin) return post('/api/lock').then(function () { setLocked(true); }, function (e) { toast(e.message); });
+  askPin('رقم سري لفتح الشاشة', ['اختر رقم من ٤ إلى ٨ أرقام. ينحفظ على هذا الجهاز فقط.', 'اكتبه مرة ثانية.'], function (g) { return (same(g) || post('/api/lock', { pin: g[0] })).then(function () { setLocked(true); }); });
+};
+$('unlock').onclick = function () { hold(); askPin('فتح الشاشة', ['اكتب الرقم السري.'], function (g) { return post('/api/unlock', { pin: g[0] }).then(function () { setLocked(false); toast('انفتحت الشاشة ✓'); }); }); };
+function changePin() {
+  var has = state && state.hasPin, steps = (has ? ['اكتب الرقم الحالي.'] : []).concat(['الرقم الجديد، من ٤ إلى ٨ أرقام.', 'اكتبه مرة ثانية.']);
+  askPin(has ? 'تغيير الرقم السري' : 'رقم سري لفتح الشاشة', steps, function (g) { return (same(g) || post('/api/pin', { old: has ? g[0] : '', pin: g[g.length - 1] })).then(function () { toast('انحفظ الرقم السري ✓'); }); });
+}
+[['فحص البوت', function () { $('health').onclick(); }], ['أرسل الحين', function () { $('sync').onclick(); }], ['إعادة تشغيل', function () { $('restart').onclick(); }], ['غيّر الرقم السري', changePin]].forEach(function (x) { var b = tag('button', '', x[0], $('admin-acts')); b.type = 'button'; b.onclick = x[1]; });
+addEventListener('pointerdown', function () { if (locked && !document.fullscreenElement) hold(); });
+addEventListener('contextmenu', function (e) { if (locked) e.preventDefault(); });
+addEventListener('beforeunload', function (e) { if (locked && !leaving) e.preventDefault(); });
 
 /* ---------- Tiles, status and chart ---------- */
 var shownCounts = {};
 function show(s) {
   state = s; restartable = s.restartable;
   if (!$('hc-again').disabled) drawHealth(s.health);
-  $('sub').textContent = 'النسخة \u2066' + s.version + '\u2069 · \u2068' + s.host + '\u2069';
+  $('sub').textContent = 'النسخة \u2066' + s.version + '\u2069' + (s.host ? ' · \u2068' + s.host + '\u2069' : '');
   $('uptime').textContent = since(s.startedAt);
   var c = s.counts || {};
   ['in', 'out', 'voice', 'problems'].forEach(function (k) { var n = c[k] || 0; var e = $('n-' + k); if (shownCounts[k] !== undefined && n > shownCounts[k]) { var t = e.parentNode; t.classList.remove('bump'); void t.offsetWidth; t.classList.add('bump'); } shownCounts[k] = n; e.textContent = n.toLocaleString('en'); });
@@ -681,7 +928,7 @@ function show(s) {
   var lb = $('linkbanner');
   if (s.wa === 'link') {
     lb.textContent = '';
-    lb.append(s.code ? 'اربط واتساب: في الجوال ← الأجهزة المرتبطة ← ربط جهاز ← الربط برقم الهاتف، واكتب:' : 'اربط واتساب: امسح الرمز اللي في نافذة الطرفية من الجوال ← الأجهزة المرتبطة');
+    lb.append(locked ? 'واتساب يحتاج ربط: افتح الشاشة بالرقم السري.' : s.code ? 'اربط واتساب: في الجوال ← الأجهزة المرتبطة ← ربط جهاز ← الربط برقم الهاتف، واكتب:' : 'اربط واتساب: امسح الرمز اللي في نافذة الطرفية من الجوال ← الأجهزة المرتبطة');
     if (s.code) { var cd = document.createElement('span'); cd.className = 'code'; cd.textContent = s.code.slice(0, 4) + '-' + s.code.slice(4); lb.append(cd); }
     lb.classList.add('show');
   } else lb.classList.remove('show');
@@ -699,7 +946,7 @@ function buckets(kind) {
   }
   return out;
 }
-function spark(id, data) { var max = Math.max(1, Math.max.apply(null, data)), d = 'M0 20'; data.forEach(function (v, i) { d += ' L' + i + ' ' + (20 - (v / max) * 18); }); d += ' L59 20 Z'; $(id).setAttribute('d', d); }
+function sparkline(id, data) { var max = Math.max(1, Math.max.apply(null, data)), d = 'M0 20'; data.forEach(function (v, i) { d += ' L' + i + ' ' + (20 - (v / max) * 18); }); d += ' L59 20 Z'; $(id).setAttribute('d', d); }
 function drawChart() {
   var svg = $('chart'); svg.textContent = '';
   var series = [['in', 'var(--in)'], ['out', 'var(--out)'], ['voice', 'var(--voice)'], ['maai', 'var(--maai)'], ['problems', 'var(--bad)']];
@@ -712,7 +959,7 @@ function drawChart() {
   }
   el('text', { x: 596, y: 118, 'text-anchor': 'end', fill: 'var(--soft)', 'font-size': 10 }, svg).textContent = 'الحين';
   el('text', { x: 4, y: 118, fill: 'var(--soft)', 'font-size': 10 }, svg).textContent = 'قبل ساعة';
-  ['in', 'out', 'voice', 'problems'].forEach(function (k) { spark('sp-' + k, buckets(k)); });
+  ['in', 'out', 'voice', 'problems'].forEach(function (k) { sparkline('sp-' + k, buckets(k)); });
 }
 
 /* ---------- The log ---------- */
@@ -728,7 +975,7 @@ function drawChips() {
     box.appendChild(b);
   });
 }
-function pick(k) { filter = k; picked = k === 'all' || k === 'problems' ? '' : k; drawChips(); drawLog(); drawOffice(); }
+function pick(k) { filter = k; drawChips(); drawLog(); }
 function matches(l) {
   if (filter === 'problems' && l.level === 'log') return false;
   if (filter !== 'all' && filter !== 'problems' && (l.kind || 'other') !== filter) return false;
@@ -765,24 +1012,25 @@ function drawLog(freshFrom) {
 /* ---------- Talking to the bot ---------- */
 function call(path, opts) {
   return fetch(path, Object.assign({}, opts, { headers: { 'x-panel-token': TOKEN } })).then(function (r) {
-    if (r.status === 403) { location.reload(); throw new Error('reload'); }
+    if (r.status === 403) { leaving = true; location.reload(); throw new Error('reload'); }
     if (!r.ok) return r.text().then(function (t) { throw new Error(t); });
     return r.json();
   });
 }
 function tick() {
   call('/api/state?after=' + after).then(function (s) {
-    failures = 0; $('down').classList.remove('show'); document.body.classList.remove('offline');
-    show(s);
+    failures = 0; down = false; $('down').classList.remove('show');
+    if (setLocked(Boolean(s.locked))) { state = s; return; }
+    show(s); drawBoard();
     if (s.lines.length) {
       var fresh = first ? undefined : s.lines[0].n;
       lines = lines.concat(s.lines).slice(-KEEP); after = lines[lines.length - 1].n;
       if (!first) s.lines.forEach(react);
       drawChips(); drawLog(fresh);
     }
-    first = false; drawOffice(); drawChart();
+    first = false; drawAgents(); drawChart();
   }).catch(function () {
-    if (++failures > 1) { $('down').classList.add('show'); document.body.classList.add('offline'); $('p-up').querySelector('.led').className = 'led bad'; }
+    if (++failures > 1) { down = true; $('down').classList.add('show'); drawAgents(); $('p-up').querySelector('.led').className = 'led bad'; }
   }).then(function () { setTimeout(tick, 1500); });
 }
 $('restart').onclick = function () {
@@ -820,23 +1068,122 @@ $('health').onclick = runHealth; $('hc-again').onclick = runHealth;
 $('hc-close').onclick = function () { $('hc').close(); };
 $('q').oninput = function () { query = $('q').value.trim().toLowerCase(); drawLog(); };
 $('copy').onclick = function () { var text = lines.filter(matches).map(function (l) { return new Date(l.at).toLocaleTimeString('en-GB') + ' [' + (l.kind || 'other') + '] ' + l.text; }).join('\n'); navigator.clipboard.writeText(text).then(function () { toast('نُسخت السطور الظاهرة.'); }); };
-Array.prototype.forEach.call(document.querySelectorAll('.tile'), function (t) { t.onclick = function () { pick(t.dataset.kind); }; });
+Array.prototype.forEach.call(document.querySelectorAll('.tile'), function (t) { t.onclick = function () { if (locked) return; go('log'); pick(t.dataset.kind); }; });
 function fullscreen() { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen().catch(function () { toast('اضغط F11 لملء الشاشة'); }); }
 $('full').onclick = fullscreen;
 addEventListener('keydown', function (e) {
+  if (pinStep) {
+    var digit = '٠١٢٣٤٥٦٧٨٩'.indexOf(e.key); if (digit < 0 || e.key.length !== 1) digit = /^[0-9]$/.test(e.key) ? Number(e.key) : -1;
+    if (digit >= 0) { e.preventDefault(); pinKey(String(digit)); } else if (e.key === 'Backspace') { e.preventDefault(); pinKey('del'); } else if (e.key === 'Enter' && document.activeElement !== $('pin-no')) { e.preventDefault(); pinDone(); } else if (e.key === 'Escape') { e.preventDefault(); $('pin').close(); } else if (locked && e.key !== 'Tab') e.preventDefault();
+    return;
+  }
+  if (locked) { if (e.key !== 'Tab' && e.key !== 'Enter' && e.key !== ' ') e.preventDefault(); return; }
   if (e.target.tagName === 'INPUT') { if (e.key === 'Escape') { e.target.value = ''; query = ''; drawLog(); e.target.blur(); } return; }
-  if (e.key === '/') { e.preventDefault(); $('q').focus(); }
+  if (e.key === '/') { e.preventDefault(); go('log'); $('q').focus(); }
   if (e.key === 'f' || e.key === 'F') fullscreen();
 });
 var installer = null;
 addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); installer = e; $('install').hidden = false; });
 addEventListener('appinstalled', function () { $('install').hidden = true; toast('تثبّت: تلقاه في التطبيقات وتقدر تسحبه لسطح المكتب.'); });
 $('install').onclick = function () { if (!installer) return; installer.prompt(); installer.userChoice.then(function () { installer = null; $('install').hidden = true; }); };
-clock(); setInterval(clock, 1000); setInterval(drawOffice, 1000);
+clock(); setInterval(clock, 1000); setInterval(drawAgents, 1000);
 drawChips(); drawLog(); tick();
 </script>
 </body>
 </html>`;
+
+// LOCK-START (the frozen screen's rules: server/device-bot-lock.test.ts runs this block on its own; keep it free of other names)
+/**
+ * The panel can be frozen: it then only shows, and opens again with a PIN of 4 to 8 digits. Only a salted hash of the
+ * PIN is kept, in a file beside the bot, with whether the screen is frozen, so a restart or an update leaves it
+ * frozen. Five wrong tries make it wait (5 minutes, then longer, up to an hour). Deleting the file is the way back
+ * in for whoever owns the computer and forgot the PIN.
+ * `io`: read() and write(text) the file, hash(pin, salt), salt(), same(a, b) and now().
+ */
+function createScreenLock(io) {
+  const s = { hash: '', salt: '', locked: false, wrong: 0, until: 0 };
+  try {
+    const kept = JSON.parse(io.read() || '{}');
+    if (typeof kept.hash === 'string' && typeof kept.salt === 'string' && kept.hash && kept.salt) Object.assign(s, { hash: kept.hash, salt: kept.salt, locked: kept.locked === true, wrong: Number(kept.wrong) || 0, until: Number(kept.until) || 0 });
+  } catch {
+    // An unreadable file is as good as none: no PIN, not frozen.
+  }
+  const save = () => io.write(JSON.stringify(s));
+  const valid = (pin) => typeof pin === 'string' && /^\d{4,8}$/.test(pin);
+  const set = (pin) => {
+    s.salt = io.salt();
+    s.hash = io.hash(pin, s.salt);
+    s.wrong = 0;
+    s.until = 0;
+  };
+  /** '' when the PIN is right; otherwise why not, for the screen. */
+  const check = (pin) => {
+    const wait = s.until - io.now();
+    if (wait > 0) return `محاولات كثيرة. جرّب بعد ${Math.ceil(wait / 60_000)} دقيقة.`;
+    if (valid(pin) && io.same(io.hash(pin, s.salt), s.hash)) {
+      s.wrong = 0;
+      s.until = 0;
+      return '';
+    }
+    s.wrong++;
+    if (s.wrong >= 5) s.until = io.now() + Math.min(60, 5 * 2 ** (s.wrong - 5)) * 60_000;
+    save();
+    return s.until ? `الرقم غلط. جرّب بعد ${Math.ceil((s.until - io.now()) / 60_000)} دقيقة.` : `الرقم غلط. باقي ${5 - s.wrong} محاولات.`;
+  };
+  const BAD = 'الرقم السري من ٤ إلى ٨ أرقام.';
+  return {
+    locked: () => s.locked,
+    hasPin: () => Boolean(s.hash),
+    /** Freezes. The first time it needs the PIN to keep; after that none (freezing takes nothing away). */
+    lock(pin) {
+      if (!s.hash) {
+        if (!valid(pin)) return BAD;
+        set(pin);
+      }
+      s.locked = true;
+      save();
+      return '';
+    },
+    unlock(pin) {
+      if (!s.locked) return '';
+      const no = check(pin);
+      if (no) return no;
+      s.locked = false;
+      save();
+      return '';
+    },
+    change(old, pin) {
+      if (s.locked) return 'افتح الشاشة أول.';
+      if (!valid(pin)) return BAD;
+      const no = s.hash ? check(old) : '';
+      if (no) return no;
+      set(pin);
+      save();
+      return '';
+    },
+  };
+}
+/** What a frozen screen is given: that things happen, never what they say, who wrote, or anything to act with. */
+function frozenState(state) {
+  const board = state.board && {
+    at: state.board.at,
+    markets: (state.board.markets ?? []).map((m) => ({ ...m, reasons: [], agents: { ...m.agents, events: (m.agents?.events ?? []).map((e) => ({ id: e.id, at: e.at, stop: e.stop, text: '' })) } })),
+    site: state.board.site,
+    admin: { agents: state.board.admin?.agents ?? [] },
+    health: { status: state.board.health?.status, checks: (state.board.health?.checks ?? []).map((c) => ({ id: c.id, name: c.name, status: c.status, detail: '' })) },
+  };
+  return {
+    ...state,
+    host: '',
+    code: '',
+    app: '',
+    maaiError: state.maaiError ? 'error' : '',
+    health: state.health && { at: state.health.at, state: state.health.state, items: [] },
+    board,
+    lines: state.lines.map((l) => ({ ...l, text: '' })),
+  };
+}
+// LOCK-END
 
 function panelPage(token) {
   return PANEL_PAGE.replace('__PANEL_TOKEN__', JSON.stringify(token)).replace('__PANEL_KEEP__', String(PANEL_KEEP));
@@ -857,16 +1204,48 @@ function panelState(after, extra) {
     counts: panel.counts,
     budget: panel.budget,
     health: panel.health,
+    latest: panel.latest,
+    contacts: panel.contacts,
+    board: panel.board,
+    boardAt: panel.boardAt,
+    app: BASE.replace(/\/bot\/v1$/, ''),
+    hasPin: screenLock.hasPin(),
+    locked: screenLock.locked(),
     ...extra(),
-    lines: panel.lines.filter((l) => l.n > after),
+    // What a line did, for the picture (the frozen screen gets these without the words).
+    lines: panel.lines.filter((l) => l.n > after).map((l) => ({ ...l, said: /^Wrote out a voice note/.test(l.text.trim()), writes: /MAAI is writing/.test(l.text) })),
   };
 }
+
+const LOCK_FILE = path.join(HERE, '.panel-lock');
+const screenLock = createScreenLock({
+  read: () => {
+    try {
+      return fs.readFileSync(LOCK_FILE, 'utf8');
+    } catch {
+      return '';
+    }
+  },
+  write: (text) => {
+    try {
+      writePrivate(LOCK_FILE, text);
+    } catch (error) {
+      log(`⚠ Could not save the screen lock (${why(error)}).`);
+    }
+  },
+  hash: (pin, salt) => crypto.scryptSync(pin, salt, 32).toString('hex'),
+  salt: () => crypto.randomBytes(16).toString('hex'),
+  same: (a, b) => a.length === b.length && crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b)),
+  now: () => Date.now(),
+});
 
 /** Starts the page. `actions` are called lazily: what they use is defined further down the file. */
 function startPanel(actions) {
   if (/^(off|no|false|0)$/i.test(process.env.PANEL ?? '')) return;
   const port = Number(process.env.PANEL_PORT) || 4747;
   const token = crypto.randomBytes(18).toString('base64url');
+  /** When the page last asked: a frozen screen that stops asking was closed, and is opened again. */
+  let seenAt = Date.now();
   const server = http.createServer((req, res) => {
     const send = (status, type, body) => {
       res.writeHead(status, { 'content-type': type, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer' });
@@ -882,9 +1261,33 @@ function startPanel(actions) {
     if (!url.pathname.startsWith('/api/')) return send(404, 'text/plain', 'Not found.');
     if (req.headers['x-panel-token'] !== token) return send(403, 'text/plain', 'Open the panel again.');
     if (req.method === 'GET' && url.pathname === '/api/state') {
+      seenAt = Date.now();
       const after = Number(url.searchParams.get('after'));
-      return send(200, 'application/json', JSON.stringify(panelState(Number.isFinite(after) ? after : -1, actions.extra)));
+      const all = panelState(Number.isFinite(after) ? after : -1, actions.extra);
+      return send(200, 'application/json', JSON.stringify(screenLock.locked() ? frozenState(all) : all));
     }
+    // The screen's own lock. The PIN comes in the body; an answer that is not empty says why not.
+    const pinned = { '/api/lock': (b) => screenLock.lock(b.pin), '/api/unlock': (b) => screenLock.unlock(b.pin), '/api/pin': (b) => screenLock.change(b.old, b.pin) }[req.method === 'POST' ? url.pathname : ''];
+    if (pinned) {
+      let text = '';
+      req.on('data', (chunk) => {
+        if (text.length <= 200) text += chunk;
+      });
+      req.on('end', () => {
+        if (text.length > 200) return send(400, 'text/plain', 'Too long.');
+        let body = {};
+        try {
+          body = JSON.parse(text || '{}') ?? {};
+        } catch {}
+        const was = screenLock.locked();
+        const no = pinned(body);
+        if (!no && was !== screenLock.locked()) log(was ? 'The panel was opened with its PIN.' : 'The panel is frozen: it opens with its PIN.');
+        send(no ? 400 : 200, no ? 'text/plain; charset=utf-8' : 'application/json', no || '{"ok":true}');
+      });
+      return;
+    }
+    // Frozen: it shows, and does nothing else.
+    if (screenLock.locked()) return send(423, 'text/plain; charset=utf-8', 'الشاشة مجمّدة.');
     if (req.method === 'POST' && url.pathname === '/api/restart') {
       if (!process.env.MAAI_LAUNCHER) return send(409, 'text/plain', 'Started without npm start: it cannot start itself again.');
       log('Restart asked from the panel.');
@@ -912,6 +1315,13 @@ function startPanel(actions) {
   server.listen(port, '127.0.0.1', () => {
     log(`Panel: http://127.0.0.1:${port}`);
     openPanelOnce(`http://127.0.0.1:${port}`);
+    // A page in the background still asks at least once a minute, so 90 quiet seconds mean its window is gone.
+    setInterval(() => {
+      if (!screenLock.locked() || Date.now() - seenAt < 90_000 || /^(off|no|false|0)$/i.test(process.env.PANEL_OPEN ?? '')) return;
+      seenAt = Date.now();
+      log('The frozen panel was closed: opening it again.');
+      openPanel(`http://127.0.0.1:${port}`);
+    }, 15_000).unref();
   });
 }
 
@@ -929,10 +1339,14 @@ function openPanelOnce(address) {
   try {
     writePrivate(marker, bootedAt);
   } catch {}
+  openPanel(address);
+}
+function openPanel(address) {
   const chrome = findBrowser();
   const profile = path.join(HERE, '.panel-browser');
   try {
-    if (chrome) spawn(chrome, [`--app=${address}`, `--user-data-dir=${profile}`, '--start-fullscreen', '--no-first-run', '--no-default-browser-check'], { detached: true, stdio: 'ignore' }).unref();
+    // PANEL_KIOSK=on: the browser's own kiosk window (no way out of full screen but closing it).
+    if (chrome) spawn(chrome, [`--app=${address}`, `--user-data-dir=${profile}`, /^(on|yes|true|1)$/i.test(process.env.PANEL_KIOSK ?? '') ? '--kiosk' : '--start-fullscreen', '--no-first-run', '--no-default-browser-check'], { detached: true, stdio: 'ignore' }).unref();
     else if (process.platform === 'darwin') spawn('open', [address], { detached: true, stdio: 'ignore' }).unref();
     else if (process.platform === 'win32') spawn('cmd', ['/c', 'start', '', address], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
     else spawn('xdg-open', [address], { detached: true, stdio: 'ignore' }).unref();
@@ -944,9 +1358,9 @@ function openPanelOnce(address) {
 startPanel({
   extra: () => {
     try {
-      return { queue: queue.length, grok: grokModel, restartable: Boolean(process.env.MAAI_LAUNCHER) };
+      return { queue: queue.length, grok: grokModel, voice: voiceReport.state, restartable: Boolean(process.env.MAAI_LAUNCHER) };
     } catch {
-      return { queue: 0, grok: '', restartable: Boolean(process.env.MAAI_LAUNCHER) };
+      return { queue: 0, grok: '', voice: '', restartable: Boolean(process.env.MAAI_LAUNCHER) };
     }
   },
   sync: () => sync(),
@@ -2292,6 +2706,18 @@ async function measureHealth() {
 // By itself too: a little after the start, then every ten minutes.
 setTimeout(() => void checkHealth().catch(() => {}), 3 * 60_000).unref();
 setInterval(() => void checkHealth().catch(() => {}), 10 * 60_000).unref();
+
+// For the panel: the markets, MAAI's agents and its health, asked every 20 seconds (an older MAAI has no such page).
+async function readBoard() {
+  try {
+    const board = await askMaai('GET', '/board');
+    if (board && Array.isArray(board.markets)) Object.assign(panel, { board, boardAt: Date.now() });
+  } catch {
+    // The panel shows how old its picture is.
+  }
+}
+setTimeout(() => void readBoard(), 4_000).unref();
+setInterval(() => void readBoard(), 20_000).unref();
 
 /** MAAI says which bot is newest with every answer: a different one is taken at once, not at the next 15-minute check. */
 // A version that could not be taken is tried again only at the 15-minute check, not every 25 seconds.

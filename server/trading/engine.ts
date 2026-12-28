@@ -83,6 +83,9 @@ async function tick(now = new Date()): Promise<void> {
 }
 
 /** One round of the agents; a round asked for while one is running is skipped (the route and the timer share it). */
+/** Whether this desk's agents are in the middle of a round now. */
+export const roundRunning = (): boolean => timing().rounding;
+
 export async function round(now = new Date()): Promise<void> {
   const t = timing();
   if (t.rounding) return;

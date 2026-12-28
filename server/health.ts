@@ -44,10 +44,10 @@ function fromSignal(id: string, name: string, s: SignalState, what: string): Hea
   return { id, name, status: 'ok', detail: `Last ${what} worked ${ago(s.lastOk)}${s.ms ? ` (${(s.ms / 1000).toFixed(1)} s)` : ''}.${s.failures ? ` ${s.failures} failure${s.failures === 1 ? '' : 's'} since the server started.` : ''}` };
 }
 
-function server(): HealthCheck {
+function server(peek: boolean): HealthCheck {
   const rss = Math.round(process.memoryUsage().rss / 1_048_576);
   const delay = Math.round(loopDelay.percentile(99) / 1e6);
-  loopDelay.reset();
+  if (!peek) loopDelay.reset();
   const level: HealthLevel = rss > MEMORY_MB * 0.9 || delay > 2000 ? 'fail' : rss > MEMORY_MB * 0.8 || delay > 500 ? 'warn' : 'ok';
   return {
     id: 'server',
@@ -196,8 +196,9 @@ function connections(): HealthCheck[] {
 
 const RANK: Record<HealthLevel, number> = { off: 0, ok: 0, warn: 1, fail: 2 };
 
-export function healthReport(): HealthReport {
-  const checks = [server(), storage(), renderCheck(), keysCheck(), claude(), platformAi(), ...deviceBot(), ...connections(), ...tradingChecks()];
+/** `peek`: a look that leaves the slowness measure running, for a screen that asks every few seconds (the watch needs its full five minutes). */
+export function healthReport(peek = false): HealthReport {
+  const checks = [server(peek), storage(), renderCheck(), keysCheck(), claude(), platformAi(), ...deviceBot(), ...connections(), ...tradingChecks()];
   const worst = Math.max(...checks.map((c) => RANK[c.status]));
   return {
     status: worst === 2 ? 'fail' : worst === 1 ? 'warn' : 'ok',

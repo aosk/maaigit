@@ -1,0 +1,189 @@
+import fs from 'node:fs';
+import vm from 'node:vm';
+import { describe, expect, it } from 'vitest';
+
+// The bot is one file, so the frozen screen's rules are run from the block between the LOCK markers.
+const source = fs.readFileSync(new URL('../device-bot/bot.mjs', import.meta.url), 'utf8');
+const block = /\/\/ LOCK-START[^\n]*\n([\s\S]*?)\/\/ LOCK-END/.exec(source)?.[1] ?? '';
+interface Frozen { lines: unknown[]; board: null | { markets: { agents: { events: unknown[] } }[]; health: { checks: unknown[] }; admin: unknown } }
+interface Lock { locked(): boolean; hasPin(): boolean; lock(pin?: unknown): string; unlock(pin?: unknown): string; change(old: unknown, pin: unknown): string }
+const { createScreenLock, frozenState } = vm.runInNewContext(`${block}\n({ createScreenLock, frozenState });`, { JSON, Math, Number, Object, Boolean }) as {
+  createScreenLock: (io: Record<string, unknown>) => Lock;
+  frozenState: (state: Record<string, unknown>) => Frozen;
+};
+
+function make(file = { text: '' }) {
+  const clock = { now: 1_000_000 };
+  const io = { read: () => file.text, write: (t: string) => void (file.text = t), hash: (pin: string, salt: string) => `h(${salt}:${pin})`, salt: () => `s${file.text.length}`, same: (a: string, b: string) => a === b, now: () => clock.now };
+  return { lock: createScreenLock(io), file, clock, again: () => createScreenLock(io) };
+}
+
+describe('device bot: the frozen screen', () => {
+  it('needs a PIN of 4 to 8 digits the first time, and keeps only its hash', () => {
+    const { lock, file } = make();
+    for (const bad of [undefined, '', '123', '123456789', '12a4', 1234, '١٢٣٤']) expect(lock.lock(bad)).not.toBe('');
+    expect(lock.locked()).toBe(false);
+    expect(lock.lock('4821')).toBe('');
+    expect(lock.locked()).toBe(true);
+    expect(JSON.parse(file.text)).toMatchObject({ locked: true, hash: expect.stringContaining('h(') });
+    expect(Object.values(JSON.parse(file.text))).not.toContain('4821');
+  });
+
+  it('opens only with the right PIN, and freezes again without asking', () => {
+    const { lock } = make();
+    lock.lock('4821');
+    expect(lock.unlock('0000')).toContain('باقي 4');
+    expect(lock.unlock(undefined)).not.toBe('');
+    expect(lock.locked()).toBe(true);
+    expect(lock.unlock('4821')).toBe('');
+    expect(lock.locked()).toBe(false);
+    expect(lock.lock()).toBe('');
+    expect(lock.locked()).toBe(true);
+  });
+
+  it('stays frozen across a restart, wrong tries included', () => {
+    const { lock, again } = make();
+    lock.lock('4821');
+    lock.unlock('1111');
+    lock.unlock('2222');
+    const next = again();
+    expect(next.locked()).toBe(true);
+    expect(next.hasPin()).toBe(true);
+    expect(next.unlock('3333')).toContain('باقي 2');
+    expect(next.unlock('4821')).toBe('');
+  });
+
+  it('makes five wrong tries wait, longer each time, and refuses even the right PIN meanwhile', () => {
+    const { lock, clock } = make();
+    lock.lock('4821');
+    for (let i = 0; i < 4; i++) lock.unlock('0000');
+    expect(lock.unlock('0000')).toContain('5 دقيقة');
+    expect(lock.unlock('4821')).toContain('محاولات كثيرة');
+    expect(lock.locked()).toBe(true);
+    clock.now += 5 * 60_000;
+    expect(lock.unlock('0000')).toContain('10 دقيقة');
+    clock.now += 9 * 60_000;
+    expect(lock.unlock('4821')).not.toBe('');
+    clock.now += 60_000;
+    expect(lock.unlock('4821')).toBe('');
+    // A right PIN clears the count.
+    lock.lock();
+    expect(lock.unlock('0000')).toContain('باقي 4');
+  });
+
+  it('changes the PIN only when open and with the old one', () => {
+    const { lock } = make();
+    expect(lock.change('', '1357')).toBe('');
+    expect(lock.change('0000', '2468')).not.toBe('');
+    expect(lock.change('1357', '12')).not.toBe('');
+    expect(lock.change('1357', '2468')).toBe('');
+    lock.lock();
+    expect(lock.change('2468', '9999')).not.toBe('');
+    expect(lock.unlock('1357')).not.toBe('');
+    expect(lock.unlock('2468')).toBe('');
+  });
+
+  it('treats a missing or broken file as no PIN (the way back in for the computer’s owner)', () => {
+    for (const text of ['', 'not json', '{"locked":true}', 'null']) {
+      const { lock } = make({ text });
+      expect(lock.locked()).toBe(false);
+      expect(lock.hasPin()).toBe(false);
+    }
+  });
+
+  it('gives a frozen screen what happened, never the words, the names or the way to MAAI', () => {
+    const state = {
+      version: 'v', host: 'MY-PC', code: 'ABCD1234', app: 'https://maai.example', maaiError: 'MAAI 500: secret', wa: 'ready', counts: { in: 1 },
+      health: { at: 1, state: 'bad', items: [{ name: 'x', text: 'private detail' }] },
+      lines: [{ n: 1, at: 2, level: 'log', kind: 'in', said: false, writes: false, text: 'New message from Someone Private' }],
+      board: {
+        at: 't', admin: { waiting: 3, spentToday: 1.5 }, site: { configured: true, ok: true, groups: [] },
+        health: { status: 'warn', checks: [{ id: 'bot', name: 'بوت', status: 'ok', detail: '212 contacts' }] },
+        markets: [{ id: 'sa', open: true, reasons: ['سبب'], agents: { halted: false, main: [], side: [], events: [{ id: 5, at: 'a', stop: 'decision', text: 'شراء 100 سهم' }] } }],
+      },
+    };
+    const out = frozenState(state);
+    const text = JSON.stringify(out);
+    expect(out.board!.admin).toEqual({ agents: [] });
+    for (const secret of ['MY-PC', 'ABCD1234', 'maai.example', 'secret', 'private detail', 'Someone Private', '212 contacts', 'شراء', 'waiting', 'spentToday', 'سبب']) expect(text, secret).not.toContain(secret);
+    expect(out.lines).toEqual([{ n: 1, at: 2, level: 'log', kind: 'in', said: false, writes: false, text: '' }]);
+    expect(out.board!.markets[0].agents.events).toEqual([{ id: 5, at: 'a', stop: 'decision', text: '' }]);
+    expect(out.board!.health.checks).toEqual([{ id: 'bot', name: 'بوت', status: 'ok', detail: '' }]);
+    expect(out).toMatchObject({ wa: 'ready', counts: { in: 1 }, health: { state: 'bad', items: [] } });
+    // The bot's own copy is not changed.
+    expect(state.lines[0].text).toContain('Someone');
+    expect(frozenState({ ...state, board: null }).board).toBeNull();
+  });
+});
+
+describe('device bot: the panel refuses everything but a look while frozen', () => {
+  const server = /function startPanel\(actions\) \{([\s\S]*?)\n\}\n/.exec(source)?.[1] ?? '';
+  it('checks the lock before restart, health and sync, and after the state and the PIN doors', () => {
+    const at = (needle: string) => {
+      const i = server.indexOf(needle);
+      expect(i, needle).toBeGreaterThan(-1);
+      return i;
+    };
+    const gate = at('if (screenLock.locked()) return send(423');
+    for (const before of ["url.pathname === '/api/state'", "'/api/unlock'"]) expect(at(before)).toBeLessThan(gate);
+    for (const after of ["url.pathname === '/api/restart'", "url.pathname === '/api/health'", "url.pathname === '/api/sync'"]) expect(at(after)).toBeGreaterThan(gate);
+    expect(at("req.headers['x-panel-token'] !== token")).toBeLessThan(at("'/api/lock'"));
+    expect(server).toContain('screenLock.locked() ? frozenState(all) : all');
+  });
+
+  it('keeps the page free of what would break the one-file template', () => {
+    const page = /const PANEL_PAGE = String\.raw`([\s\S]*?<\/html>)`;/.exec(source)?.[1] ?? '';
+    expect(page.length).toBeGreaterThan(10_000);
+    expect(page).not.toMatch(/`|\$\{/);
+    const script = /<script>([\s\S]*)<\/script>/.exec(page)?.[1].replace('__PANEL_TOKEN__', '""').replace('__PANEL_KEEP__', '1') ?? '';
+    expect(() => new vm.Script(script)).not.toThrow();
+  });
+});
+
+describe('device bot: the panel’s own server, running', () => {
+  // The part of the bot that serves the panel, run for real on a free port with the rest of the bot stubbed.
+  const part = source.slice(source.indexOf('// LOCK-START'), source.indexOf('/**\n * Opens the panel in its own window'));
+  it('freezes, refuses the buttons, hides the words, and opens with the PIN', async () => {
+    const [http, crypto, os, path] = await Promise.all([import('node:http'), import('node:crypto'), import('node:os'), import('node:path')]);
+    const here = fs.mkdtempSync(path.join(os.tmpdir(), 'panel-'));
+    const port = 20_000 + Math.floor(Math.random() * 20_000);
+    const calls: string[] = [];
+    const panel = { startedAt: 1, wa: 'ready', code: 'ABCD1234', maaiAt: 0, maaiError: '', syncAt: 0, commandsAt: 0, counts: {}, budget: null, health: null, latest: '', contacts: 0, board: null, boardAt: 0, lines: [{ n: 0, at: 1, level: 'log', kind: 'in', text: 'New message from Someone Private' }] };
+    let reopened = 0;
+    const start = vm.runInNewContext(`(deps) => { const { http, crypto, os, path, fs, panel, HERE, process, log, why, writePrivate, openPanelOnce, openPanel, PANEL_PAGE, PANEL_KEEP, VERSION, BASE, LOGO_SVG, PANEL_MANIFEST, ICON_192, ICON_512 } = deps;\n${part}\nreturn startPanel; }`, { URL, Buffer, JSON, Date, setInterval, Promise })({
+      openPanel: () => void reopened++,
+      http, crypto, os, path, fs, panel, HERE: here, process: { env: { PANEL_PORT: String(port), MAAI_LAUNCHER: '1' } }, log: () => {}, why: String, writePrivate: (f: string, d: string) => fs.writeFileSync(f, d),
+      openPanelOnce: () => {}, PANEL_PAGE: 'var TOKEN = __PANEL_TOKEN__;', PANEL_KEEP: 800, VERSION: 'v', BASE: 'https://maai.example/bot/v1', LOGO_SVG: '', PANEL_MANIFEST: '', ICON_192: '', ICON_512: '',
+    }) as (actions: Record<string, () => unknown>) => void;
+    expect(reopened).toBe(0);
+    start({ extra: () => ({ queue: 0 }), sync: () => void calls.push('sync'), health: async () => (calls.push('health'), {}), restart: async () => void calls.push('restart') });
+    const ask = async (method: string, route: string, body?: unknown, token?: string) => {
+      for (let i = 0; ; i++) {
+        try {
+          const res = await fetch(`http://127.0.0.1:${port}${route}`, { method, body: body === undefined ? undefined : JSON.stringify(body), headers: token ? { 'x-panel-token': token } : {} });
+          return { status: res.status, text: await res.text() };
+        } catch (error) {
+          if (i > 20) throw error;
+          await new Promise((r) => setTimeout(r, 50));
+        }
+      }
+    };
+    const token = /var TOKEN = "([^"]+)"/.exec((await ask('GET', '/')).text)![1];
+    // Without the page's token nothing answers, the lock included.
+    expect((await ask('POST', '/api/lock', { pin: '4821' })).status).toBe(403);
+    expect((await ask('GET', '/api/state?after=-1', undefined, token)).text).toContain('Someone Private');
+    expect((await ask('POST', '/api/lock', { pin: '12' }, token)).status).toBe(400);
+    expect((await ask('POST', '/api/lock', { pin: '4821' }, token)).status).toBe(200);
+    const frozen = await ask('GET', '/api/state?after=-1', undefined, token);
+    expect(JSON.parse(frozen.text)).toMatchObject({ locked: true, hasPin: true, wa: 'ready', code: '', host: '', app: '' });
+    expect(frozen.text).not.toContain('Someone Private');
+    for (const route of ['/api/sync', '/api/health', '/api/restart', '/api/pin']) expect((await ask('POST', route, { old: '4821', pin: '0000' }, token)).status, route).not.toBe(200);
+    expect(calls).toEqual([]);
+    expect((await ask('POST', '/api/unlock', { pin: '0000' }, token)).status).toBe(400);
+    expect((await ask('POST', '/api/unlock', 'x'.repeat(500), token)).status).not.toBe(200);
+    expect((await ask('POST', '/api/unlock', { pin: '4821' }, token)).status).toBe(200);
+    expect((await ask('POST', '/api/sync', undefined, token)).status).toBe(200);
+    expect(calls).toEqual(['sync']);
+    expect(fs.readFileSync(path.join(here, '.panel-lock'), 'utf8')).not.toContain('4821');
+  });
+});

@@ -10,7 +10,9 @@ import { takeOrder, voiceFailed } from '../remote.js';
 import { state } from '../store.js';
 import { beingAnswered } from '../intake.js';
 import { budgetStatus } from '../wa-budget.js';
+import { board } from '../board.js';
 import { bearerGuard } from './bearer.js';
+import { wrap } from './http.js';
 
 /**
  * The device bot's own door, /bot/v1, outside /api: the bot has no browser session, so instead of the
@@ -160,6 +162,15 @@ deviceApi.get('/status', (_req, res) => {
   const { lastSync, waiting } = botStatus();
   res.json({ ok: true, lastSync, waiting, maxBatch: MAX_BATCH });
 });
+
+/** For the bot's own screen: the markets, the other site and MAAI's health (see board.ts for what is left out). */
+deviceApi.get(
+  '/board',
+  wrap(async (_req, res) => {
+    seen();
+    res.json(await board());
+  }),
+);
 
 deviceApi.use((_req, res) => res.status(404).json({ error: 'Not found' }));
 
