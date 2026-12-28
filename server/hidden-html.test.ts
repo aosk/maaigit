@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { visibleText } from './hidden-html';
 
 describe('visibleText (B-03)', () => {
@@ -32,6 +32,25 @@ describe('visibleText (B-03)', () => {
   it('keeps white text on a dark background and text after a hidden block closes', () => {
     expect(visibleText('<td style="background-color:#003366"><span style="color:#fff">Pay now</span></td>')).toBe('Pay now');
     expect(visibleText('<div style="display:none">x</div>after')).toBe('after');
+  });
+});
+
+describe('visibleText: parsing a hostile body stays cheap', () => {
+  it('does not re-lower-case the whole document once per skipped tag (event-loop DoS)', () => {
+    // A mailbox-sized body that is almost all skipped <style> tags — the worst case for the old code,
+    // which lower-cased the entire string again on every opening skipped tag.
+    const html = '<p>hello</p>' + '<style></style>'.repeat(4000) + '<p>bye</p>';
+    const orig = String.prototype.toLowerCase;
+    let chars = 0;
+    const spy = vi.spyOn(String.prototype, 'toLowerCase').mockImplementation(function (this: string) {
+      chars += this.length;
+      return orig.call(this);
+    });
+    const out = visibleText(html);
+    spy.mockRestore();
+    expect(out).toBe('hello\n\nbye'); // behaviour unchanged
+    // One full-document lower-case plus short per-tag names — never ~tags × document length.
+    expect(chars).toBeLessThan(html.length * 3);
   });
 });
 

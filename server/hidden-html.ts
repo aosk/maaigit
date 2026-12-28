@@ -72,6 +72,9 @@ function parseAttrs(source: string): Record<string, string> {
 export function visibleText(html: string): string {
   const out: string[] = [];
   const stack: { name: string; hidden: boolean; bg: string }[] = [];
+  // One lower-cased copy, made once, to find the end of a skipped block. Lower-casing inside the loop instead turned
+  // a mailbox-sized body full of tiny <style> tags into seconds of blocked event loop (one full copy per tag).
+  const lower = html.toLowerCase();
   let hiddenDepth = 0;
   let i = 0;
   while (i < html.length) {
@@ -102,7 +105,7 @@ export function visibleText(html: string): string {
     const closing = tag[1] === '/';
     const name = tag[2].toLowerCase();
     if (!closing && SKIPPED.includes(name)) {
-      const end = html.toLowerCase().indexOf(`</${name}`, i);
+      const end = lower.indexOf(`</${name}`, i);
       const close = end < 0 ? -1 : html.indexOf('>', end);
       i = close < 0 ? html.length : close + 1;
       continue;
