@@ -22,7 +22,7 @@ import { createKey, resetLink, takeCommands } from './bot';
 import { claimInbound, clearInbound } from './inbound';
 import { receiveFile, resetMedia } from './media';
 import { state } from './store';
-import { beingRead, handleTeamMessage, registerTeamReplies, resetTeamAnswers } from './team-replies';
+import { beingRead, handleTeamMessage, registerTeamReplies, resetTeamAnswers, shouldAdoptLanguage } from './team-replies';
 import { addTeam, createDuty, saveMember } from './teams';
 
 const PHONE = '966501111111';
@@ -244,5 +244,22 @@ describe('what the user is told about a team answer', () => {
     reads({ intent: 'question', summary: '' });
     await handleTeamMessage(message('متى الموعد؟'), NOW);
     expect(toOwner()[0].text).toContain('متى الموعد؟');
+  });
+});
+
+describe('shouldAdoptLanguage', () => {
+  it('does not flip a member on a one- or two-word reply read as another language', () => {
+    expect(shouldAdoptLanguage('ar', 'en', 'ok')).toBe(false);
+    expect(shouldAdoptLanguage('ar', 'en', 'ok done')).toBe(false);
+    expect(shouldAdoptLanguage('ar', 'en', '👍')).toBe(false);
+    expect(shouldAdoptLanguage('ar', 'en', '123456')).toBe(false);
+  });
+
+  it('flips only on a message long enough to be a deliberate switch', () => {
+    expect(shouldAdoptLanguage('ar', 'en', 'please confirm the time')).toBe(true);
+  });
+
+  it('never flips when the language already matches', () => {
+    expect(shouldAdoptLanguage('en', 'en', 'this is a long english sentence')).toBe(false);
   });
 });

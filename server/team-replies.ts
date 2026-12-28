@@ -43,6 +43,16 @@ interface Reading {
   summary: string;
 }
 
+/**
+ * Whether a member's running language should flip to the one a reply was read as. Only on a message long enough to be a
+ * deliberate choice (three words or more): a one- or two-word ack ("ok", "تم"), a number or a stray foreign word must
+ * not switch someone permanently, since the classifier has little to go on in so few characters.
+ */
+export function shouldAdoptLanguage(current: string, read: string, text: string): boolean {
+  if (read === current) return false;
+  return cleanText(text, 200).split(/\s+/).filter(Boolean).length >= 3;
+}
+
 const answersToday = new Map<string, { day: string; n: number }>();
 /** People whose answer is being read right now: no reminder goes out to them until it is understood. */
 const reading = new Set<string>();
@@ -133,7 +143,7 @@ export async function handleTeamMessage(message: InboxMessage, now = new Date(),
   // What the user is told: Claude's reviewed line; their own words if it gave none.
   const gist = reading.summary || wrote;
   // Written in another language: they are answered in it from now on (Arabic is where it starts).
-  if (reading.language !== member.lang && cleanText(message.text, 200).length >= 3) member.lang = reading.language;
+  if (shouldAdoptLanguage(member.lang, reading.language, message.text)) member.lang = reading.language;
   const duty = (reading.dutyId && mine.find((d) => d.id === reading.dutyId)) || (mine.length === 1 ? mine[0] : undefined);
   if (!duty) {
     tellUser(`followup:msg:${message.id}`, `💬 ${member.name}: ${gist}`, true);
