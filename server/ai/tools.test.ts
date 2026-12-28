@@ -8,9 +8,9 @@ import type { ToolUse } from './claude';
 const call = (name: string, input: unknown): ToolUse => ({ type: 'tool_use', id: 't1', name, input });
 
 describe('assistant tools', () => {
-  it('lists every tool as strict', () => {
+  it('lists every tool, none declared strict (their grammar together exceeds the API limit)', () => {
     expect(tools.map((t) => t.name).sort()).toEqual(['add_team', 'add_team_member', 'create_followup', 'find_contact', 'followups_status', 'my_teams', 'propose_asana_task', 'propose_asana_update', 'propose_device_action', 'propose_device_task', 'propose_email', 'propose_meeting', 'propose_remember', 'propose_reminder', 'propose_whatsapp', 'read_asana_task', 'read_email', 'read_whatsapp', 'search_email']);
-    expect(tools.every((t) => t.strict)).toBe(true);
+    expect(tools.every((t) => !t.strict)).toBe(true);
   });
 
   it('turns a meeting into a pending card, dropping times during a prayer', async () => {

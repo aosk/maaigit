@@ -673,11 +673,16 @@ const followups_status: ToolSpec<Record<string, never>> = {
   detail: () => String(state.duties.filter((d) => d.status === 'open' || d.status === 'acknowledged' || d.status === 'blocked').length),
 };
 
-// Each tool has its own input type, checked by its strict schema; the table of them cannot name one type for all.
+// Each tool has its own input type; the table of them cannot name one type for all.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const SPECS: Record<string, ToolSpec<any>> = { read_email, search_email, read_whatsapp, propose_whatsapp, read_asana_task, propose_asana_update, propose_asana_task, propose_email, propose_meeting, propose_reminder, propose_remember, propose_device_task, propose_device_action, find_contact, create_followup, followups_status, my_teams, add_team, add_team_member };
 
-export const tools: Tool[] = Object.entries(SPECS).map(([name, spec]) => ({ name, strict: true, ...spec.definition }));
+// The tools are NOT declared strict. A strict tool compiles into a grammar that constrains the model's output, and the
+// API refuses a request whose strict tools (and any response format) compile to a grammar past its size limit — which
+// this many tools together exceed ("The compiled grammar is too large"), so every chat turn failed over to the stand-in.
+// Their schemas are still sent, and the model fills them well; runTool treats each input as unchecked and a bad one comes
+// back as a tool error, so nothing downstream relies on strict conformance.
+export const tools: Tool[] = Object.entries(SPECS).map(([name, spec]) => ({ name, ...spec.definition }));
 
 /** Runs one tool call and returns its result for Claude, plus a short note for the progress list. */
 /** `said` is what the user themselves wrote lately (this message and the few before it): the only words that may name who MAAI writes to. */
