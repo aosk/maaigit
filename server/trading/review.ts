@@ -37,21 +37,34 @@ export function weekStats(now = new Date()): WeeklyReview['stats'] {
   const since = now.getTime() - 7 * DAY;
   const events = trading.events.filter((e) => Date.parse(e.ts) >= since);
   const fills = events.filter((e) => e.type === 'order.filled' && e.actor === 'executor');
-  const closes = fills.filter((e) => typeof e.data?.profit === 'number' && trading.orders.find((o) => o.id === e.data?.orderId)?.side === 'sell');
+  // A live order fills in several reports, one order.filled event each; count and total per order, not per event,
+  // so one partially-filled sell is one closed trade, not three. (realized is unaffected: the incremental profits
+  // of an order sum to its total either way.)
+  const filled = new Set(fills.map((e, i) => e.data?.orderId ?? `#${i}`)).size;
+  const closeProfit = new Map<string, number>(); // orderId -> total realized, for closed (sell) orders
+  const closeSymbol = new Map<string, string>();
+  for (const e of fills) {
+    const order = trading.orders.find((o) => o.id === e.data?.orderId);
+    if (typeof e.data?.profit !== 'number' || order?.side !== 'sell') continue;
+    const id = String(e.data.orderId);
+    closeProfit.set(id, (closeProfit.get(id) ?? 0) + e.data.profit);
+    closeSymbol.set(id, order.symbol);
+  }
   const bySymbol = new Map<string, number>();
-  for (const e of closes) {
-    const symbol = trading.orders.find((o) => o.id === e.data?.orderId)?.symbol ?? '?';
-    bySymbol.set(symbol, (bySymbol.get(symbol) ?? 0) + (e.data!.profit as number));
+  for (const [id, profit] of closeProfit) {
+    const symbol = closeSymbol.get(id) ?? '?';
+    bySymbol.set(symbol, (bySymbol.get(symbol) ?? 0) + profit);
   }
   const ranked = [...bySymbol.entries()].sort((a, b) => b[1] - a[1]);
-  const realized = Math.round(closes.reduce((a, e) => a + (e.data!.profit as number), 0) * 100) / 100;
+  const totals = [...closeProfit.values()];
+  const realized = Math.round(totals.reduce((a, p) => a + p, 0) * 100) / 100;
   return {
     orders: events.filter((e) => e.type === 'order.queued').length,
-    filled: fills.length,
+    filled,
     vetoed: events.filter((e) => e.type === 'risk.verdict' && e.data?.verdict === 'veto').length,
-    closed: closes.length,
-    wins: closes.filter((e) => (e.data!.profit as number) > 0).length,
-    losses: closes.filter((e) => (e.data!.profit as number) < 0).length,
+    closed: closeProfit.size,
+    wins: totals.filter((p) => p > 0).length,
+    losses: totals.filter((p) => p < 0).length,
     realized,
     bestSymbol: ranked[0] && ranked[0][1] > 0 ? ranked[0][0] : undefined,
     worstSymbol: ranked.at(-1) && ranked.at(-1)![1] < 0 ? ranked.at(-1)![0] : undefined,
