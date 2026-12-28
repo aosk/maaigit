@@ -49,6 +49,21 @@ describe('keeping your data safe', () => {
     expect(fs.readdirSync(dir).some((f) => f.includes('.damaged-'))).toBe(true);
   });
 
+  it('loads a store whose arrays drifted to the wrong shape instead of crashing on every restart', async () => {
+    const dir = freshDir();
+    const file = path.join(dir, 'store.json');
+    // A valid-JSON object, but several collections are the wrong type (an old file / partial corruption).
+    fs.writeFileSync(file, JSON.stringify({ events: null, agents: null, reminders: 'oops', inbox: 42, audit: { not: 'an array' }, location: undefined }));
+    const { state } = await loadStore(file); // the old code threw here ("saved.events is not iterable")
+    expect(Array.isArray(state.events)).toBe(true);
+    expect(Array.isArray(state.reminders)).toBe(true);
+    expect(Array.isArray(state.inbox)).toBe(true);
+    expect(Array.isArray(state.audit)).toBe(true);
+    expect(state.agents.length).toBeGreaterThan(0); // the seed agents are restored
+    // The file parsed as an object, so it is NOT treated as damaged (no quarantine copy).
+    expect(fs.readdirSync(dir).some((f) => f.includes('.damaged-'))).toBe(false);
+  });
+
   it('survives a failed write and tries again, instead of crashing and losing what is in memory', async () => {
     vi.useFakeTimers();
     const dir = freshDir();

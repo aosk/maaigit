@@ -333,8 +333,15 @@ function readSaved(): Partial<State> | null {
   }
 }
 
+/** Top-level fields that must be arrays; a saved store that drifted one to another shape would crash the load. */
+const ARRAY_FIELDS = ['events', 'reminders', 'inbox', 'proposals', 'conversations', 'audit', 'agents', 'usageLog', 'passkeys', 'subscriptions', 'sentAlerts', 'alerts'] as const;
+
 function load(): State {
   const saved = { ...seed(), ...readSaved() };
+  // A store that still parses as an object but whose fields drifted to the wrong shape (an old file, a hand-edit, a
+  // partial corruption) must not crash start-up: a null `events` here would throw before readSaved()'s quarantine can
+  // help, failing every restart. Coerce each collection back to an array; the seed defaults cover what is missing.
+  for (const key of ARRAY_FIELDS) if (!Array.isArray(saved[key])) (saved as Record<string, unknown>)[key] = [];
   for (const e of saved.events) if (SAMPLE_EVENTS.has(`${e.title}|${e.place}`)) e.demo = true;
   // Settings added after the file was saved get their defaults.
   saved.notifyPrefs = { ...DEFAULT_PREFS, ...saved.notifyPrefs };
