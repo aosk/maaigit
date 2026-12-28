@@ -1,4 +1,5 @@
-import { randomBytes, randomInt, scryptSync, timingSafeEqual } from 'node:crypto';
+import { randomBytes, randomInt, scrypt, timingSafeEqual } from 'node:crypto';
+import { promisify } from 'node:util';
 import type { CardMeeting, InboxMessage, Lang, Proposal } from '../shared/types.js';
 import { answering, chat, currentConversation } from './ai/chat.js';
 import { approveCard, cancelCard } from './approve.js';
@@ -73,16 +74,19 @@ const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 // ---------- The PIN ----------
 
-const hashPin = (pin: string, salt: string) => scryptSync(pin, salt, 32).toString('hex');
+const scryptAsync = promisify(scrypt);
+// Hashing is done off the event loop (async scrypt): a WhatsApp message can ask for several PIN checks at once, and
+// scryptSync would block every other request for tens of milliseconds each while they run.
+const hashPin = async (pin: string, salt: string): Promise<string> => ((await scryptAsync(pin, salt, 32)) as Buffer).toString('hex');
 
 /** Sets the PIN for approving from WhatsApp (6 to 8 digits), or removes it (""). Only its salted hash is kept. */
-export function setOrderPin(value: unknown): void {
+export async function setOrderPin(value: unknown): Promise<void> {
   const pin = typeof value === 'string' ? value.trim() : '';
   if (pin && !/^\d{6,8}$/.test(pin)) throw new BotInputError('The PIN is 6 to 8 digits.');
   if (pin && /^(\d)\1+$/.test(pin)) throw new BotInputError('Choose a PIN that is not one digit repeated.');
   if (pin) {
     const salt = randomBytes(16).toString('hex');
-    state.bot.orderPin = { salt, hash: hashPin(pin, salt) };
+    state.bot.orderPin = { salt, hash: await hashPin(pin, salt) };
   } else {
     delete state.bot.orderPin;
   }
@@ -90,10 +94,10 @@ export function setOrderPin(value: unknown): void {
   save();
 }
 
-function pinMatches(pin: string): boolean {
+async function pinMatches(pin: string): Promise<boolean> {
   const saved = state.bot.orderPin;
   if (!saved) return false;
-  const given = Buffer.from(hashPin(pin, saved.salt), 'hex');
+  const given = Buffer.from(await hashPin(pin, saved.salt), 'hex');
   const expected = Buffer.from(saved.hash, 'hex');
   return given.length === expected.length && timingSafeEqual(given, expected);
 }
@@ -102,14 +106,14 @@ function pinMatches(pin: string): boolean {
  * Checks a PIN typed on WhatsApp. Null when it is right; otherwise what to answer (no PIN set, locked after
  * wrong tries, or how many tries are left). Three wrong PINs in an hour lock the PIN for an hour.
  */
-function checkPin(pin: string | undefined, ar: boolean, now: number, what: string): string | null {
+async function checkPin(pin: string | undefined, ar: boolean, now: number, what: string): Promise<string | null> {
   if (!state.bot.orderPin) return ar ? 'يحتاج رمز PIN: عيّنه في MAAI ← الإدارة ← بوت الجهاز.' : 'This needs a PIN: set it in MAAI → Admin → Device bot.';
   const fails = state.bot.pinFails;
   if (fails && fails.count >= MAX_WRONG && now - Date.parse(fails.since) < LOCK_MS) {
     return ar ? 'الرمز مقفل ساعة بسبب محاولات خاطئة. استخدم التطبيق.' : 'The PIN is locked for an hour after wrong tries. Use the app.';
   }
   if (!pin) return ar ? 'أرسل الرمز مع الأمر.' : 'Send your PIN with it.';
-  if (pinMatches(pin)) {
+  if (await pinMatches(pin)) {
     delete state.bot.pinFails;
     return null;
   }
@@ -225,7 +229,10 @@ const plainDigits = (text: string) =>
 
 /** Whether the message holds the PIN anywhere (then it is never passed to the assistant). */
 // A few numbers at most: each check is a deliberately slow hash, and a long text must not stall the server.
-const holdsPin = (text: string) => (text.match(/\d{6,8}/g) ?? []).slice(0, 5).some(pinMatches);
+const holdsPin = async (text: string): Promise<boolean> => {
+  for (const candidate of (text.match(/\d{6,8}/g) ?? []).slice(0, 5)) if (await pinMatches(candidate)) return true;
+  return false;
+};
 const CANCEL = /^(?:cancel|الغ|الغي|إلغاء|الغاء)\s*#?\s*(\d{1,3})\s*$/i;
 
 /** Handles "approve 3 123456" and "cancel 3". Returns the answer, or null when the message is not one of those. */
@@ -245,7 +252,7 @@ async function approval(text: string, lang: Lang, now: number): Promise<string |
     return ar ? `ألغيت البطاقة #${no}.` : `Cancelled card #${no}.`;
   }
 
-  const pinProblem = checkPin(approve![2], ar, now, `card #${no}`);
+  const pinProblem = await checkPin(approve![2], ar, now, `card #${no}`);
   if (pinProblem) return approve![2] || !state.bot.orderPin ? pinProblem : ar ? `أرسل: موافق ${no} ثم رمزك` : `Send: approve ${no} and your PIN`;
   if (entry.appOnly) return ar ? `البطاقة #${no} طويلة ولم تُعرض كاملة هنا: وافق عليها من التطبيق.` : `Card #${no} was too long to show in full here: approve it in the app.`;
   if (appOnly(card)) return ar ? `البطاقة #${no} تعمل على جهازك، ووافق عليها من التطبيق فقط.` : `Card #${no} acts on your computer: approve it in the app.`;
@@ -337,7 +344,7 @@ async function carryOut(order: Order, now: number): Promise<void> {
   }
   const unlock = UNLOCK.exec(plain);
   if (unlock) {
-    const problem = checkPin(unlock[1], ar, now, 'unlock');
+    const problem = await checkPin(unlock[1], ar, now, 'unlock');
     save();
     if (problem) {
       reply(problem);
@@ -369,7 +376,7 @@ async function carryOut(order: Order, now: number): Promise<void> {
   // An approval or unlock MAAI could not read, or anything with the PIN in it, stays out of the assistant too.
   // While the number is locked, a number in the message is not checked against the PIN here: the answer would
   // differ when it matched, letting someone holding the phone test five guesses a message past the three-tries lock.
-  const withPin = holdsPin(plain);
+  const withPin = await holdsPin(plain);
   if (LOOKS_LIKE_APPROVAL.test(plain) || /^(?:unlock|فتح|افتح)\s*\d/i.test(plain) || (withPin && unlocked(now))) {
     reply(lang === 'ar' ? 'ما فهمت الموافقة. اكتبها هكذا: موافق 3 ثم رمزك (مثال: موافق 3 123456).' : 'I could not read that approval. Write it like: approve 3 and your PIN (for example: approve 3 123456).');
     return;

@@ -164,15 +164,15 @@ admin.put('/admin/bot/order-phone', (req, res) => {
 });
 
 /** The PIN for approving cards from the order number on WhatsApp ("" removes it). Only its hash is kept. */
-admin.put('/admin/bot/order-pin', (req, res) => {
+admin.put('/admin/bot/order-pin', wrap(async (req, res) => {
   try {
-    setOrderPin(req.body?.pin);
+    await setOrderPin(req.body?.pin);
   } catch (error) {
     throw new HttpError(400, (error as Error).message);
   }
   audit(state.bot.orderPin ? 'WhatsApp approval PIN set' : 'WhatsApp approval PIN removed', 'User', 'done');
   res.json(botOverview());
-});
+}));
 
 /** Locks the order number now: questions and orders from it wait for the PIN again. */
 admin.post('/admin/bot/order-lock', (_req, res) => {
