@@ -205,13 +205,22 @@ export async function ask(person: JusticePerson, body: unknown, now = new Date()
   // Counted before asking, so many questions at once cannot slip past the limit.
   limits.used[person.id] = { day, count: used + 1 };
   save();
-  const other = model ? await askOther(model, system, messages, now) : null;
-  if (other) return decorate(other);
-  if (!claudeMay) throw new AskError(502, 'تعذر الحصول على جواب. حاول مرة أخرى.');
+  // The slot was reserved before asking only so concurrent questions cannot slip past the limit; if no answer reaches
+  // the visitor, give their daily question back (decrementing, not resetting, so a concurrent question's slot stands).
+  const refund = () => {
+    const cur = limits.used[person.id];
+    if (cur?.day === day && cur.count > 0) limits.used[person.id] = { day, count: cur.count - 1 };
+    save();
+  };
   try {
+    const other = model ? await askOther(model, system, messages, now) : null;
+    if (other) return decorate(other);
+    if (!claudeMay) throw new AskError(502, 'تعذر الحصول على جواب. حاول مرة أخرى.');
     const answer = await create({ purpose: 'justice-ask', system, effort: 'low', maxTokens: 2000, messages, standIn: false });
     return decorate(textOf(answer.content).trim() || `${OUT}لم أجد جوابًا لهذا السؤال في محتوى المنصة.`);
   } catch (error) {
+    refund();
+    if (error instanceof AskError) throw error;
     console.error('A platform question could not be answered:', (error as Error).message);
     throw new AskError(502, 'تعذر الحصول على جواب. حاول مرة أخرى.');
   }
