@@ -64,6 +64,8 @@ describe("the board for the bot's screen", () => {
     const b = await board();
     const text = JSON.stringify(b);
     expect(b.admin.waiting).toBe(1);
+    expect(b.admin.keys).toEqual({ total: expect.any(Number), soon: expect.any(Number), urgent: expect.any(Number) });
+    expect(b.admin.audit).toEqual({ today: expect.any(Number), refused: expect.any(Number) });
     for (const secret of ['98765.43', '4321', '27.77', 'موعد سري', 'positions', 'cash']) expect(text).not.toContain(secret);
   });
 

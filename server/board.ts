@@ -1,3 +1,4 @@
+import { keysView } from './keys.js';
 import { sections } from '../shared/monitorView.js';
 import type { HealthLevel } from '../shared/types.js';
 import type { TradeEvent } from '../shared/trading.js';
@@ -37,7 +38,7 @@ export interface Board {
   }[];
   site: { configured: boolean; ok: boolean; at?: string; groups: { title: string; tiles: { name: string; value: string }[] }[] };
   health: { status: HealthLevel; checks: { id: string; name: string; status: HealthLevel; detail: string }[] };
-  admin: { waiting: number; spentToday: number; dailyBudget: number; requestsToday: number; agents: { name: string; enabled: boolean }[]; version?: string; startedAt: string };
+  admin: { waiting: number; spentToday: number; dailyBudget: number; requestsToday: number; agents: { name: string; enabled: boolean }[]; keys: { total: number; soon: number; urgent: number }; audit: { today: number; refused: number }; version?: string; startedAt: string };
 }
 /** Where an agent's step shows on the picture: the route's stops, as in the app's own (AgentOrbit.tsx). */
 type Stop = 'technical' | 'news' | 'decision' | 'risk' | 'executor' | 'end';
@@ -151,6 +152,8 @@ async function site(): Promise<Board['site']> {
 export async function board(now = new Date()): Promise<Board> {
   const health = healthReport(true);
   const today = dayKey(now);
+  const keys = keysView(now);
+  const log = state.audit.filter((e) => dayKey(new Date(e.at)) === today);
   return {
     at: now.toISOString(),
     markets: DESKS.map(market),
@@ -162,6 +165,9 @@ export async function board(now = new Date()): Promise<Board> {
       dailyBudget: DAILY_BUDGET_USD,
       requestsToday: state.usageLog.filter((r) => r.day === today).reduce((n, r) => n + r.requests, 0),
       agents: state.agents.map((a) => ({ name: AGENTS[a.id] ?? a.name, enabled: a.enabled })),
+      // Counts only: which key, and what a log entry says, stay in the admin portal.
+      keys: { total: keys.length, soon: keys.filter((k) => k.level === 'medium').length, urgent: keys.filter((k) => k.level === 'high').length },
+      audit: { today: log.length, refused: log.filter((e) => e.outcome === 'blocked' || e.outcome === 'error').length },
       version: health.version,
       startedAt: health.startedAt,
     },

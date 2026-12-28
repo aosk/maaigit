@@ -1,5 +1,5 @@
 // MAAI device bot: WhatsApp (through WhatsApp Web on this device) ⇄ MAAI. See README.md.
-import { execFileSync, spawn } from 'node:child_process';
+import { execFile, execFileSync, spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -68,7 +68,7 @@ const XAI_BASE = (process.env.XAI_BASE_URL || 'https://api.x.ai/v1').replace(/\/
 const SYNC_MS = Math.max(5, Number(process.env.SYNC_MINUTES) || 60) * 60_000;
 const DEVICE = 'WhatsApp bot';
 /** Shown in MAAI's server log, so it is clear which copy of the bot is running. */
-const VERSION = '2026-12-28c';
+const VERSION = '2026-12-28d';
 if (!/^https:\/\//.test(BASE) && !/^http:\/\/localhost(:\d+)?\//.test(BASE)) {
   const found = fs.readdirSync(HERE).filter((f) => f.startsWith('.env'));
   const where = !envUsed
@@ -992,6 +992,16 @@ function drawWall() {
     var g = tag('div', 'dots', null, c), rank = { fail: 0, warn: 1, ok: 2, off: 3 };
     b.health.checks.filter(function (x) { return x.status !== 'off'; }).sort(function (x, y) { return rank[x.status] - rank[y.status]; }).forEach(function (x) { var e = tag('span', '', null, g); tag('i', 'led ' + LEVEL[x.status], null, e); e.append(x.name); });
   }
+  var ad = b && b.admin;
+  if (ad && typeof ad.waiting === 'number') {
+    c = tag('div', 'card', null, root); tag('h2', '', 'إدارة معي', c);
+    var row = function (tone, name, value) { var r = tag('div', 'wrow', null, c); tag('span', 'led ' + tone, null, r); tag('span', '', name, r); tag('b', '', value, r); };
+    row(ad.waiting ? 'warn' : 'good', 'بطاقات تنتظر موافقتك', String(ad.waiting));
+    if (ad.dailyBudget) meter(c, 'صرف اليوم', Math.min(100, Math.round(100 * ad.spentToday / ad.dailyBudget)));
+    row('', 'طلبات الذكاء اليوم', String(ad.requestsToday));
+    if (ad.keys) row(ad.keys.urgent ? 'bad' : ad.keys.soon ? 'warn' : 'good', 'المفاتيح', ad.keys.urgent ? ad.keys.urgent + ' تنتهي خلال ٣ أيام' : ad.keys.soon ? ad.keys.soon + ' تنتهي قريب' : ad.keys.total + ' سليمة');
+    if (ad.audit) row(ad.audit.refused ? 'warn' : 'good', 'سجل اليوم', ad.audit.today + ' عملية' + (ad.audit.refused ? ' · ' + ad.audit.refused + ' مرفوضة' : ''));
+  }
   if (b && b.site && b.site.configured && b.site.ok && b.site.groups.length) {
     c = tag('div', 'card', null, root); tag('h2', '', 'موقعك الثاني · ٧ أيام', c);
     b.site.groups[0].tiles.slice(0, 4).forEach(function (t) { var r = tag('div', 'wrow', null, c); tag('span', '', null, r); tag('span', '', t.name || 'القيمة', r); tag('b', '', String(t.value), r); });
@@ -1276,7 +1286,8 @@ function frozenState(state) {
     at: state.board.at,
     markets: (state.board.markets ?? []).map((m) => ({ ...m, reasons: [], agents: { ...m.agents, events: (m.agents?.events ?? []).map((e) => ({ id: e.id, at: e.at, stop: e.stop, text: '' })) } })),
     site: state.board.site,
-    admin: { agents: state.board.admin?.agents ?? [] },
+    // The admin summary is numbers only (how many wait, what was spent, how many keys run out): nothing to act with.
+    admin: state.board.admin ?? { agents: [] },
     health: { status: state.board.health?.status, checks: (state.board.health?.checks ?? []).map((c) => ({ id: c.id, name: c.name, status: c.status, detail: '' })) },
   };
   return {
@@ -1304,7 +1315,12 @@ function alertsOf(s, e) {
   function pct(v) { return typeof v === 'number' ? v : -1; }
   if (e.down) add('down', 'bad', 'wa', 'البوت متوقف');
   if (!e.online) add('net', 'bad', '', 'شبكة الجهاز مقطوعة');
-  if (e.battery && !e.battery.charging && e.battery.level <= 40) add('battery', e.battery.level <= 20 ? 'bad' : 'warn', '', 'بطارية الجهاز ' + e.battery.level + '% بدون شاحن');
+  if (e.battery && !e.battery.charging) {
+    /* Each step down is a thing of its own, so each is told: on battery, 40%, 20%, 10%. */
+    var lv = e.battery.level, step = lv <= 10 ? 10 : lv <= 20 ? 20 : lv <= 40 ? 40 : 0;
+    if (!step) add('unplugged', 'warn', '', 'الجهاز على البطارية بدون شاحن (' + lv + '%)');
+    else add('battery:' + step, step === 40 ? 'warn' : 'bad', '', 'بطارية الجهاز ' + lv + '%' + (step === 10 ? ' · اشحنه الحين' : ' بدون شاحن'));
+  }
   if (s && !e.down) {
     if (s.wa === 'link') add('wa', 'bad', 'wa', 'واتساب يحتاج ربط من الجوال'); else if (s.wa === 'lost') add('wa', 'bad', 'wa', 'واتساب انفصل'); else if (s.wa !== 'ready') add('wa', 'warn', 'wa', 'واتساب يجهّز');
     if (s.maaiError) add('maai', 'bad', '', 'الاتصال بمعي مقطوع'); else if (!s.maaiAt || t - s.maaiAt > late) add('maai', 'warn', '', 'معي متأخر بالرد');
@@ -1314,6 +1330,7 @@ function alertsOf(s, e) {
     var d = s.device || {};
     if (pct(d.disk) >= 90) add('disk', d.disk >= 96 ? 'bad' : 'warn', '', 'قرص الجهاز ممتلئ ' + d.disk + '%');
     if (pct(d.mem) >= 93) add('mem', 'warn', '', 'ذاكرة الجهاز ممتلئة ' + d.mem + '%');
+    if (pct(d.cpu) >= 95) add('cpu', 'warn', '', 'معالج الجهاز مشغول ' + d.cpu + '%');
     var b = s.board;
     if (b && s.boardAt && t - s.boardAt <= late) {
       ((b.health && b.health.checks) || []).forEach(function (c) { if (c.status === 'fail' || c.status === 'warn') add('check:' + c.id, c.status === 'fail' ? 'bad' : 'warn', '', 'معي · ' + c.name); });
@@ -1331,7 +1348,8 @@ function alertsOf(s, e) {
 /**
  * Decides which of those are worth a WhatsApp message to the user. A thing must stay wrong for a minute and a half
  * (a restart or an update passes by itself), is told once, and messages keep ten minutes apart. When all is well
- * again after a message, that is said once too. The limit on the WhatsApp AI is left out: MAAI tells that itself.
+ * again after a message, that is said once too. Left out: the limit on the WhatsApp AI, which MAAI tells itself, and
+ * MAAI not answering, which could not be sent through MAAI anyway (and is every update's passing minute).
  */
 function createAlertWatch(opts) {
   const hold = opts?.hold ?? 90_000;
@@ -1341,7 +1359,7 @@ function createAlertWatch(opts) {
   let sentAt = -Infinity;
   let calmAt = 0;
   return (list, now) => {
-    const live = list.filter((a) => a.id !== 'budget');
+    const live = list.filter((a) => !['budget', 'maai', 'board'].includes(a.id));
     for (const id of [...since.keys()]) if (!live.some((a) => a.id === id)) since.delete(id);
     for (const a of live) if (!since.has(a.id)) since.set(a.id, now);
     if (live.length) calmAt = 0;
@@ -1557,6 +1575,20 @@ function tellOwner(body) {
     (error) => log(`Could not pass an alert to MAAI (${why(error)}).`),
   );
 }
+/**
+ * The battery, asked of Windows itself every two minutes, so it is known with the panel closed too (the open panel
+ * also says it, more often). BatteryStatus 1, 4 and 5 are the ones that mean "running on the battery".
+ */
+function readPower() {
+  if (process.platform !== 'win32') return;
+  const ask = '$b = Get-CimInstance Win32_Battery | Select-Object -First 1; if ($b) { "$($b.EstimatedChargeRemaining),$($b.BatteryStatus)" }';
+  execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ask], { timeout: 20_000, windowsHide: true }, (error, out) => {
+    const m = /^(\d{1,3}),(\d{1,2})\s*$/.exec(String(out ?? '').trim());
+    if (!error && m && Number(m[1]) <= 100) panel.power = { level: Number(m[1]), charging: !['1', '4', '5'].includes(m[2]), at: Date.now() };
+  });
+}
+setTimeout(readPower, 20_000).unref();
+setInterval(readPower, 2 * 60_000).unref();
 const alertWatch = createAlertWatch();
 /** Errors in the log since the last message: gathered for a minute, then at most one message in a quarter of an hour. */
 const errorsSeen = { n: panel.next, count: 0, last: '', firstAt: 0, sentAt: 0 };

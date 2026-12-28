@@ -104,8 +104,9 @@ describe('device bot: the frozen screen', () => {
     };
     const out = frozenState(state);
     const text = JSON.stringify(out);
-    expect(out.board!.admin).toEqual({ agents: [] });
-    for (const secret of ['MY-PC', 'ABCD1234', 'maai.example', 'secret', 'private detail', 'Someone Private', '212 contacts', 'شراء', 'waiting', 'spentToday', 'سبب']) expect(text, secret).not.toContain(secret);
+    // The admin summary is numbers only, and the user asked to watch it on the frozen screen too.
+    expect(out.board!.admin).toEqual({ waiting: 3, spentToday: 1.5 });
+    for (const secret of ['MY-PC', 'ABCD1234', 'maai.example', 'secret', 'private detail', 'Someone Private', '212 contacts', 'شراء', 'سبب']) expect(text, secret).not.toContain(secret);
     expect(out.lines).toEqual([{ n: 1, at: 2, level: 'log', kind: 'in', said: false, writes: false, text: '' }]);
     expect(out.board!.markets[0].agents.events).toEqual([{ id: 5, at: 'a', stop: 'decision', text: '' }]);
     expect(out.board!.health.checks).toEqual([{ id: 'bot', name: 'بوت', status: 'ok', detail: '' }]);
@@ -208,7 +209,7 @@ const { alertsOf, createAlertWatch, pinAlertDue } = vm.runInNewContext(`${alerts
 
 describe('device bot: the colour of the screen', () => {
   const now = 10_000_000;
-  const calm = { now, down: false, online: true, battery: { level: 80, charging: false } };
+  const calm = { now, down: false, online: true, battery: { level: 80, charging: true } };
   const market = (id: string, over = {}) => ({ id, name: id, open: true, agents: { halted: false, main: [{ id: 'news', enabled: true, failed: false }], ...over } });
   const fine = () => ({
     wa: 'ready', maaiAt: now - 5000, maaiError: '', queue: 0, startedAt: now - 600_000, boardAt: now - 5000,
@@ -229,7 +230,8 @@ describe('device bot: the colour of the screen', () => {
     const halted = { ...fine(), board: { ...fine().board, markets: [market('sa'), market('crypto', { halted: true })] } };
     expect(alertsOf(halted, calm)).toEqual([{ id: 'desk:crypto', tone: 'bad', who: 'crypto', text: expect.any(String) }]);
     expect(alertsOf(fine(), { ...calm, online: false })[0]).toMatchObject({ tone: 'bad' });
-    expect(alertsOf(fine(), { ...calm, battery: { level: 15, charging: false } })[0]).toMatchObject({ tone: 'bad' });
+    expect(alertsOf(fine(), { ...calm, battery: { level: 15, charging: false } })).toMatchObject([{ id: 'battery:20', tone: 'bad' }]);
+    expect(alertsOf(fine(), { ...calm, battery: { level: 10, charging: false } })).toMatchObject([{ id: 'battery:10', tone: 'bad', text: expect.stringContaining('10%') }]);
     expect(alertsOf(null, { ...calm, down: true })).toMatchObject([{ tone: 'bad', who: 'wa' }]);
   });
 
@@ -240,9 +242,10 @@ describe('device bot: the colour of the screen', () => {
     expect(tones({ ...fine(), queue: 3 })).toEqual([]);
     expect(tones({ ...fine(), maaiAt: now - 4 * 60_000 })).toEqual(['warn']);
     expect(tones({ ...fine(), budget: { max: 30, first: 10, spent: 11, paused: false } })).toEqual(['warn']);
-    expect(tones({ ...fine(), device: { cpu: 99, mem: 95, disk: 91 } })).toEqual(['warn', 'warn']);
+    expect(alertsOf({ ...fine(), device: { cpu: 99, mem: 95, disk: 91 } }, calm).map((a) => `${a.id}:${a.tone}`)).toEqual(['disk:warn', 'mem:warn', 'cpu:warn']);
     expect(tones({ ...fine(), device: { cpu: null, mem: null, disk: 97 } })).toEqual(['bad']);
-    expect(tones(fine(), { ...calm, battery: { level: 35, charging: false } })).toEqual(['warn']);
+    expect(alertsOf(fine(), { ...calm, battery: { level: 35, charging: false } })).toMatchObject([{ id: 'battery:40', tone: 'warn' }]);
+    expect(alertsOf(fine(), { ...calm, battery: { level: 80, charging: false } })).toMatchObject([{ id: 'unplugged', tone: 'warn' }]);
     expect(tones(fine(), { ...calm, battery: { level: 5, charging: true } })).toEqual([]);
     expect(tones({ ...fine(), boardAt: now - 10 * 60_000 })).toEqual(['warn']);
     const failed = { ...fine(), board: { ...fine().board, markets: [market('sa', { main: [{ id: 'news', enabled: true, failed: true }] })] } };
@@ -271,12 +274,12 @@ describe('device bot: what is worth a WhatsApp message', () => {
 
   it('waits a minute and a half, so a restart or an update passes without a message', () => {
     const watch = createAlertWatch();
-    expect(watch([a('maai')], 0)).toBeNull();
-    expect(watch([a('maai')], M)).toBeNull();
+    expect(watch([a('wa')], 0)).toBeNull();
+    expect(watch([a('wa')], M)).toBeNull();
     expect(watch([], 1.2 * M)).toBeNull();
     expect(watch([], 20 * M)).toBeNull(); // nothing was told, so nothing to take back
-    expect(watch([a('maai')], 30 * M)).toBeNull();
-    expect(watch([a('maai')], 31.5 * M)).toEqual({ kind: 'status', tone: 'bad', items: ['maai'] });
+    expect(watch([a('wa')], 30 * M)).toBeNull();
+    expect(watch([a('wa')], 31.5 * M)).toEqual({ kind: 'status', tone: 'bad', items: ['wa'] });
   });
 
   it('tells a thing once, gathers what is due, and keeps messages ten minutes apart', () => {
@@ -302,10 +305,23 @@ describe('device bot: what is worth a WhatsApp message', () => {
     expect(watch([a('battery', 'warn')], 63 * M)?.tone).toBe('warn'); // a new time is told again
   });
 
-  it('leaves the WhatsApp AI limit to MAAI, which tells it itself', () => {
+  it('leaves out the WhatsApp AI limit (MAAI tells it) and MAAI not answering (every update passes that way)', () => {
     const watch = createAlertWatch();
-    watch([a('budget')], 0);
-    expect(watch([a('budget')], 5 * M)).toBeNull();
+    watch([a('budget'), a('maai'), a('board', 'warn')], 0);
+    expect(watch([a('budget'), a('maai'), a('board', 'warn')], 5 * M)).toBeNull();
+    expect(watch([], 30 * M)).toBeNull(); // so no "all is well again" either
+  });
+
+  it('tells each step of a battery running down: on battery, 40%, 20%, 10%', () => {
+    const watch = createAlertWatch({ hold: 0, gap: 0 });
+    const at = (level: number, t: number) => watch(alertsOf(null, { now: t, down: false, online: true, battery: { level, charging: false } }), t);
+    expect(at(80, 1)?.tone).toBe('warn');
+    expect(at(60, 2)).toBeNull();
+    expect(at(40, 3)?.tone).toBe('warn');
+    expect(at(30, 4)).toBeNull();
+    expect(at(20, 5)?.tone).toBe('bad');
+    expect(at(10, 6)).toMatchObject({ tone: 'bad', items: [expect.stringContaining('10%')] });
+    expect(at(9, 7)).toBeNull();
   });
 
   it('tells of wrong PINs from the third in a row, then every fifth', () => {
