@@ -68,7 +68,7 @@ const XAI_BASE = (process.env.XAI_BASE_URL || 'https://api.x.ai/v1').replace(/\/
 const SYNC_MS = Math.max(5, Number(process.env.SYNC_MINUTES) || 60) * 60_000;
 const DEVICE = 'WhatsApp bot';
 /** Shown in MAAI's server log, so it is clear which copy of the bot is running. */
-const VERSION = '2026-12-28d';
+const VERSION = '2026-12-28e';
 if (!/^https:\/\//.test(BASE) && !/^http:\/\/localhost(:\d+)?\//.test(BASE)) {
   const found = fs.readdirSync(HERE).filter((f) => f.startsWith('.env'));
   const where = !envUsed
@@ -819,7 +819,7 @@ function drawStrip() {
 function drawNet() { var c = navigator.connection, on = navigator.onLine; $('l-net').className = 'led ' + (on ? 'good' : 'bad'); $('v-net').textContent = on ? 'متصلة' : 'مقطوعة'; $('p-net').title = on && c && c.downlink ? 'السرعة التقريبية ' + c.downlink + ' Mb' : ''; if (typeof alertKey === 'string') { drawAlerts(); drawWall(); } }
 addEventListener('online', drawNet); addEventListener('offline', drawNet); if (navigator.connection && navigator.connection.addEventListener) navigator.connection.addEventListener('change', drawNet); drawNet();
 if (navigator.getBattery) navigator.getBattery().then(function (b) {
-  function draw() { var p = Math.round(b.level * 100); $('p-bat').hidden = false; $('l-bat').className = 'led ' + (b.charging ? 'good' : p <= 20 ? 'bad' : p <= 40 ? 'warn' : 'good'); $('v-bat').textContent = '\u2066' + p + '%\u2069' + (b.charging ? ' ⚡' : ''); $('p-bat').title = b.charging ? 'على الشاحن' : 'بدون شاحن'; power = { level: p, charging: b.charging }; drawAlerts(); drawWall(); call('/api/power?level=' + p + '&charging=' + (b.charging ? 1 : 0), { method: 'POST' }).catch(function () {}); }
+  function draw() { var p = Math.round(b.level * 100); $('p-bat').hidden = false; $('l-bat').className = 'led ' + (b.charging || p >= 50 ? 'good' : p < 15 ? 'bad' : 'warn'); $('v-bat').textContent = '\u2066' + p + '%\u2069' + (b.charging ? ' ⚡' : ''); $('p-bat').title = b.charging ? 'على الشاحن' : 'بدون شاحن'; power = { level: p, charging: b.charging }; drawAlerts(); drawWall(); call('/api/power?level=' + p + '&charging=' + (b.charging ? 1 : 0), { method: 'POST' }).catch(function () {}); }
   b.addEventListener('levelchange', draw); b.addEventListener('chargingchange', draw); draw();
 }, function () {});
 function clock() { $('now').textContent = new Date().toLocaleTimeString('ar-SA-u-nu-latn', { hour: 'numeric', minute: '2-digit' }); }
@@ -929,7 +929,7 @@ function changePin() {
   var has = state && state.hasPin, steps = (has ? ['اكتب الرقم الحالي.'] : []).concat(['الرقم الجديد، من ٤ إلى ٨ أرقام.', 'اكتبه مرة ثانية.']);
   askPin(has ? 'تغيير الرقم السري' : 'رقم سري لفتح الشاشة', steps, function (g) { return (same(g) || post('/api/pin', { old: has ? g[0] : '', pin: g[g.length - 1] })).then(function () { toast('انحفظ الرقم السري ✓'); }); });
 }
-[['فحص البوت', function () { $('health').onclick(); }], ['أرسل الحين', function () { $('sync').onclick(); }], ['إعادة تشغيل', function () { $('restart').onclick(); }], ['غيّر الرقم السري', changePin]].forEach(function (x) { var b = tag('button', '', x[0], $('admin-acts')); b.type = 'button'; b.onclick = x[1]; });
+[['فحص البوت', function () { $('health').onclick(); }], ['أرسل الحين', function () { $('sync').onclick(); }], ['إعادة تشغيل', function () { $('restart').onclick(); }], ['تنبيه تجريبي', function () { call('/api/test-alert', { method: 'POST' }).then(function () { toast('أُرسل: يوصلك على رقم التنبيهات خلال ثواني'); }, function (e) { toast(e.message || 'ما انرسل'); }); }], ['غيّر الرقم السري', changePin]].forEach(function (x) { var b = tag('button', '', x[0], $('admin-acts')); b.type = 'button'; b.onclick = x[1]; });
 addEventListener('pointerdown', function () { if (locked && !document.fullscreenElement) hold(); });
 addEventListener('contextmenu', function (e) { if (locked) e.preventDefault(); });
 addEventListener('beforeunload', function (e) { if (locked && !leaving) e.preventDefault(); });
@@ -984,7 +984,7 @@ function drawWall() {
   });
   if (!markets().length) tag('div', 'dim', 'ينتظر معي…', c);
   c = tag('div', 'card', null, root); tag('h2', '', 'هذا الجهاز', c);
-  if (power) meter(c, power.charging ? 'البطارية ⚡' : 'البطارية', power.level, power.charging || power.level > 40 ? '' : power.level <= 20 ? 'bad' : 'warn');
+  if (power) meter(c, power.charging ? 'البطارية ⚡' : 'البطارية', power.level, power.charging || power.level >= 50 ? '' : power.level < 15 ? 'bad' : 'warn');
   var r = tag('div', 'wrow', null, c); tag('span', 'led ' + (navigator.onLine ? 'good' : 'bad'), null, r); tag('span', '', 'الشبكة', r); tag('b', '', navigator.onLine ? 'متصلة' : 'مقطوعة', r);
   meter(c, 'المعالج', d.cpu); meter(c, 'الذاكرة', d.mem); meter(c, 'القرص', d.disk);
   if (b && b.health) {
@@ -1315,11 +1315,10 @@ function alertsOf(s, e) {
   function pct(v) { return typeof v === 'number' ? v : -1; }
   if (e.down) add('down', 'bad', 'wa', 'البوت متوقف');
   if (!e.online) add('net', 'bad', '', 'شبكة الجهاز مقطوعة');
-  if (e.battery && !e.battery.charging) {
-    /* Each step down is a thing of its own, so each is told: on battery, 40%, 20%, 10%. */
-    var lv = e.battery.level, step = lv <= 10 ? 10 : lv <= 20 ? 20 : lv <= 40 ? 40 : 0;
-    if (!step) add('unplugged', 'warn', '', 'الجهاز على البطارية بدون شاحن (' + lv + '%)');
-    else add('battery:' + step, step === 40 ? 'warn' : 'bad', '', 'بطارية الجهاز ' + lv + '%' + (step === 10 ? ' · اشحنه الحين' : ' بدون شاحن'));
+  /* On the battery: yellow under 50%, red under 15%. Above that it is green, charger or not. */
+  if (e.battery && !e.battery.charging && e.battery.level < 50) {
+    var low = e.battery.level < 15;
+    add(low ? 'battery:15' : 'battery:50', low ? 'bad' : 'warn', '', 'بطارية الجهاز ' + e.battery.level + '%' + (low ? ' · اشحنه الحين' : ' بدون شاحن'));
   }
   if (s && !e.down) {
     if (s.wa === 'link') add('wa', 'bad', 'wa', 'واتساب يحتاج ربط من الجوال'); else if (s.wa === 'lost') add('wa', 'bad', 'wa', 'واتساب انفصل'); else if (s.wa !== 'ready') add('wa', 'warn', 'wa', 'واتساب يجهّز');
@@ -1515,6 +1514,10 @@ function startPanel(actions) {
       );
       return;
     }
+    if (req.method === 'POST' && url.pathname === '/api/test-alert') {
+      void Promise.resolve(actions.alert?.({ kind: 'test' })).then((ok) => send(ok ? 200 : 502, ok ? 'application/json' : 'text/plain; charset=utf-8', ok ? '{"ok":true}' : 'ما وصل لمعي. تأكد من الاتصال وجرّب مرة ثانية.'));
+      return;
+    }
     send(404, 'text/plain', 'Not found.');
   });
   server.on('error', (error) => log(`⚠ The panel could not start on port ${port} (${why(error)}). Set PANEL_PORT in .env to another number.`));
@@ -1568,13 +1571,22 @@ function openPanel(address) {
  * same bot; when WhatsApp here is down MAAI tells the phones instead. ALERTS=off in .env stops all of it.
  */
 function tellOwner(body) {
-  if (/^(off|no|false|0)$/i.test(process.env.ALERTS ?? '')) return;
+  if (body.kind !== 'test' && /^(off|no|false|0)$/i.test(process.env.ALERTS ?? '')) return Promise.resolve(false);
   // A failure here is said plainly, never as an error: an error would ask for another alert.
-  askMaai('POST', '/alert', { ...body, wa: panel.wa === 'ready' }).then(
-    (r) => log(`Told you on ${r.sent === 'whatsapp' ? 'WhatsApp' : r.sent === 'push' ? 'your phone' : 'nothing (MAAI held it back)'}: ${body.kind}${body.tone ? ` ${body.tone}` : ''}.`),
-    (error) => log(`Could not pass an alert to MAAI (${why(error)}).`),
+  return askMaai('POST', '/alert', { ...body, wa: panel.wa === 'ready' }).then(
+    (r) => {
+      log(`Told you on ${r.sent === 'whatsapp' ? 'WhatsApp' : r.sent === 'push' ? 'your phone' : 'nothing (MAAI held it back)'}: ${body.kind}${body.tone ? ` ${body.tone}` : ''}.`);
+      return r.sent === 'whatsapp' || r.sent === 'push';
+    },
+    (error) => {
+      log(`Could not pass an alert to MAAI (${why(error)}).`);
+      return false;
+    },
   );
 }
+/** The first time this arrives on a computer, one test alert goes out by itself, so the user sees the way works. */
+const TEST_MARK = path.join(HERE, '.alert-test');
+let testTried = false;
 /**
  * The battery, asked of Windows itself every two minutes, so it is known with the panel closed too (the open panel
  * also says it, more often). BatteryStatus 1, 4 and 5 are the ones that mean "running on the battery".
@@ -1597,8 +1609,12 @@ setInterval(() => {
     const now = Date.now();
     const power = panel.power && now - panel.power.at < 10 * 60_000 ? panel.power : null;
     const state = { wa: panel.wa, maaiAt: panel.maaiAt, maaiError: panel.maaiError, startedAt: panel.startedAt, queue: queue.length, budget: panel.budget, device: deviceHealth(), board: panel.board, boardAt: panel.boardAt };
+    if (!testTried && panel.wa === 'ready' && !fs.existsSync(TEST_MARK)) {
+      testTried = true;
+      void tellOwner({ kind: 'test' }).then((ok) => ok && writePrivate(TEST_MARK, VERSION));
+    }
     const status = alertWatch(alertsOf(state, { now, down: false, online: true, battery: power }), now);
-    if (status) tellOwner(status);
+    if (status) void tellOwner(status);
     for (const l of panel.lines) {
       if (l.n < errorsSeen.n || l.level !== 'error') continue;
       errorsSeen.count++;
@@ -1607,7 +1623,7 @@ setInterval(() => {
     }
     errorsSeen.n = panel.next;
     if (errorsSeen.count && now - errorsSeen.firstAt >= 60_000 && now - errorsSeen.sentAt >= 15 * 60_000) {
-      tellOwner({ kind: 'errors', count: errorsSeen.count, last: errorsSeen.last });
+      void tellOwner({ kind: 'errors', count: errorsSeen.count, last: errorsSeen.last });
       Object.assign(errorsSeen, { count: 0, last: '', firstAt: 0, sentAt: now });
     }
   } catch {}
@@ -2896,8 +2912,8 @@ async function handleAll(commands) {
         const target = chatOf[c.phone] || idText(found) || `${c.phone}@c.us`;
         rememberSent(target, c.text);
         // An automatic reply to a person comes like one typed by hand: a short pause, then "typing…" for about as
-        // long as the text takes to type (never the same timing twice). Messages to the user himself go at once.
-        if (c.automatic && c.tag !== 'self') await typeLikeAPerson(target, c.text, c.tag === 'otp'); // someone is waiting for a sign-in code
+        // long as the text takes to type (never the same timing twice). Notes to the user himself come the same way.
+        if (c.automatic) await typeLikeAPerson(target, c.text, c.tag === 'otp'); // someone is waiting for a sign-in code
         // With a picture: the text is its caption. If the picture cannot be used, the text goes alone and the result says why.
         let media = null;
         let note = '';

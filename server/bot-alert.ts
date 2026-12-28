@@ -1,3 +1,4 @@
+import { randomInt } from 'node:crypto';
 import { botConnected, queueCommand } from './bot.js';
 import { alertWhatsAppApproval } from './notify.js';
 import { state } from './store.js';
@@ -6,10 +7,13 @@ import { state } from './store.js';
  * What the WhatsApp bot's panel on the computer wants the user told: its screen turned yellow or red (or green
  * again), errors in the bot, or wrong PINs on the frozen screen. It goes to the alert number (Settings → My teams)
  * on WhatsApp, through the bot itself; when WhatsApp on the computer is the thing that is down, or no alert number
- * is set, it goes to the phones as a push instead. The bot sends facts and MAAI writes the message.
+ * is set, it goes to the phones as a push instead. The bot sends facts and MAAI writes the message, worded a little
+ * differently each time (as the sign-in note is) so it reads like a person wrote it and not like a machine's
+ * template; the bot shows "typing…" before it, as for any message it writes.
  */
 
 export type BotAlert =
+  | { kind: 'test'; wa: boolean }
   | { kind: 'pin'; count: number; wa: boolean }
   | { kind: 'errors'; count: number; last: string; wa: boolean }
   | { kind: 'status'; tone: 'bad' | 'warn' | 'good'; items: string[]; wa: boolean };
@@ -21,6 +25,7 @@ const count = (v: unknown): number => (typeof v === 'number' && Number.isInteger
 export function readBotAlert(body: unknown): BotAlert | null {
   const b = (body ?? {}) as Record<string, unknown>;
   const wa = b.wa !== false;
+  if (b.kind === 'test') return { kind: 'test', wa };
   if (b.kind === 'pin') return count(b.count) ? { kind: 'pin', count: count(b.count), wa } : null;
   if (b.kind === 'errors') return count(b.count) ? { kind: 'errors', count: count(b.count), last: line(b.last, 200), wa } : null;
   if (b.kind !== 'status' || (b.tone !== 'bad' && b.tone !== 'warn' && b.tone !== 'good')) return null;
@@ -28,12 +33,35 @@ export function readBotAlert(body: unknown): BotAlert | null {
   return b.tone === 'good' || items.length ? { kind: 'status', tone: b.tone, items: b.tone === 'good' ? [] : items, wa } : null;
 }
 
-export function botAlertText(a: BotAlert, now = Date.now()): string {
-  const time = new Intl.DateTimeFormat('ar-SA', { timeZone: 'Asia/Riyadh', hour: 'numeric', minute: '2-digit' }).format(new Date(now));
-  if (a.kind === 'pin') return `🔒 ${a.count.toLocaleString('ar-SA')} محاولات خاطئة لفتح شاشة البوت المجمّدة على الكمبيوتر (${time}). إذا مو أنت، شيّك على الجهاز.`;
-  if (a.kind === 'errors') return `⚠️ ${a.count === 1 ? 'خطأ' : `${a.count.toLocaleString('ar-SA')} أخطاء`} في بوت الواتساب (${time}).${a.last ? `\nآخرها: «${a.last}»` : ''}`;
-  if (a.tone === 'good') return `🟢 رجع كل شي سليم في شاشة المراقبة (${time}).`;
-  return `${a.tone === 'bad' ? '🔴 شاشة المراقبة صارت حمراء' : '🟡 شاشة المراقبة صارت صفراء'} (${time}):\n${a.items.map((x) => `• ${x}`).join('\n')}`;
+type Random = (max: number) => number;
+const pick = <T>(list: readonly T[], random: Random): T => list[random(list.length)];
+
+export function botAlertText(a: BotAlert, now = Date.now(), random: Random = randomInt): string {
+  const clock = new Intl.DateTimeFormat('ar-SA', { timeZone: 'Asia/Riyadh', hour: 'numeric', minute: '2-digit' }).format(new Date(now));
+  const hi = pick(['', 'هلا، ', 'يا هلا. ', 'للعلم، '], random);
+  const when = pick([` (${clock})`, ` الساعة ${clock}`, `، ${clock}`], random);
+  if (a.kind === 'test') {
+    return `🔔 ${hi}${pick(['هذا تنبيه تجريبي من مكتب معي، كل شي واصل', 'تجربة تنبيه: إذا وصلتك هذي فالتنبيهات شغالة', 'تنبيه تجريبي بس، ما فيه شي', 'نجرّب التنبيهات، وصلت؟ تمام'], random)}${when}.`;
+  }
+  if (a.kind === 'pin') {
+    const n = a.count.toLocaleString('ar-SA');
+    const what = pick([`${n} محاولات خاطئة لفتح شاشة البوت المجمّدة على الكمبيوتر`, `أحد جرّب يفتح شاشة البوت برقم غلط ${n} مرات`, `${n} محاولات برقم سري غلط على شاشة البوت`], random);
+    return `🔒 ${hi}${what}${when}.${pick([' إذا مو أنت، شيّك على الجهاز.', ' لو مو أنت طلّ على الكمبيوتر.', ''], random)}`;
+  }
+  if (a.kind === 'errors') {
+    const n = a.count === 1 ? 'خطأ' : a.count === 2 ? 'خطأين' : `${a.count.toLocaleString('ar-SA')} أخطاء`;
+    const what = pick([`${n} في بوت الواتساب`, `البوت سجّل ${n}`, `طلع ${n} عند بوت الواتساب`], random);
+    return `⚠️ ${hi}${what}${when}.${a.last ? `\n${pick(['آخرها', 'آخر واحد', 'النص'], random)}: «${a.last}»` : ''}`;
+  }
+  if (a.tone === 'good') return `🟢 ${hi}${pick(['رجع كل شي سليم في شاشة المراقبة', 'تمام، كل شي رجع طبيعي', 'انحلّت، المراقبة خضراء الحين', 'كل شي رجع يشتغل'], random)}${when}.`;
+  const head = a.tone === 'bad'
+    ? pick(['شاشة المراقبة صارت حمراء', 'فيه شي واقف يحتاجك', 'فيه مشكلة في معي تحتاج نظرتك', 'صار عندنا أحمر في المراقبة'], random)
+    : pick(['شاشة المراقبة صارت صفراء', 'فيه شي يحتاج نظرة', 'تنبيه خفيف من المراقبة', 'ملاحظة من مكتب معي'], random);
+  const mark = a.tone === 'bad' ? '🔴' : '🟡';
+  // One thing reads better in a sentence; several, as a short list (its bullet differs too).
+  if (a.items.length === 1 && random(2) === 0) return `${mark} ${hi}${head}${when}: ${a.items[0]}.`;
+  const bullet = pick(['• ', '- ', '· '], random);
+  return `${mark} ${hi}${head}${when}:\n${a.items.map((x) => `${bullet}${x}`).join('\n')}`;
 }
 
 /** At most this many in a day, so a bot gone wrong cannot flood the user's WhatsApp. */
@@ -53,9 +81,11 @@ export async function tellBotAlert(body: unknown, now = Date.now()): Promise<'wh
   const text = botAlertText(alert, now);
   const to = state.teamSettings.alertPhone;
   if (to && alert.wa && botConnected()) {
-    queueCommand({ kind: 'reply', phone: to, toName: 'MAAI', text: `🤖 MAAI\n${text}`, automatic: true, tag: 'self' }, now);
+    queueCommand({ kind: 'reply', phone: to, toName: '', text, automatic: true, tag: 'self' }, now);
+    console.log(`Bot alert (${alert.kind}) queued for the alert number on WhatsApp`);
     return 'whatsapp';
   }
+  console.log(`Bot alert (${alert.kind}) sent to the phones as a push`);
   await alertWhatsAppApproval(text, { ar: 'تنبيه من مكتب معي', en: 'Alert from the MAAI desk' });
   return 'push';
 }

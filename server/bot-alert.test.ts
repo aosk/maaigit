@@ -4,7 +4,7 @@ vi.hoisted(() => {
   Object.assign(process.env, { MAAI_DATA_DIR: '/tmp/claude-0/bot-alert-data', MAAI_DATA_FILE: '/tmp/claude-0/bot-alert-data/store.json', MAAI_PASSWORD: 'bot-alert-pass' });
 });
 import { createKey } from './bot';
-import { botAlertText, readBotAlert, resetBotAlerts, tellBotAlert } from './bot-alert';
+import { type BotAlert, botAlertText, readBotAlert, resetBotAlerts, tellBotAlert } from './bot-alert';
 import { resetBotLimits } from './routes/bot';
 import { listen, raw } from './security/helpers';
 import { createInnerApp, createOnlineSite } from './site';
@@ -30,11 +30,29 @@ beforeEach(() => {
 
 describe('alerts from the bot panel to the alert number', () => {
   it('writes the message itself from the facts the bot sends', () => {
-    expect(botAlertText({ kind: 'pin', count: 3, wa: true }, NOW)).toMatch(/^🔒 .*محاولات خاطئة/);
-    expect(botAlertText({ kind: 'status', tone: 'bad', items: ['واتساب انفصل', 'قرص الجهاز ممتلئ 97%'], wa: true }, NOW)).toBe(`🔴 شاشة المراقبة صارت حمراء (${new Intl.DateTimeFormat('ar-SA', { timeZone: 'Asia/Riyadh', hour: 'numeric', minute: '2-digit' }).format(NOW)}):\n• واتساب انفصل\n• قرص الجهاز ممتلئ 97%`);
-    expect(botAlertText({ kind: 'status', tone: 'warn', items: ['معي متأخر بالرد'], wa: true }, NOW)).toMatch(/^🟡/);
-    expect(botAlertText({ kind: 'status', tone: 'good', items: [], wa: true }, NOW)).toMatch(/^🟢/);
-    expect(botAlertText({ kind: 'errors', count: 1, last: 'Delivery failed', wa: true }, NOW)).toMatch(/^⚠️ خطأ في بوت الواتساب.*\nآخرها: «Delivery failed»$/s);
+    const first = () => 0;
+    expect(botAlertText({ kind: 'pin', count: 3, wa: true }, NOW, first)).toMatch(/^🔒 .*محاولات خاطئة/);
+    expect(botAlertText({ kind: 'status', tone: 'bad', items: ['واتساب انفصل', 'قرص الجهاز ممتلئ 97%'], wa: true }, NOW, first)).toMatch(/^🔴 شاشة المراقبة صارت حمراء \(.+\):\n• واتساب انفصل\n• قرص الجهاز ممتلئ 97%$/);
+    expect(botAlertText({ kind: 'status', tone: 'warn', items: ['معي متأخر بالرد'], wa: true }, NOW, first)).toMatch(/^🟡 .*: معي متأخر بالرد\.$/);
+    expect(botAlertText({ kind: 'status', tone: 'good', items: [], wa: true }, NOW, first)).toMatch(/^🟢/);
+    expect(botAlertText({ kind: 'errors', count: 1, last: 'Delivery failed', wa: true }, NOW, first)).toMatch(/^⚠️ خطأ في بوت الواتساب.*\nآخرها: «Delivery failed»$/s);
+    expect(botAlertText({ kind: 'test', wa: true }, NOW, first)).toMatch(/^🔔 .*تجريبي/);
+  });
+
+  it('is worded differently from one time to the next, and always says what it is about', () => {
+    const rnd = (n: number) => Math.floor(Math.random() * n);
+    const kinds: BotAlert[] = [{ kind: 'status', tone: 'bad', items: ['واتساب انفصل'], wa: true }, { kind: 'pin', count: 4, wa: true }, { kind: 'test', wa: true }, { kind: 'status', tone: 'good', items: [], wa: true }];
+    for (const alert of kinds) {
+      const seen = new Set<string>();
+      for (let i = 0; i < 80; i += 1) seen.add(botAlertText(alert, NOW, rnd));
+      expect(seen.size, alert.kind).toBeGreaterThan(8);
+    }
+    for (let i = 0; i < 40; i += 1) {
+      const text = botAlertText({ kind: 'status', tone: 'bad', items: ['واتساب انفصل', 'القرص ممتلئ'], wa: true }, NOW, rnd);
+      expect(text.startsWith('🔴')).toBe(true);
+      expect(text).toContain('واتساب انفصل');
+      expect(text).toContain('القرص ممتلئ');
+    }
   });
 
   it('refuses anything that is not one of its three kinds, and trims what it takes', () => {
@@ -47,6 +65,7 @@ describe('alerts from the bot panel to the alert number', () => {
     expect(await tellBotAlert({ kind: 'pin', count: 3 }, NOW)).toBe('whatsapp');
     expect(sent()).toHaveLength(1);
     expect(sent()[0]).toMatchObject({ phone: '966500000001', kind: 'reply', automatic: true });
+    expect(sent()[0].text).not.toContain('MAAI'); // no fixed header: it reads as written, not stamped
     expect(sent()[0].text).toContain('🔒');
   });
 
@@ -70,9 +89,10 @@ describe('alerts from the bot panel to the alert number', () => {
     const post = (body: unknown, auth?: string) => raw(site.port, 'POST', '/bot/v1/alert', { headers: auth ? { authorization: `Bearer ${auth}` } : {}, body: JSON.stringify(body) });
     expect((await post({ kind: 'pin', count: 3 })).status).toBe(401);
     expect((await post({ kind: 'nonsense' }, key)).status).toBe(400);
+    expect((await post({ kind: 'test' }, key)).json()).toEqual({ sent: 'whatsapp' });
     const ok = await post({ kind: 'pin', count: 4 }, key);
     expect(ok.status).toBe(200);
     expect(ok.json()).toEqual({ sent: 'whatsapp' });
-    expect(sent()).toHaveLength(1);
+    expect(sent()).toHaveLength(2);
   });
 });
