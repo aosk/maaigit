@@ -46,6 +46,15 @@ describe('the second opinion on large buys', () => {
     expect(trading.events.find((e) => e.correlationId === 'b1')!.text).toMatch(/رأي ثاني: نص الكمية.*150.*بدل 300/);
   });
 
+  it('drops a halved buy whose half rounds to nothing, instead of letting the full order through', async () => {
+    // A large buy of a single unit: half is 0 units, so "halve" cannot be honoured.
+    const one = d('b3', '2222', 'buy', 1, 6000); // 1 × 6,000 ≥ 5,000, so it is large
+    create.mockResolvedValue(reply({ rulings: [{ id: 'b3', ruling: 'halve', reason: 'شك قائم' }] }));
+    const out = await challengeBuys([one], ctx, SUN);
+    expect(out).toEqual([]); // the full-size buy must NOT reach the risk gate
+    expect(trading.events.find((e) => e.correlationId === 'b3')).toMatchObject({ type: 'risk.verdict', data: { verdict: 'veto', secondOpinion: 'halve' } });
+  });
+
   it('never makes an order larger, and leaves the buys alone when it cannot answer', async () => {
     create.mockResolvedValue(reply({ rulings: [{ id: 'b1', ruling: 'approve', reason: 'السبب يطابق الأدلة' }] }));
     expect(await challengeBuys([big], ctx, SUN)).toEqual([big]);

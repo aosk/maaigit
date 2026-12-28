@@ -87,8 +87,11 @@ Most well-reasoned buys should be approved: do not reject for the sake of it, an
       if (qty > 0) {
         emit('agent.observation', 'risk', `رأي ثاني: نص الكمية في شراء ${label(d.symbol)} (${qty}${unitAr()} بدل ${d.qty}) — ${reason}`, { correlationId: d.id, data: { secondOpinion: 'halve' } }, now);
         out.push({ ...d, qty });
-        continue;
+      } else {
+        // Half rounds to nothing: "halve" must not turn into a full-size buy — drop the order instead.
+        emit('risk.verdict', 'risk', `رأي ثاني: نص الكمية في شراء ${label(d.symbol)} أقل من وحدة — يُسقط الأمر — ${reason}`, { correlationId: d.id, data: { verdict: 'veto', secondOpinion: 'halve' } }, now);
       }
+      continue;
     }
     if (r?.ruling === 'approve') emit('agent.observation', 'risk', `رأي ثاني: موافق على شراء ${label(d.symbol)} — ${reason}`, { correlationId: d.id, data: { secondOpinion: 'approve' } }, now);
     out.push(d);
