@@ -119,20 +119,24 @@ const EXTRAS = {
 };
 
 // If an account turns the optional extras down with a 400, MAAI carries on
-// without them rather than failing every request.
-let useExtras = true;
+// without them for a while rather than failing every request, then offers them
+// again — so one malformed 400 does not strip the prompt cache and the
+// server-side fallback from every later request for good.
+export const EXTRAS_OFF_MS = 30 * 60_000;
+let extrasOffUntil = 0;
 
 async function withExtras(purpose: UsagePurpose, send: (extras: Partial<typeof EXTRAS>) => Promise<Message>): Promise<Message> {
   const started = Date.now();
   let response: Message;
+  const extrasOn = Date.now() >= extrasOffUntil;
   try {
     try {
-      response = await send(useExtras ? EXTRAS : {});
+      response = await send(extrasOn ? EXTRAS : {});
     } catch (error) {
       const message = apiErrorMessage(error);
-      if (!(error instanceof Anthropic.BadRequestError) || !useExtras || !/fallback|beta|cache_control/i.test(message)) throw error;
-      console.warn(`Claude refused an optional feature (${message}); continuing without it.`);
-      useExtras = false;
+      if (!(error instanceof Anthropic.BadRequestError) || !extrasOn || !/fallback|beta|cache_control/i.test(message)) throw error;
+      console.warn(`Claude refused an optional feature (${message}); continuing without it for ${EXTRAS_OFF_MS / 60_000} minutes.`);
+      extrasOffUntil = Date.now() + EXTRAS_OFF_MS;
       response = await send({});
     }
   } catch (error) {
@@ -349,6 +353,7 @@ export function resetReader(): void {
   claudeBackAt = 0;
   claudeDownWhy = '';
   standInModel = '';
+  extrasOffUntil = 0;
 }
 
 /** One request, streamed: thinking summaries, tool starts and reply text reach `onEvent` as they happen. */

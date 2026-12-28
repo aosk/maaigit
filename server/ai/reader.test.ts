@@ -6,7 +6,7 @@ vi.hoisted(() => {
 
 import { state } from '../store';
 import { dayKey, spentToday } from '../usage';
-import { MODEL, READER_MODEL, REPLY_MODEL, ReadingPaused, create, resetReader } from './claude';
+import { EXTRAS_OFF_MS, MODEL, READER_MODEL, REPLY_MODEL, ReadingPaused, create, resetReader } from './claude';
 
 interface Sent {
   model: string;
@@ -157,6 +157,55 @@ describe('WhatsApp on the middle model', () => {
     const sent = api([message(MODEL)]);
     await create({ ...whatsapp, purpose: 'chat' as const });
     expect(sent[0].model).toBe(MODEL);
+  });
+});
+
+describe('the optional extras (server-side fallback + prompt cache)', () => {
+  const chat = { purpose: 'chat' as const, system: 'Reply.', messages: [{ role: 'user' as const, content: 'Hi' }], effort: 'low' as const, maxTokens: 500, standIn: false as const };
+
+  it('drops the extras for a while when a 400 refuses them, then offers them again — one bad 400 never disables them for good', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      const start = new Date('2026-12-28T09:00:00Z').getTime();
+      vi.setSystemTime(start);
+      const sent = api([
+        badRequest('cache_control: this field is not supported'), // the extras attempt is refused
+        message(MODEL), // the stripped retry answers
+        message(MODEL), // a later call, still within the cool-off
+        message(MODEL), // a call after the cool-off
+      ]);
+
+      // First call: refused with the extras, retried without them, and it answers.
+      expect((await create(chat)).model).toBe(MODEL);
+      expect(sent).toHaveLength(2);
+      expect(sent[0]).toMatchObject({ fallbacks: 'default', cache_control: { type: 'ephemeral' } });
+      expect(sent[1].fallbacks).toBeUndefined();
+      expect(sent[1].cache_control).toBeUndefined();
+      expect(sent[1].betas ?? '').not.toMatch(/fallback/);
+
+      // Still within the cool-off: straight through without the extras, no second 400 to pay for.
+      await create(chat);
+      expect(sent).toHaveLength(3);
+      expect(sent[2].fallbacks).toBeUndefined();
+      expect(sent[2].cache_control).toBeUndefined();
+
+      // After the cool-off: the extras are offered again. The bug was that they never came back.
+      vi.setSystemTime(start + EXTRAS_OFF_MS + 60_000);
+      await create(chat);
+      expect(sent).toHaveLength(4);
+      expect(sent[3]).toMatchObject({ fallbacks: 'default', cache_control: { type: 'ephemeral' } });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('resetReader() brings the extras back at once', async () => {
+    const sent = api([badRequest('beta server-side-fallback-2026-07-01 is not enabled'), message(MODEL), message(MODEL)]);
+    await create(chat);
+    expect(sent[1].fallbacks).toBeUndefined(); // dropped after the 400
+    resetReader();
+    await create(chat);
+    expect(sent[2]).toMatchObject({ fallbacks: 'default' }); // offered again straight away
   });
 });
 
