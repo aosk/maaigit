@@ -187,3 +187,76 @@ describe('device bot: the panel’s own server, running', () => {
     expect(fs.readFileSync(path.join(here, '.panel-lock'), 'utf8')).not.toContain('4821');
   });
 });
+
+// The panel's alerts are decided by one function inside the page: run from the block between the ALERTS markers.
+interface Alert { tone: 'bad' | 'warn'; who: string; text: string }
+const alertsBlock = /\/\* ALERTS-START[^\n]*\n([\s\S]*?)\/\* ALERTS-END \*\//.exec(source)?.[1] ?? '';
+const alertsOf = vm.runInNewContext(`${alertsBlock}\nalertsOf;`, {}) as (state: unknown, env: Record<string, unknown>) => Alert[];
+
+describe('device bot: the colour of the screen', () => {
+  const now = 10_000_000;
+  const calm = { now, down: false, online: true, battery: { level: 80, charging: false } };
+  const market = (id: string, over = {}) => ({ id, name: id, open: true, agents: { halted: false, main: [{ id: 'news', enabled: true, failed: false }], ...over } });
+  const fine = () => ({
+    wa: 'ready', maaiAt: now - 5000, maaiError: '', queue: 0, startedAt: now - 600_000, boardAt: now - 5000,
+    budget: { max: 30, first: 10, spent: 2, paused: false, needsApproval: false },
+    device: { cpu: 20, mem: 60, disk: 50 },
+    board: { health: { status: 'ok', checks: [{ id: 'db', name: 'القاعدة', status: 'ok' }, { id: 'x', name: 'اختياري', status: 'off' }] }, markets: [market('sa'), market('crypto')], site: { configured: true, ok: true } },
+  });
+
+  it('is green when everything works', () => {
+    expect(alertsOf(fine(), calm)).toEqual([]);
+  });
+
+  it('turns red for what stops the work, and names the picture it belongs to', () => {
+    expect(alertsOf({ ...fine(), wa: 'lost' }, calm)).toEqual([{ tone: 'bad', who: 'wa', text: expect.stringContaining('انفصل') }]);
+    expect(alertsOf({ ...fine(), wa: 'link' }, calm)[0]).toMatchObject({ tone: 'bad', who: 'wa' });
+    expect(alertsOf({ ...fine(), maaiError: 'MAAI 502' }, calm)[0]).toMatchObject({ tone: 'bad', who: '' });
+    expect(alertsOf({ ...fine(), budget: { max: 30, first: 10, spent: 26, paused: true, needsApproval: true } }, calm)[0]).toMatchObject({ tone: 'bad', who: 'wa', text: expect.stringContaining('موافقتك') });
+    const halted = { ...fine(), board: { ...fine().board, markets: [market('sa'), market('crypto', { halted: true })] } };
+    expect(alertsOf(halted, calm)).toEqual([{ tone: 'bad', who: 'crypto', text: expect.any(String) }]);
+    expect(alertsOf(fine(), { ...calm, online: false })[0]).toMatchObject({ tone: 'bad' });
+    expect(alertsOf(fine(), { ...calm, battery: { level: 15, charging: false } })[0]).toMatchObject({ tone: 'bad' });
+    expect(alertsOf(null, { ...calm, down: true })).toEqual([{ tone: 'bad', who: 'wa', text: expect.any(String) }]);
+  });
+
+  it('turns yellow for what only needs a look', () => {
+    const tones = (state: unknown, env = calm) => alertsOf(state, env).map((a) => a.tone);
+    expect(tones({ ...fine(), wa: 'starting' })).toEqual(['warn']);
+    expect(tones({ ...fine(), queue: 12 })).toEqual(['warn']);
+    expect(tones({ ...fine(), queue: 3 })).toEqual([]);
+    expect(tones({ ...fine(), maaiAt: now - 4 * 60_000 })).toEqual(['warn']);
+    expect(tones({ ...fine(), budget: { max: 30, first: 10, spent: 11, paused: false } })).toEqual(['warn']);
+    expect(tones({ ...fine(), device: { cpu: 99, mem: 95, disk: 91 } })).toEqual(['warn', 'warn']);
+    expect(tones({ ...fine(), device: { cpu: null, mem: null, disk: 97 } })).toEqual(['bad']);
+    expect(tones(fine(), { ...calm, battery: { level: 35, charging: false } })).toEqual(['warn']);
+    expect(tones(fine(), { ...calm, battery: { level: 5, charging: true } })).toEqual([]);
+    expect(tones({ ...fine(), boardAt: now - 10 * 60_000 })).toEqual(['warn']);
+    const failed = { ...fine(), board: { ...fine().board, markets: [market('sa', { main: [{ id: 'news', enabled: true, failed: true }] })] } };
+    expect(alertsOf(failed, calm)).toEqual([{ tone: 'warn', who: 'sa', text: expect.any(String) }]);
+  });
+
+  it('puts red before yellow, and names MAAI\'s failing checks', () => {
+    const state = { ...fine(), queue: 20, wa: 'lost', board: { ...fine().board, health: { status: 'fail', checks: [{ id: 'a', name: 'التقويم', status: 'warn' }, { id: 'db', name: 'القاعدة', status: 'fail' }] } } };
+    const got = alertsOf(state, calm);
+    expect(got.map((a) => a.tone)).toEqual(['bad', 'bad', 'warn', 'warn']);
+    expect(got[1].text).toContain('القاعدة');
+  });
+
+  it('a frozen screen still gets what the colours need, and never the linking picture', () => {
+    const out = frozenState({ ...fine(), host: 'MY-PC', code: 'ABCD1234', qr: '█▀▄', lines: [], health: null, weather: { temp: 20 } }) as unknown as Record<string, unknown>;
+    expect(out.qr).toBe('');
+    expect(out.device).toEqual({ cpu: 20, mem: 60, disk: 50 });
+    expect(out.weather).toEqual({ temp: 20 });
+    expect(alertsOf({ ...out, wa: 'lost' }, calm)[0]).toMatchObject({ tone: 'bad', who: 'wa' });
+  });
+});
+
+describe('device bot: starting with Windows', () => {
+  it('carries on without a window only when the panel is there to be its screen', () => {
+    expect(source.indexOf("process.argv.includes('--hidden')")).toBeGreaterThan(0);
+    expect(source.indexOf("process.argv.includes('--hidden')")).toBeLessThan(source.indexOf('const run = () => {'));
+    expect(source).toMatch(/detached: true, stdio: 'ignore', windowsHide: true \}\)\.unref\(\);\n {2}process\.exit\(0\);/);
+    expect(source).toMatch(/const hidden = !on\(process\.env\.SHOW_WINDOW\) && !\/\^\(off\|no\|false\|0\)\$\/i\.test\(process\.env\.PANEL_OPEN \?\? ''\);/);
+  });
+});

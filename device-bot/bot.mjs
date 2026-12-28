@@ -17,6 +17,12 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 // However it was started ("npm start", "node bot.mjs", a startup .bat file), the bot runs as a child of a small
 // watcher: when the bot updates itself it is started again on the new copy, and after a crash it starts again
 // in 30 seconds. A setup problem (exit code 1) or Ctrl+C stops both.
+// Started by Windows at sign-in ("--hidden"): the bot carries on with no window of its own (the panel is its
+// screen), and this small window closes. SHOW_WINDOW=on in .env keeps the old minimised window.
+if (!process.env.MAAI_LAUNCHER && process.platform === 'win32' && process.argv.includes('--hidden')) {
+  spawn(process.execPath, [path.join(HERE, 'bot.mjs')], { cwd: HERE, detached: true, stdio: 'ignore', windowsHide: true }).unref();
+  process.exit(0);
+}
 if (!process.env.MAAI_LAUNCHER) {
   const run = () => {
     const bot = spawn(process.execPath, [path.join(HERE, 'bot.mjs')], { stdio: 'inherit', env: { ...process.env, MAAI_LAUNCHER: '1' } });
@@ -62,7 +68,7 @@ const XAI_BASE = (process.env.XAI_BASE_URL || 'https://api.x.ai/v1').replace(/\/
 const SYNC_MS = Math.max(5, Number(process.env.SYNC_MINUTES) || 60) * 60_000;
 const DEVICE = 'WhatsApp bot';
 /** Shown in MAAI's server log, so it is clear which copy of the bot is running. */
-const VERSION = '2026-12-28a';
+const VERSION = '2026-12-28b';
 if (!/^https:\/\//.test(BASE) && !/^http:\/\/localhost(:\d+)?\//.test(BASE)) {
   const found = fs.readdirSync(HERE).filter((f) => f.startsWith('.env'));
   const where = !envUsed
@@ -170,6 +176,9 @@ const panel = {
   /** What MAAI last said of the markets, its agents and its own health (GET /board), and when. */
   board: null,
   boardAt: 0,
+  /** Today's weather for the wall, and the linking picture when WhatsApp asks to be scanned. */
+  weather: null,
+  qr: '',
 };
 /** Keeps what MAAI says about the WhatsApp AI limit (only plain numbers and flags). */
 function keepBudget(b) {
@@ -265,7 +274,7 @@ const PANEL_PAGE = String.raw`<!doctype html>
 }
 * { box-sizing: border-box; }
 html, body { height: 100%; }
-body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.5 'IBM Plex Sans Arabic', system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif; display: grid; grid-template-rows: auto auto 1fr; overflow: hidden; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.5 'IBM Plex Sans Arabic', system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif; display: grid; grid-template-rows: auto auto auto 1fr; overflow: hidden; }
 button { font: inherit; font-weight: 600; min-height: 38px; padding: 0 14px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel2); color: var(--ink); cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
 button:hover { border-color: var(--mint); }
 button.primary { background: var(--brand); border-color: var(--brand); color: #fff; }
@@ -351,7 +360,7 @@ main { min-height: 0; display: grid; gap: 12px; padding: 12px; grid-template-col
 #office { grid-area: office; position: relative; padding: 12px 14px; gap: 8px; }
 .heads, .nows { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; flex: none; }
 .strip { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; flex: none; font-size: 12.5px; color: var(--soft); } .strip .pill.off { opacity: .55; }
-body.locked main { grid-template-columns: 1fr; grid-template-areas: "office"; } body.locked #side { display: none; } body.locked .ohead h2 { font-size: 15px; } body.locked .now { font-size: 12.5px; }
+body.locked main { grid-template-columns: minmax(0, 1fr) 300px; grid-template-areas: "office wall"; } body.locked #side { display: none; } body.locked .ohead h2 { font-size: 15px; } body.locked .now { font-size: 12.5px; }
 .ohead { display: flex; align-items: center; gap: 8px 10px; flex-wrap: wrap; } .ohead h2 { margin: 0; font-size: 17px; } .ohead .grow { flex: 1; }
 .ob-pill { border-radius: 999px; padding: 3px 12px; font-size: 12.5px; font-weight: 600; background: var(--tint-soft); color: var(--tint-text); display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .ob-pill i { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
@@ -400,8 +409,27 @@ main[hidden], .view[hidden], [hidden] { display: none !important; }
 .stats { display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); } .stat { background: var(--panel2); border-radius: 12px; padding: 10px 12px; min-width: 0; } .stat span { color: var(--soft); font-size: 12px; } .stat b { display: block; font-size: 20px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .acts { display: flex; gap: 8px; flex-wrap: wrap; } .acts a { font-weight: 600; min-height: 38px; padding: 0 14px; border-radius: 10px; background: var(--brand); color: #fff; text-decoration: none; display: inline-flex; align-items: center; }
 /* Frozen */
-#frozen { display: none; align-items: center; gap: 12px; padding: 8px 16px; background: var(--brand); color: #fff; font-weight: 600; } #frozen .grow { flex: 1; } #frozen button { background: #fff; color: #14573a; border-color: #fff; }
-body.locked #frozen { display: flex; } body.locked .hide-locked { display: none !important; } body.locked { grid-template-rows: auto auto auto 1fr; user-select: none; } body.locked .nd, body.locked .cap, body.locked .tile { cursor: default; }
+/* The colour of the whole place, seen from across the room: green, yellow or red, with why. */
+#alertbar { display: flex; align-items: center; gap: 10px; padding: 7px 16px; color: #fff; font-weight: 600; min-height: 44px; background: #17603c; transition: background .4s; } #alertbar .grow { flex: 1; }
+#alertbar.warn { background: #f5b301; color: #231a00; } #alertbar.bad { background: #c1121f; animation: alarm 1.6s ease-in-out infinite; } @keyframes alarm { 50% { background: #8e0d17; } }
+#alertbar b { font-size: 16px; } #alertbar .lamp { width: 14px; height: 14px; border-radius: 50%; background: currentColor; flex: none; box-shadow: 0 0 0 4px rgba(255,255,255,.25); }
+#al-list { display: flex; gap: 6px; flex-wrap: wrap; min-width: 0; } .al-chip { font-weight: 500; font-size: 12.5px; padding: 2px 10px; border-radius: 999px; background: rgba(255,255,255,.2); white-space: nowrap; } #alertbar.warn .al-chip { background: rgba(0,0,0,.1); }
+#alertbar button { min-height: 32px; background: rgba(255,255,255,.16); color: inherit; border-color: transparent; } #alertbar #unlock { background: #fff; color: #14573a; }
+.only-locked { display: none !important; } body.locked .only-locked { display: inline-flex !important; }
+.ob-frame { fill: none; stroke: none; } .ob-frame.warn { stroke: #f5b301; stroke-width: 3; fill: rgba(245,179,1,.06); } .ob-frame.bad { stroke: #e5383b; stroke-width: 4; fill: rgba(229,56,59,.08); animation: frame 1.6s ease-in-out infinite; } @keyframes frame { 50% { stroke-opacity: .35; } }
+.qr { display: block; margin: 10px auto 0; width: 240px; height: auto; image-rendering: pixelated; border-radius: 8px; }
+/* Frozen: the room's wall. Dark, everything on one screen, nothing to press but the PIN. */
+body.locked { user-select: none;
+  --bg: #070b09; --panel: #101713; --panel2: #0b110e; --line: #223029; --ink: #f3f4f6; --soft: #a9b4ad; --mint: #54c08a; --tint: #54c08a; --tint-text: #6fd29d; --tint-soft: #15301f; --on-tint: #0b2a1b;
+  --tech: #67e8f9; --tech-soft: #0c2f38; --task: #fdb022; --task-soft: #3a2a0c; --mail: #fda29b; --mail-soft: #44141f; --chat: #75e0a7; --chat-soft: #123222; --rem: #c4a6ff; --rem-soft: #2a1d4a;
+  --in: #67e8f9; --out: #75e0a7; --voice: #c4a6ff; --maai: #54c08a; --wa: #75e0a7; --update: #84caff; --other: #9da4ae; --good: #47cd89; --warn: #fdb022; --bad: #f97066; }
+body.locked .hide-locked { display: none !important; } body.locked .nd, body.locked .cap, body.locked .tile { cursor: default; }
+#wall { display: none; grid-area: wall; min-height: 0; overflow: auto; scrollbar-width: none; gap: 10px; align-content: start; } body.locked #wall { display: grid; }
+#wall .card { padding: 10px 12px; gap: 6px; } #wall h2 { font-size: 13px; margin: 0; color: var(--soft); font-weight: 600; display: flex; justify-content: space-between; gap: 8px; }
+.wrow { display: grid; grid-template-columns: 10px 1fr auto; gap: 8px; align-items: center; font-size: 13.5px; } .wrow b { font-variant-numeric: tabular-nums; } .wrow small { color: var(--soft); }
+.gauge { display: grid; grid-template-columns: 62px 1fr 40px; gap: 8px; align-items: center; font-size: 12.5px; } .gauge i { height: 7px; border-radius: 4px; background: var(--line); overflow: hidden; display: block; } .gauge i u { display: block; height: 100%; background: var(--good); border-radius: 4px; } .gauge.warn i u { background: var(--warn); } .gauge.bad i u { background: var(--bad); } .gauge b { text-align: end; font-variant-numeric: tabular-nums; direction: ltr; }
+
+.dots { display: grid; grid-template-columns: 1fr 1fr; gap: 3px 10px; font-size: 12.5px; } .dots span { display: flex; align-items: center; gap: 6px; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #pin { width: min(340px, calc(100vw - 24px)); padding: 20px; border: 1px solid var(--line); border-radius: 18px; background: var(--panel); color: var(--ink); text-align: center; } #pin::backdrop { background: rgba(0,0,0,.6); }
 #pin h2 { margin: 0 0 4px; font-size: 18px; } #pin p { margin: 0; color: var(--soft); font-size: 13px; min-height: 40px; } #pin p.bad { color: var(--bad); font-weight: 600; }
 #dots { direction: ltr; display: flex; justify-content: center; gap: 10px; height: 34px; align-items: center; } #dots i { width: 13px; height: 13px; border-radius: 50%; border: 2px solid var(--tint); } #dots i.on { background: var(--tint); }
@@ -424,6 +452,7 @@ body.locked #frozen { display: flex; } body.locked .hide-locked { display: none 
   <div><h1>مكتب معي</h1><div class="sub" id="sub">واتساب على هذا الجهاز</div></div>
   <span class="pill" id="p-up"><span class="led good"></span><span>شغال من <b id="uptime">…</b></span></span>
   <div class="spacer"></div>
+  <span class="pill" id="p-wx" hidden><span id="i-wx" aria-hidden="true"></span><span><b id="v-wx"></b> <span id="c-wx"></span></span></span>
   <span class="pill" id="p-bat" hidden><span class="led" id="l-bat"></span><span>البطارية <b id="v-bat"></b></span></span>
   <span class="pill" id="p-net"><span class="led" id="l-net"></span><span>الشبكة <b id="v-net"></b></span></span>
   <span class="pill" id="clock-pill"><b id="now">…</b></span>
@@ -434,7 +463,7 @@ body.locked #frozen { display: flex; } body.locked .hide-locked { display: none 
   <button id="full" class="hide-locked" type="button" title="ملء الشاشة (F)">⛶</button>
   <button id="install" class="hide-locked" type="button" hidden>تثبيت كتطبيق</button>
 </header>
-<div id="frozen" role="status"><span aria-hidden="true">🔒</span><span>الشاشة مجمّدة · وضعية المراقبة</span><span class="grow"></span><button id="unlock" type="button">فتح بالرقم السري</button></div>
+<div id="alertbar" class="good" role="status" aria-live="polite"><span class="only-locked" aria-hidden="true">🔒</span><span class="lamp" aria-hidden="true"></span><b id="al-head">يقرأ الحالة…</b><span id="al-list"></span><span class="grow"></span><button id="bell" type="button" title="صوت التنبيه الأحمر"></button><button id="unlock" class="only-locked" type="button">فتح بالرقم السري</button></div>
 <nav aria-label="أقسام اللوحة" id="nav">
   <button type="button" data-view="agents" aria-current="page">الوكلاء</button>
   <button type="button" data-view="market">حالة السوق</button>
@@ -487,6 +516,7 @@ body.locked #frozen { display: flex; } body.locked .hide-locked { display: none 
       <div class="legend"><span><i style="background:var(--in)"></i>وصلت</span><span><i style="background:var(--out)"></i>أُرسلت</span><span><i style="background:var(--voice)"></i>صوت</span><span><i style="background:var(--maai)"></i>معي</span><span><i style="background:var(--bad)"></i>مشاكل</span></div>
     </section>
   </aside>
+  <aside id="wall" aria-label="لوحة المراقبة"></aside>
 </main>
 <section class="view" id="v-market" aria-label="حالة السوق" hidden></section>
 <section class="view" id="v-watch" aria-label="المراقبة" hidden></section>
@@ -561,6 +591,7 @@ function glyph(k, x, y, size, color, parent) { var s = el('svg', { x: x - size /
 /* spec: main (5 agents: id, name, icon, color), start and end (title, sub, tag, icon, color), route (paths), facing (the side the other ring is on: 0 right, 180 left), pick(id). */
 function Orbit(spec) {
   var me = this, root = el('g', {}, $('orbits')); me.root = root; me.spec = spec; me.nodes = {}; me.queue = []; me.busy = false; me.sideKey = ''; me.x = 0; me.shown = true;
+  me.frame = el('rect', { x: 10, y: 3, width: 336, height: 522, rx: 26, 'class': 'ob-frame' }, root);
   /* Its heading (with the pill that says how it is) above the picture, and its last step under it. */
   me.head = tag('div', 'ohead', null, $('heads')); me.title = tag('h2', '', '', me.head); me.slot = tag('span', '', null, me.head); tag('span', 'grow', null, me.head);
   me.pill = tag('span', 'ob-pill off', null, me.head); tag('i', '', null, me.pill); tag('span', '', '…', me.pill);
@@ -705,13 +736,15 @@ var desk = '', deskUntil = 0, seen = {}, asked = null, mk = {}, arranged = '';
 });
 /* Open: WhatsApp and one desk. Frozen: everyone on one screen, WhatsApp and the three desks, all joined through «معي». */
 function arrange() {
-  var all = ['sa', 'us', 'crypto'], shown = locked ? all : [desk || 'sa'], key = shown.join() + locked; if (key === arranged) return; arranged = key;
-  var n = shown.length + 1, w = n * 404 - 48, x = w - 356; hubX = x - 24;
-  $('scene').setAttribute('viewBox', '0 0 ' + w + ' 528'); $('hub').setAttribute('transform', 'translate(' + hubX + ' 270)'); $('bridge').setAttribute('d', 'M204 270L' + (w - 204) + ' 270');
+  var all = ['sa', 'us', 'crypto'], open = {}; markets().forEach(function (m) { open[m.id] = m.open; });
+  /* Frozen: a market's agents come on the wall when it opens and leave when it closes; closed ones wait in the side list. */
+  var shown = locked ? all.filter(function (id) { return open[id]; }) : [desk || 'sa'], key = shown.join() + locked; if (key === arranged) return; arranged = key;
+  var n = shown.length + 1, alone = n === 1, w = alone ? 476 : n * 404 - 48, x = w - 356; hubX = alone ? 56 : x - 24;
+  $('scene').setAttribute('viewBox', '0 0 ' + w + ' 528'); $('hub').setAttribute('transform', 'translate(' + hubX + ' 270)'); $('bridge').setAttribute('d', 'M' + (alone ? hubX : 204) + ' 270L' + (w - 204) + ' 270');
   $('heads').style.gridTemplateColumns = $('nows').style.gridTemplateColumns = 'repeat(' + n + ', minmax(0, 1fr))';
   waOrbit.show(true, x, 'وكلاء الواتساب');
   all.forEach(function (id) { var i = shown.indexOf(id); mk[id].show(i >= 0, i < 0 ? 0 : x - 404 * (i + 1), locked ? 'أسهمي · ' + DESK[id] : 'وكلاء أسهمي'); });
-  mk[shown[0]].slot.append($('desks'));
+  (mk[shown[0]] || waOrbit).slot.append($('desks'));
 }
 function markets() { return (state && state.board && state.board.markets) || []; }
 function stopName(id) { var n = MK.filter(function (x) { return x.id === id; })[0]; return n || { name: 'الوسيط', icon: 'broker', color: 'chat' }; }
@@ -764,7 +797,13 @@ function drawAgents() {
   chooseDesk(); arrange(); drawWa();
   var all = markets(); all.forEach(function (m) { if (mk[m.id] && mk[m.id].shown) drawMk(m); });
   if (!all.length) Object.keys(mk).forEach(function (id) { mk[id].root.classList.remove('awake'); now(mk[id], '', '', '', 'ينتظر حالة وكلاء السوق من معي…'); });
-  drawStrip();
+  drawStrip(); drawAlerts(); drawWall(); drawWx();
+}
+/* Today's weather, up with the battery and the network. */
+function drawWx() {
+  var w = state && state.weather, p = $('p-wx'); p.hidden = !(w && typeof w.temp === 'number'); if (p.hidden) return;
+  var k = WX[w.code] || ['🌡️', '']; $('i-wx').textContent = k[0]; $('v-wx').textContent = '\u2066' + w.temp + '°\u2069'; $('c-wx').textContent = [k[1], w.city].filter(Boolean).join(' · ');
+  p.title = (typeof w.max === 'number' ? 'العظمى ' + w.max + '° · الصغرى ' + w.min + '°' : '') + (typeof w.wind === 'number' ? ' · رياح ' + w.wind + ' كم/س' : '');
 }
 /* Under the pictures: MAAI's own agents, and what the bot counted since it started. */
 function drawStrip() {
@@ -775,10 +814,10 @@ function drawStrip() {
   if (locked) tag('span', '', 'وصلت ' + (c.in || 0) + ' · أُرسلت ' + (c.out || 0) + ' · صوت ' + (c.voice || 0) + ' · تنبيهات ' + (c.problems || 0), box).style.marginInlineStart = 'auto';
 }
 /* This computer: its battery and its network, as the browser knows them. */
-function drawNet() { var c = navigator.connection, on = navigator.onLine; $('l-net').className = 'led ' + (on ? 'good' : 'bad'); $('v-net').textContent = on ? 'متصلة' : 'مقطوعة'; $('p-net').title = on && c && c.downlink ? 'السرعة التقريبية ' + c.downlink + ' Mb' : ''; }
+function drawNet() { var c = navigator.connection, on = navigator.onLine; $('l-net').className = 'led ' + (on ? 'good' : 'bad'); $('v-net').textContent = on ? 'متصلة' : 'مقطوعة'; $('p-net').title = on && c && c.downlink ? 'السرعة التقريبية ' + c.downlink + ' Mb' : ''; if (typeof alertKey === 'string') { drawAlerts(); drawWall(); } }
 addEventListener('online', drawNet); addEventListener('offline', drawNet); if (navigator.connection && navigator.connection.addEventListener) navigator.connection.addEventListener('change', drawNet); drawNet();
 if (navigator.getBattery) navigator.getBattery().then(function (b) {
-  function draw() { var p = Math.round(b.level * 100); $('p-bat').hidden = false; $('l-bat').className = 'led ' + (b.charging ? 'good' : p <= 20 ? 'bad' : p <= 40 ? 'warn' : 'good'); $('v-bat').textContent = '\u2066' + p + '%\u2069' + (b.charging ? ' ⚡' : ''); $('p-bat').title = b.charging ? 'على الشاحن' : 'بدون شاحن'; }
+  function draw() { var p = Math.round(b.level * 100); $('p-bat').hidden = false; $('l-bat').className = 'led ' + (b.charging ? 'good' : p <= 20 ? 'bad' : p <= 40 ? 'warn' : 'good'); $('v-bat').textContent = '\u2066' + p + '%\u2069' + (b.charging ? ' ⚡' : ''); $('p-bat').title = b.charging ? 'على الشاحن' : 'بدون شاحن'; power = { level: p, charging: b.charging }; drawAlerts(); drawWall(); }
   b.addEventListener('levelchange', draw); b.addEventListener('chargingchange', draw); draw();
 }, function () {});
 function clock() { $('now').textContent = new Date().toLocaleTimeString('ar-SA-u-nu-latn', { hour: 'numeric', minute: '2-digit' }); }
@@ -893,6 +932,100 @@ addEventListener('pointerdown', function () { if (locked && !document.fullscreen
 addEventListener('contextmenu', function (e) { if (locked) e.preventDefault(); });
 addEventListener('beforeunload', function (e) { if (locked && !leaving) e.preventDefault(); });
 
+/* The linking code as the bot's window prints it (half blocks, two rows a line), drawn as a picture a phone can scan. */
+function drawQr(text, box) {
+  var rows = text.split('\n').filter(function (r) { return r.length; }), n = Math.max.apply(null, rows.map(function (r) { return r.length; })), k = 6, c = document.createElement('canvas'), g = c.getContext('2d');
+  c.width = n * k; c.height = rows.length * 2 * k; c.className = 'qr'; g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.fillStyle = '#000';
+  rows.forEach(function (r, y) { for (var x = 0; x < r.length; x++) { var ch = r.charAt(x); if (ch === ' ' || ch === '\u2584') g.fillRect(x * k, y * 2 * k, k, k); if (ch === ' ' || ch === '\u2580') g.fillRect(x * k, (y * 2 + 1) * k, k, k); } });
+  box.append(c);
+}
+/* ---------- Alerts: one colour for the whole place ---------- */
+/* ALERTS-START (server/device-bot-lock.test.ts runs this block on its own) */
+/* What needs a look, red before yellow: { tone, who, text }. who is the picture it frames (wa, sa, us, crypto), or '' for the computer and MAAI. */
+function alertsOf(s, e) {
+  var out = [], t = e.now, late = 3 * 60000;
+  function add(tone, who, text) { out.push({ tone: tone, who: who, text: text }); }
+  function pct(v) { return typeof v === 'number' ? v : -1; }
+  if (e.down) add('bad', 'wa', 'البوت متوقف');
+  if (!e.online) add('bad', '', 'شبكة الجهاز مقطوعة');
+  if (e.battery && !e.battery.charging && e.battery.level <= 40) add(e.battery.level <= 20 ? 'bad' : 'warn', '', 'بطارية الجهاز ' + e.battery.level + '% بدون شاحن');
+  if (s && !e.down) {
+    if (s.wa === 'link') add('bad', 'wa', 'واتساب يحتاج ربط من الجوال'); else if (s.wa === 'lost') add('bad', 'wa', 'واتساب انفصل'); else if (s.wa !== 'ready') add('warn', 'wa', 'واتساب يجهّز');
+    if (s.maaiError) add('bad', '', 'الاتصال بمعي مقطوع'); else if (!s.maaiAt || t - s.maaiAt > late) add('warn', '', 'معي متأخر بالرد');
+    if (s.queue >= 10) add('warn', 'wa', s.queue + ' رسالة تنتظر الإرسال');
+    var bg = s.budget;
+    if (bg && bg.paused) add('bad', 'wa', 'حد واتساب الذكي موقوف' + (bg.needsApproval ? ' · يحتاج موافقتك في معي' : '')); else if (bg && bg.max && bg.spent >= bg.first) add('warn', 'wa', 'صرف واتساب الذكي وصل حد التنبيه');
+    var d = s.device || {};
+    if (pct(d.disk) >= 90) add(d.disk >= 96 ? 'bad' : 'warn', '', 'قرص الجهاز ممتلئ ' + d.disk + '%');
+    if (pct(d.mem) >= 93) add('warn', '', 'ذاكرة الجهاز ممتلئة ' + d.mem + '%');
+    var b = s.board;
+    if (b && s.boardAt && t - s.boardAt <= late) {
+      ((b.health && b.health.checks) || []).forEach(function (c) { if (c.status === 'fail' || c.status === 'warn') add(c.status === 'fail' ? 'bad' : 'warn', '', 'معي · ' + c.name); });
+      (b.markets || []).forEach(function (m) {
+        var a = m.agents || {};
+        if (a.halted) add('bad', m.id, 'وكلاء ' + m.name + ' موقوفين');
+        else if ((a.main || []).some(function (x) { return x.failed; })) add('warn', m.id, m.name + ' · وكيل تعثّر');
+      });
+      if (b.site && b.site.configured && !b.site.ok) add('warn', '', 'موقعك الثاني ما رد');
+    } else if (!s.maaiError && s.startedAt && t - s.startedAt > 90000) add('warn', '', 'ما وصل تحديث السوق من معي');
+  }
+  return out.filter(function (x) { return x.tone === 'bad'; }).concat(out.filter(function (x) { return x.tone !== 'bad'; }));
+}
+/* ALERTS-END */
+var power = null, alertKey = '', redKeys = {}, lastBeep = 0, audio = null, sound = true;
+try { sound = localStorage.getItem('panel-sound') !== 'off'; } catch (e) {}
+/* Browsers allow sound only after a press: the first press anywhere (the freeze button, the PIN) opens it. */
+addEventListener('pointerdown', function () { try { audio = audio || new (window.AudioContext || window.webkitAudioContext)(); if (audio.state === 'suspended') audio.resume(); } catch (e) {} });
+function beep() {
+  if (!sound || !audio || audio.state !== 'running') return; lastBeep = Date.now();
+  [[880, 0], [660, .22], [880, .44]].forEach(function (n) { var o = audio.createOscillator(), g = audio.createGain(), at = audio.currentTime + n[1]; o.frequency.value = n[0]; g.gain.setValueAtTime(.0001, at); g.gain.exponentialRampToValueAtTime(.25, at + .02); g.gain.exponentialRampToValueAtTime(.0001, at + .2); o.connect(g); g.connect(audio.destination); o.start(at); o.stop(at + .22); });
+}
+function drawBell() { var b = $('bell'); b.textContent = sound ? '🔔' : '🔕'; b.setAttribute('aria-pressed', sound); }
+$('bell').onclick = function () { sound = !sound; try { localStorage.setItem('panel-sound', sound ? 'on' : 'off'); } catch (e) {} drawBell(); if (sound) setTimeout(beep, 50); };
+drawBell();
+function drawAlerts() {
+  var list = alertsOf(state, { now: Date.now(), down: down, online: navigator.onLine, battery: power }), tone = !list.length ? 'good' : list[0].tone, reds = {}, fresh = false;
+  list.forEach(function (a) { if (a.tone === 'bad') { reds[a.text] = 1; if (!redKeys[a.text]) fresh = true; } }); redKeys = reds;
+  /* A new red rings once, and a red left standing rings again every two minutes. */
+  if (fresh || (tone === 'bad' && Date.now() - lastBeep > 120000)) beep();
+  var frames = { wa: '' }; list.forEach(function (a) { if (a.who && frames[a.who] !== 'bad') frames[a.who] = a.tone; });
+  [['wa', waOrbit], ['sa', mk.sa], ['us', mk.us], ['crypto', mk.crypto]].forEach(function (x) { if (x[1]) x[1].frame.setAttribute('class', 'ob-frame ' + (frames[x[0]] || '')); });
+  var key = JSON.stringify(list) + (state ? 1 : 0); if (key === alertKey) return; alertKey = key;
+  $('alertbar').className = tone; document.title = (tone === 'bad' ? '🔴 ' : tone === 'warn' ? '🟡 ' : '') + 'مكتب معي';
+  $('al-head').textContent = !state && !down ? 'يقرأ الحالة…' : !list.length ? 'كل شي سليم' : list[0].text;
+  var box = $('al-list'); box.textContent = ''; list.slice(1, 4).forEach(function (a) { tag('span', 'al-chip', (a.tone === 'bad' ? '● ' : '') + a.text, box); });
+  if (list.length > 4) tag('span', 'al-chip', '+' + (list.length - 4), box);
+}
+
+/* ---------- The wall: what a room watches, beside the pictures (frozen only) ---------- */
+var WX = { 0: ['☀️', 'صحو'], 1: ['🌤️', 'صحو غالبًا'], 2: ['⛅', 'غائم جزئيًا'], 3: ['☁️', 'غائم'], 45: ['🌫️', 'ضباب'], 48: ['🌫️', 'ضباب'], 51: ['🌦️', 'رذاذ'], 53: ['🌦️', 'رذاذ'], 55: ['🌦️', 'رذاذ'], 61: ['🌧️', 'مطر خفيف'], 63: ['🌧️', 'مطر'], 65: ['🌧️', 'مطر غزير'], 71: ['🌨️', 'ثلج'], 73: ['🌨️', 'ثلج'], 75: ['🌨️', 'ثلج'], 80: ['🌦️', 'زخات'], 81: ['🌧️', 'زخات'], 82: ['⛈️', 'زخات قوية'], 95: ['⛈️', 'عواصف رعدية'], 96: ['⛈️', 'عواصف وبَرَد'], 99: ['⛈️', 'عواصف وبَرَد'] };
+var wallKey = '';
+function meter(box, name, v, tone) { if (typeof v !== 'number') return; var r = tag('div', 'gauge ' + (tone !== undefined ? tone : v >= 92 ? 'bad' : v >= 80 ? 'warn' : ''), null, box); tag('span', '', name, r); tag('u', '', null, tag('i', '', null, r)).style.width = Math.max(2, Math.min(100, v)) + '%'; tag('b', '', v + '%', r); }
+function drawWall() {
+  var s = state, root = $('wall'); if (!locked || !s) return;
+  var b = s.board, d = s.device || {}, key = JSON.stringify([b && b.at, d, power, navigator.onLine, Math.floor(Date.now() / 60000)]); if (key === wallKey) return; wallKey = key; root.textContent = '';
+  var c = tag('div', 'card', null, root), h = tag('h2', '', 'الأسواق', c);
+  markets().forEach(function (m) {
+    var r = tag('div', 'wrow', null, c), i = m.index, up = i && i.changePct >= 0; tag('span', 'led ' + (m.open ? 'good' : ''), null, r);
+    var n = tag('span', '', DESK[m.id] || m.name, r); tag('small', '', m.open ? ' · مفتوح' : ' · يفتح بعد ' + until(m.minutesToChange), n);
+    if (i && typeof i.changePct === 'number') tag('b', up ? 'up' : 'down', '\u2066' + (up ? '+' : '') + i.changePct.toFixed(2) + '%\u2069', r); else tag('b', 'dim', '—', r);
+  });
+  if (!markets().length) tag('div', 'dim', 'ينتظر معي…', c);
+  c = tag('div', 'card', null, root); tag('h2', '', 'هذا الجهاز', c);
+  if (power) meter(c, power.charging ? 'البطارية ⚡' : 'البطارية', power.level, power.charging || power.level > 40 ? '' : power.level <= 20 ? 'bad' : 'warn');
+  var r = tag('div', 'wrow', null, c); tag('span', 'led ' + (navigator.onLine ? 'good' : 'bad'), null, r); tag('span', '', 'الشبكة', r); tag('b', '', navigator.onLine ? 'متصلة' : 'مقطوعة', r);
+  meter(c, 'المعالج', d.cpu); meter(c, 'الذاكرة', d.mem); meter(c, 'القرص', d.disk);
+  if (b && b.health) {
+    c = tag('div', 'card', null, root); h = tag('h2', '', 'صحة معي', c); tag('span', b.health.status === 'ok' ? 'up' : 'down', b.health.status === 'ok' ? 'سليم' : b.health.status === 'warn' ? 'تنبيه' : 'مشكلة', h);
+    var g = tag('div', 'dots', null, c), rank = { fail: 0, warn: 1, ok: 2, off: 3 };
+    b.health.checks.filter(function (x) { return x.status !== 'off'; }).sort(function (x, y) { return rank[x.status] - rank[y.status]; }).forEach(function (x) { var e = tag('span', '', null, g); tag('i', 'led ' + LEVEL[x.status], null, e); e.append(x.name); });
+  }
+  if (b && b.site && b.site.configured && b.site.ok && b.site.groups.length) {
+    c = tag('div', 'card', null, root); tag('h2', '', 'موقعك الثاني · ٧ أيام', c);
+    b.site.groups[0].tiles.slice(0, 4).forEach(function (t) { var r = tag('div', 'wrow', null, c); tag('span', '', null, r); tag('span', '', t.name || 'القيمة', r); tag('b', '', String(t.value), r); });
+  }
+}
+
 /* ---------- Tiles, status and chart ---------- */
 var shownCounts = {};
 function show(s) {
@@ -928,7 +1061,8 @@ function show(s) {
   var lb = $('linkbanner');
   if (s.wa === 'link') {
     lb.textContent = '';
-    lb.append(locked ? 'واتساب يحتاج ربط: افتح الشاشة بالرقم السري.' : s.code ? 'اربط واتساب: في الجوال ← الأجهزة المرتبطة ← ربط جهاز ← الربط برقم الهاتف، واكتب:' : 'اربط واتساب: امسح الرمز اللي في نافذة الطرفية من الجوال ← الأجهزة المرتبطة');
+    lb.append(locked ? 'واتساب يحتاج ربط: افتح الشاشة بالرقم السري.' : s.code ? 'اربط واتساب: في الجوال ← الأجهزة المرتبطة ← ربط جهاز ← الربط برقم الهاتف، واكتب:' : s.qr ? 'اربط واتساب: من الجوال ← الأجهزة المرتبطة ← ربط جهاز، وامسح هذا الرمز:' : 'اربط واتساب: امسح الرمز اللي في نافذة الطرفية من الجوال ← الأجهزة المرتبطة');
+    if (!s.code && s.qr && !locked) drawQr(s.qr, lb);
     if (s.code) { var cd = document.createElement('span'); cd.className = 'code'; cd.textContent = s.code.slice(0, 4) + '-' + s.code.slice(4); lb.append(cd); }
     lb.classList.add('show');
   } else lb.classList.remove('show');
@@ -1176,6 +1310,7 @@ function frozenState(state) {
     ...state,
     host: '',
     code: '',
+    qr: '',
     app: '',
     maaiError: state.maaiError ? 'error' : '',
     health: state.health && { at: state.health.at, state: state.health.state, items: [] },
@@ -1355,12 +1490,28 @@ function openPanel(address) {
   }
 }
 
+/** How loaded this computer is, in whole percents: processor since the last look, memory, and the bot's disk. */
+let cpuWas = null;
+function deviceHealth() {
+  const out = { cpu: null, mem: null, disk: null };
+  try {
+    const now = os.cpus().reduce((a, c) => ({ idle: a.idle + c.times.idle, all: a.all + c.times.user + c.times.nice + c.times.sys + c.times.idle + c.times.irq }), { idle: 0, all: 0 });
+    if (cpuWas && now.all - cpuWas.all > 500) out.cpu = Math.max(0, Math.min(100, Math.round(100 * (1 - (now.idle - cpuWas.idle) / (now.all - cpuWas.all)))));
+    if (!cpuWas || now.all - cpuWas.all > 500) cpuWas = { ...now, cpu: out.cpu ?? cpuWas?.cpu ?? null };
+    out.cpu ??= cpuWas.cpu;
+    out.mem = Math.round(100 * (1 - os.freemem() / os.totalmem()));
+    const disk = fs.statfsSync(HERE);
+    if (disk.blocks > 0) out.disk = Math.round(100 * (1 - disk.bavail / disk.blocks));
+  } catch {}
+  return out;
+}
+
 startPanel({
   extra: () => {
     try {
-      return { queue: queue.length, grok: grokModel, voice: voiceReport.state, restartable: Boolean(process.env.MAAI_LAUNCHER) };
+      return { queue: queue.length, grok: grokModel, voice: voiceReport.state, restartable: Boolean(process.env.MAAI_LAUNCHER), device: deviceHealth(), weather: panel.weather, qr: panel.qr };
     } catch {
-      return { queue: 0, grok: '', voice: '', restartable: Boolean(process.env.MAAI_LAUNCHER) };
+      return { queue: 0, grok: '', voice: '', restartable: Boolean(process.env.MAAI_LAUNCHER), device: deviceHealth(), weather: panel.weather, qr: panel.qr };
     }
   },
   sync: () => sync(),
@@ -1389,17 +1540,20 @@ function startWithWindows() {
   }
   if (!fs.existsSync(dir)) return;
   const cmd = (p) => p.replace(/%/g, '%%');
+  // Without a window the panel is the only screen, so the window stays when the panel is turned off.
+  const on = (v) => /^(on|yes|true|1)$/i.test(v ?? '');
+  const hidden = !on(process.env.SHOW_WINDOW) && !/^(off|no|false|0)$/i.test(process.env.PANEL_OPEN ?? '');
   const text = [
     '@echo off',
     'rem Starts the MAAI WhatsApp bot when you sign in to Windows. Made by the bot; set START_WITH_WINDOWS=off in its .env to stop it.',
     'chcp 65001 >nul',
     `cd /d "${cmd(HERE)}"`,
-    `start "MAAI bot" /min "${cmd(process.execPath)}" "${cmd(path.join(HERE, 'bot.mjs'))}"`,
+    `start "MAAI bot" /min "${cmd(process.execPath)}" "${cmd(path.join(HERE, 'bot.mjs'))}"${hidden ? ' --hidden' : ''}`,
     '',
   ].join('\r\n');
   if (fs.existsSync(file) && fs.readFileSync(file, 'utf8') === text) return;
   fs.writeFileSync(file, text);
-  log('✓ From now on the bot starts by itself when you sign in to Windows (minimised window "MAAI bot").');
+  log(`✓ From now on the bot starts by itself when you sign in to Windows (${hidden ? 'with no window: the panel is its screen' : 'minimised window "MAAI bot"'}).`);
 }
 try {
   startWithWindows();
@@ -1669,7 +1823,10 @@ let qrTold = false;
 wa.on('qr', (qr) => {
   panel.wa = 'link';
   console.log('\nOpen WhatsApp on the phone → Linked devices → Link a device, and scan this:\n');
-  qrcode.generate(qr, { small: true });
+  qrcode.generate(qr, { small: true }, (text) => {
+    panel.qr = text;
+    console.log(text);
+  });
   console.log('Tip: put MY_PHONE=9665XXXXXXXX in .env and MAAI shows you a code to type instead of scanning.\n');
   if (!qrTold) void tellLink({ qr: true });
   qrTold = true;
@@ -1677,6 +1834,7 @@ wa.on('qr', (qr) => {
 wa.on('code', (code) => {
   panel.wa = 'link';
   panel.code = code;
+  panel.qr = '';
   const shown = `${code.slice(0, 4)}-${code.slice(4)}`;
   console.log(`\nWhatsApp needs linking. On the phone: WhatsApp → Linked devices → Link a device → Link with phone number instead, and type:\n\n    ${shown}\n\n(also shown in MAAI; a new code comes every 3 minutes)\n`);
   void tellLink({ code });
@@ -1684,6 +1842,7 @@ wa.on('code', (code) => {
 wa.on('authenticated', () => {
   panel.wa = 'linked';
   panel.code = '';
+  panel.qr = '';
   log('WhatsApp linked.');
 });
 // A lost link is not the end: the watcher starts the bot again in 30 seconds, and if WhatsApp was signed out
@@ -2716,6 +2875,24 @@ async function readBoard() {
     // The panel shows how old its picture is.
   }
 }
+/**
+ * Today's weather for the wall, from open-meteo.com (free, no key; it is sent the coordinates and nothing else).
+ * WEATHER=latitude,longitude,name in .env picks the place (Riyadh unless set); WEATHER=off leaves it out.
+ */
+const WEATHER = (process.env.WEATHER || '24.71,46.68,الرياض').split(',').map((x) => x.trim());
+async function readWeather() {
+  const [lat, lon] = [Number(WEATHER[0]), Number(WEATHER[1])];
+  if (WEATHER.length < 2 || !Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) return;
+  try {
+    const res = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,weather_code,wind_speed_10m&daily=temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=1`, { signal: AbortSignal.timeout(15_000) });
+    if (!res.ok) return;
+    const data = await res.json();
+    const n = (v) => (typeof v === 'number' && Number.isFinite(v) ? Math.round(v) : null);
+    panel.weather = { at: Date.now(), city: (WEATHER[2] || '').slice(0, 30), temp: n(data.current?.temperature_2m), code: n(data.current?.weather_code), wind: n(data.current?.wind_speed_10m), max: n(data.daily?.temperature_2m_max?.[0]), min: n(data.daily?.temperature_2m_min?.[0]) };
+  } catch {}
+}
+setTimeout(() => void readWeather(), 6_000).unref();
+setInterval(() => void readWeather(), 30 * 60_000).unref();
 setTimeout(() => void readBoard(), 4_000).unref();
 setInterval(() => void readBoard(), 20_000).unref();
 
@@ -2787,6 +2964,7 @@ let started = false;
 wa.on('ready', async () => {
   panel.wa = 'ready';
   panel.code = '';
+  panel.qr = '';
   if (started) return log('WhatsApp ready again (WhatsApp Web reloaded). Still listening.');
   started = true;
   log('WhatsApp ready. Reading recent chats…');
