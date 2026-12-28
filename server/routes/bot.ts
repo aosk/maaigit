@@ -11,6 +11,7 @@ import { state } from '../store.js';
 import { beingAnswered } from '../intake.js';
 import { budgetStatus } from '../wa-budget.js';
 import { board } from '../board.js';
+import { tellBotAlert } from '../bot-alert.js';
 import { bearerGuard } from './bearer.js';
 import { wrap } from './http.js';
 
@@ -162,6 +163,14 @@ deviceApi.get('/status', (_req, res) => {
   const { lastSync, waiting } = botStatus();
   res.json({ ok: true, lastSync, waiting, maxBatch: MAX_BATCH });
 });
+
+/** The bot's panel has something to tell the user (its screen changed colour, errors, wrong PINs): to the alert number. */
+deviceApi.post('/alert', wrap(async (req, res) => {
+  seen();
+  const sent = await tellBotAlert(req.body);
+  if (sent === 'refused') throw new BotInputError('Send { kind: "pin" | "errors" | "status", … }.');
+  res.json({ sent });
+}));
 
 /** For the bot's own screen: the markets, the other site and MAAI's health (see board.ts for what is left out). */
 deviceApi.get(

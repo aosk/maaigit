@@ -68,7 +68,7 @@ const XAI_BASE = (process.env.XAI_BASE_URL || 'https://api.x.ai/v1').replace(/\/
 const SYNC_MS = Math.max(5, Number(process.env.SYNC_MINUTES) || 60) * 60_000;
 const DEVICE = 'WhatsApp bot';
 /** Shown in MAAI's server log, so it is clear which copy of the bot is running. */
-const VERSION = '2026-12-28b';
+const VERSION = '2026-12-28c';
 if (!/^https:\/\//.test(BASE) && !/^http:\/\/localhost(:\d+)?\//.test(BASE)) {
   const found = fs.readdirSync(HERE).filter((f) => f.startsWith('.env'));
   const where = !envUsed
@@ -179,6 +179,8 @@ const panel = {
   /** Today's weather for the wall, and the linking picture when WhatsApp asks to be scanned. */
   weather: null,
   qr: '',
+  /** The battery, as the open panel last said it. */
+  power: null,
 };
 /** Keeps what MAAI says about the WhatsApp AI limit (only plain numbers and flags). */
 function keepBudget(b) {
@@ -817,7 +819,7 @@ function drawStrip() {
 function drawNet() { var c = navigator.connection, on = navigator.onLine; $('l-net').className = 'led ' + (on ? 'good' : 'bad'); $('v-net').textContent = on ? 'متصلة' : 'مقطوعة'; $('p-net').title = on && c && c.downlink ? 'السرعة التقريبية ' + c.downlink + ' Mb' : ''; if (typeof alertKey === 'string') { drawAlerts(); drawWall(); } }
 addEventListener('online', drawNet); addEventListener('offline', drawNet); if (navigator.connection && navigator.connection.addEventListener) navigator.connection.addEventListener('change', drawNet); drawNet();
 if (navigator.getBattery) navigator.getBattery().then(function (b) {
-  function draw() { var p = Math.round(b.level * 100); $('p-bat').hidden = false; $('l-bat').className = 'led ' + (b.charging ? 'good' : p <= 20 ? 'bad' : p <= 40 ? 'warn' : 'good'); $('v-bat').textContent = '\u2066' + p + '%\u2069' + (b.charging ? ' ⚡' : ''); $('p-bat').title = b.charging ? 'على الشاحن' : 'بدون شاحن'; power = { level: p, charging: b.charging }; drawAlerts(); drawWall(); }
+  function draw() { var p = Math.round(b.level * 100); $('p-bat').hidden = false; $('l-bat').className = 'led ' + (b.charging ? 'good' : p <= 20 ? 'bad' : p <= 40 ? 'warn' : 'good'); $('v-bat').textContent = '\u2066' + p + '%\u2069' + (b.charging ? ' ⚡' : ''); $('p-bat').title = b.charging ? 'على الشاحن' : 'بدون شاحن'; power = { level: p, charging: b.charging }; drawAlerts(); drawWall(); call('/api/power?level=' + p + '&charging=' + (b.charging ? 1 : 0), { method: 'POST' }).catch(function () {}); }
   b.addEventListener('levelchange', draw); b.addEventListener('chargingchange', draw); draw();
 }, function () {});
 function clock() { $('now').textContent = new Date().toLocaleTimeString('ar-SA-u-nu-latn', { hour: 'numeric', minute: '2-digit' }); }
@@ -940,38 +942,8 @@ function drawQr(text, box) {
   box.append(c);
 }
 /* ---------- Alerts: one colour for the whole place ---------- */
-/* ALERTS-START (server/device-bot-lock.test.ts runs this block on its own) */
-/* What needs a look, red before yellow: { tone, who, text }. who is the picture it frames (wa, sa, us, crypto), or '' for the computer and MAAI. */
-function alertsOf(s, e) {
-  var out = [], t = e.now, late = 3 * 60000;
-  function add(tone, who, text) { out.push({ tone: tone, who: who, text: text }); }
-  function pct(v) { return typeof v === 'number' ? v : -1; }
-  if (e.down) add('bad', 'wa', 'البوت متوقف');
-  if (!e.online) add('bad', '', 'شبكة الجهاز مقطوعة');
-  if (e.battery && !e.battery.charging && e.battery.level <= 40) add(e.battery.level <= 20 ? 'bad' : 'warn', '', 'بطارية الجهاز ' + e.battery.level + '% بدون شاحن');
-  if (s && !e.down) {
-    if (s.wa === 'link') add('bad', 'wa', 'واتساب يحتاج ربط من الجوال'); else if (s.wa === 'lost') add('bad', 'wa', 'واتساب انفصل'); else if (s.wa !== 'ready') add('warn', 'wa', 'واتساب يجهّز');
-    if (s.maaiError) add('bad', '', 'الاتصال بمعي مقطوع'); else if (!s.maaiAt || t - s.maaiAt > late) add('warn', '', 'معي متأخر بالرد');
-    if (s.queue >= 10) add('warn', 'wa', s.queue + ' رسالة تنتظر الإرسال');
-    var bg = s.budget;
-    if (bg && bg.paused) add('bad', 'wa', 'حد واتساب الذكي موقوف' + (bg.needsApproval ? ' · يحتاج موافقتك في معي' : '')); else if (bg && bg.max && bg.spent >= bg.first) add('warn', 'wa', 'صرف واتساب الذكي وصل حد التنبيه');
-    var d = s.device || {};
-    if (pct(d.disk) >= 90) add(d.disk >= 96 ? 'bad' : 'warn', '', 'قرص الجهاز ممتلئ ' + d.disk + '%');
-    if (pct(d.mem) >= 93) add('warn', '', 'ذاكرة الجهاز ممتلئة ' + d.mem + '%');
-    var b = s.board;
-    if (b && s.boardAt && t - s.boardAt <= late) {
-      ((b.health && b.health.checks) || []).forEach(function (c) { if (c.status === 'fail' || c.status === 'warn') add(c.status === 'fail' ? 'bad' : 'warn', '', 'معي · ' + c.name); });
-      (b.markets || []).forEach(function (m) {
-        var a = m.agents || {};
-        if (a.halted) add('bad', m.id, 'وكلاء ' + m.name + ' موقوفين');
-        else if ((a.main || []).some(function (x) { return x.failed; })) add('warn', m.id, m.name + ' · وكيل تعثّر');
-      });
-      if (b.site && b.site.configured && !b.site.ok) add('warn', '', 'موقعك الثاني ما رد');
-    } else if (!s.maaiError && s.startedAt && t - s.startedAt > 90000) add('warn', '', 'ما وصل تحديث السوق من معي');
-  }
-  return out.filter(function (x) { return x.tone === 'bad'; }).concat(out.filter(function (x) { return x.tone !== 'bad'; }));
-}
-/* ALERTS-END */
+/* What needs a look: the bot's own alertsOf (it decides the messages to the alert number with the same rules). */
+__ALERTS_FN__;
 var power = null, alertKey = '', redKeys = {}, lastBeep = 0, audio = null, sound = true;
 try { sound = localStorage.getItem('panel-sound') !== 'off'; } catch (e) {}
 /* Browsers allow sound only after a press: the first press anywhere (the freeze button, the PIN) opens it. */
@@ -1267,6 +1239,7 @@ function createScreenLock(io) {
   const BAD = 'الرقم السري من ٤ إلى ٨ أرقام.';
   return {
     locked: () => s.locked,
+    wrong: () => s.wrong,
     hasPin: () => Boolean(s.hash),
     /** Freezes. The first time it needs the PIN to keep; after that none (freezing takes nothing away). */
     lock(pin) {
@@ -1320,8 +1293,80 @@ function frozenState(state) {
 }
 // LOCK-END
 
+// ALERTS-START (server/device-bot-lock.test.ts runs this block on its own; alertsOf is also handed to the page as it is written, so it keeps to plain old JavaScript and uses nothing outside itself)
+/**
+ * What needs a look, red before yellow: { id, tone, who, text }. who is the picture it frames on the panel (wa, sa,
+ * us, crypto), or '' for the computer and MAAI.
+ */
+function alertsOf(s, e) {
+  var out = [], t = e.now, late = 3 * 60000;
+  function add(id, tone, who, text) { out.push({ id: id, tone: tone, who: who, text: text }); }
+  function pct(v) { return typeof v === 'number' ? v : -1; }
+  if (e.down) add('down', 'bad', 'wa', 'البوت متوقف');
+  if (!e.online) add('net', 'bad', '', 'شبكة الجهاز مقطوعة');
+  if (e.battery && !e.battery.charging && e.battery.level <= 40) add('battery', e.battery.level <= 20 ? 'bad' : 'warn', '', 'بطارية الجهاز ' + e.battery.level + '% بدون شاحن');
+  if (s && !e.down) {
+    if (s.wa === 'link') add('wa', 'bad', 'wa', 'واتساب يحتاج ربط من الجوال'); else if (s.wa === 'lost') add('wa', 'bad', 'wa', 'واتساب انفصل'); else if (s.wa !== 'ready') add('wa', 'warn', 'wa', 'واتساب يجهّز');
+    if (s.maaiError) add('maai', 'bad', '', 'الاتصال بمعي مقطوع'); else if (!s.maaiAt || t - s.maaiAt > late) add('maai', 'warn', '', 'معي متأخر بالرد');
+    if (s.queue >= 10) add('queue', 'warn', 'wa', s.queue + ' رسالة تنتظر الإرسال');
+    var bg = s.budget;
+    if (bg && bg.paused) add('budget', 'bad', 'wa', 'حد واتساب الذكي موقوف' + (bg.needsApproval ? ' · يحتاج موافقتك في معي' : '')); else if (bg && bg.max && bg.spent >= bg.first) add('budget', 'warn', 'wa', 'صرف واتساب الذكي وصل حد التنبيه');
+    var d = s.device || {};
+    if (pct(d.disk) >= 90) add('disk', d.disk >= 96 ? 'bad' : 'warn', '', 'قرص الجهاز ممتلئ ' + d.disk + '%');
+    if (pct(d.mem) >= 93) add('mem', 'warn', '', 'ذاكرة الجهاز ممتلئة ' + d.mem + '%');
+    var b = s.board;
+    if (b && s.boardAt && t - s.boardAt <= late) {
+      ((b.health && b.health.checks) || []).forEach(function (c) { if (c.status === 'fail' || c.status === 'warn') add('check:' + c.id, c.status === 'fail' ? 'bad' : 'warn', '', 'معي · ' + c.name); });
+      (b.markets || []).forEach(function (m) {
+        var a = m.agents || {};
+        if (a.halted) add('desk:' + m.id, 'bad', m.id, 'وكلاء ' + m.name + ' موقوفين');
+        else if ((a.main || []).some(function (x) { return x.failed; })) add('desk:' + m.id, 'warn', m.id, m.name + ' · وكيل تعثّر');
+      });
+      if (b.site && b.site.configured && !b.site.ok) add('site', 'warn', '', 'موقعك الثاني ما رد');
+    } else if (!s.maaiError && s.startedAt && t - s.startedAt > 90000) add('board', 'warn', '', 'ما وصل تحديث السوق من معي');
+  }
+  return out.filter(function (x) { return x.tone === 'bad'; }).concat(out.filter(function (x) { return x.tone !== 'bad'; }));
+}
+
+/**
+ * Decides which of those are worth a WhatsApp message to the user. A thing must stay wrong for a minute and a half
+ * (a restart or an update passes by itself), is told once, and messages keep ten minutes apart. When all is well
+ * again after a message, that is said once too. The limit on the WhatsApp AI is left out: MAAI tells that itself.
+ */
+function createAlertWatch(opts) {
+  const hold = opts?.hold ?? 90_000;
+  const gap = opts?.gap ?? 10 * 60_000;
+  const since = new Map();
+  const told = new Set();
+  let sentAt = -Infinity;
+  let calmAt = 0;
+  return (list, now) => {
+    const live = list.filter((a) => a.id !== 'budget');
+    for (const id of [...since.keys()]) if (!live.some((a) => a.id === id)) since.delete(id);
+    for (const a of live) if (!since.has(a.id)) since.set(a.id, now);
+    if (live.length) calmAt = 0;
+    else calmAt ||= now;
+    if (now - sentAt < gap) return null;
+    if (!live.length) {
+      if (!told.size || now - calmAt < hold) return null;
+      told.clear();
+      sentAt = now;
+      return { kind: 'status', tone: 'good', items: [] };
+    }
+    const due = live.filter((a) => now - since.get(a.id) >= hold && !told.has(`${a.id}:${a.tone}`));
+    if (!due.length) return null;
+    for (const a of due) told.add(`${a.id}:${a.tone}`);
+    sentAt = now;
+    return { kind: 'status', tone: due.some((a) => a.tone === 'bad') ? 'bad' : 'warn', items: due.slice(0, 6).map((a) => a.text) };
+  };
+}
+
+/** Wrong PINs worth telling: the third in a row ("more than two"), then every fifth. */
+const pinAlertDue = (wrong) => wrong === 3 || (wrong > 3 && wrong % 5 === 0);
+// ALERTS-END
+
 function panelPage(token) {
-  return PANEL_PAGE.replace('__PANEL_TOKEN__', JSON.stringify(token)).replace('__PANEL_KEEP__', String(PANEL_KEEP));
+  return PANEL_PAGE.replace('__ALERTS_FN__', () => alertsOf.toString()).replace('__PANEL_TOKEN__', JSON.stringify(token)).replace('__PANEL_KEEP__', String(PANEL_KEEP));
 }
 
 /** What the page shows. `extra` gives what is known only further down (the queue, Grok, whether it can restart). */
@@ -1402,6 +1447,12 @@ function startPanel(actions) {
       return send(200, 'application/json', JSON.stringify(screenLock.locked() ? frozenState(all) : all));
     }
     // The screen's own lock. The PIN comes in the body; an answer that is not empty says why not.
+    // The page knows the battery and the bot does not: it says so here (also while frozen), for the alerts.
+    if (req.method === 'POST' && url.pathname === '/api/power') {
+      const level = Number(url.searchParams.get('level'));
+      if (Number.isInteger(level) && level >= 0 && level <= 100) panel.power = { level, charging: url.searchParams.get('charging') === '1', at: Date.now() };
+      return send(200, 'application/json', '{"ok":true}');
+    }
     const pinned = { '/api/lock': (b) => screenLock.lock(b.pin), '/api/unlock': (b) => screenLock.unlock(b.pin), '/api/pin': (b) => screenLock.change(b.old, b.pin) }[req.method === 'POST' ? url.pathname : ''];
     if (pinned) {
       let text = '';
@@ -1416,6 +1467,8 @@ function startPanel(actions) {
         } catch {}
         const was = screenLock.locked();
         const no = pinned(body);
+        // More than two wrong PINs in a row: the user is told on WhatsApp.
+        if (no && url.pathname !== '/api/lock' && pinAlertDue(screenLock.wrong())) actions.alert?.({ kind: 'pin', count: screenLock.wrong() });
         if (!no && was !== screenLock.locked()) log(was ? 'The panel was opened with its PIN.' : 'The panel is frozen: it opens with its PIN.');
         send(no ? 400 : 200, no ? 'text/plain; charset=utf-8' : 'application/json', no || '{"ok":true}');
       });
@@ -1490,6 +1543,44 @@ function openPanel(address) {
   }
 }
 
+// ---------- Telling the user on WhatsApp (their alert number in MAAI) ----------
+
+/**
+ * The bot sends MAAI the facts and MAAI writes the message to the alert number (Settings → My teams), through this
+ * same bot; when WhatsApp here is down MAAI tells the phones instead. ALERTS=off in .env stops all of it.
+ */
+function tellOwner(body) {
+  if (/^(off|no|false|0)$/i.test(process.env.ALERTS ?? '')) return;
+  // A failure here is said plainly, never as an error: an error would ask for another alert.
+  askMaai('POST', '/alert', { ...body, wa: panel.wa === 'ready' }).then(
+    (r) => log(`Told you on ${r.sent === 'whatsapp' ? 'WhatsApp' : r.sent === 'push' ? 'your phone' : 'nothing (MAAI held it back)'}: ${body.kind}${body.tone ? ` ${body.tone}` : ''}.`),
+    (error) => log(`Could not pass an alert to MAAI (${why(error)}).`),
+  );
+}
+const alertWatch = createAlertWatch();
+/** Errors in the log since the last message: gathered for a minute, then at most one message in a quarter of an hour. */
+const errorsSeen = { n: panel.next, count: 0, last: '', firstAt: 0, sentAt: 0 };
+setInterval(() => {
+  try {
+    const now = Date.now();
+    const power = panel.power && now - panel.power.at < 10 * 60_000 ? panel.power : null;
+    const state = { wa: panel.wa, maaiAt: panel.maaiAt, maaiError: panel.maaiError, startedAt: panel.startedAt, queue: queue.length, budget: panel.budget, device: deviceHealth(), board: panel.board, boardAt: panel.boardAt };
+    const status = alertWatch(alertsOf(state, { now, down: false, online: true, battery: power }), now);
+    if (status) tellOwner(status);
+    for (const l of panel.lines) {
+      if (l.n < errorsSeen.n || l.level !== 'error') continue;
+      errorsSeen.count++;
+      errorsSeen.last = l.text.trim().slice(0, 200);
+      errorsSeen.firstAt ||= now;
+    }
+    errorsSeen.n = panel.next;
+    if (errorsSeen.count && now - errorsSeen.firstAt >= 60_000 && now - errorsSeen.sentAt >= 15 * 60_000) {
+      tellOwner({ kind: 'errors', count: errorsSeen.count, last: errorsSeen.last });
+      Object.assign(errorsSeen, { count: 0, last: '', firstAt: 0, sentAt: now });
+    }
+  } catch {}
+}, 30_000).unref();
+
 /** How loaded this computer is, in whole percents: processor since the last look, memory, and the bot's disk. */
 let cpuWas = null;
 function deviceHealth() {
@@ -1516,6 +1607,7 @@ startPanel({
   },
   sync: () => sync(),
   health: () => checkHealth(),
+  alert: (body) => tellOwner(body),
   restart: async () => {
     await whenIdle();
     await closeWhatsApp();

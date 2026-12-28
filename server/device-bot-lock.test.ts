@@ -154,9 +154,9 @@ describe('device bot: the panel’s own server, running', () => {
       openPanel: () => void reopened++,
       http, crypto, os, path, fs, panel, HERE: here, process: { env: { PANEL_PORT: String(port), MAAI_LAUNCHER: '1' } }, log: () => {}, why: String, writePrivate: (f: string, d: string) => fs.writeFileSync(f, d),
       openPanelOnce: () => {}, PANEL_PAGE: 'var TOKEN = __PANEL_TOKEN__;', PANEL_KEEP: 800, VERSION: 'v', BASE: 'https://maai.example/bot/v1', LOGO_SVG: '', PANEL_MANIFEST: '', ICON_192: '', ICON_512: '',
-    }) as (actions: Record<string, () => unknown>) => void;
+    }) as (actions: Record<string, (b: { kind: string; count: number }) => unknown>) => void;
     expect(reopened).toBe(0);
-    start({ extra: () => ({ queue: 0 }), sync: () => void calls.push('sync'), health: async () => (calls.push('health'), {}), restart: async () => void calls.push('restart') });
+    start({ extra: () => ({ queue: 0 }), sync: () => void calls.push('sync'), health: async () => (calls.push('health'), {}), restart: async () => void calls.push('restart'), alert: (b: { kind: string; count: number }) => void calls.push(`alert:${b.kind}:${b.count}`) });
     const ask = async (method: string, route: string, body?: unknown, token?: string) => {
       for (let i = 0; ; i++) {
         try {
@@ -181,6 +181,14 @@ describe('device bot: the panel’s own server, running', () => {
     expect(calls).toEqual([]);
     expect((await ask('POST', '/api/unlock', { pin: '0000' }, token)).status).toBe(400);
     expect((await ask('POST', '/api/unlock', 'x'.repeat(500), token)).status).not.toBe(200);
+    // The third wrong PIN in a row is the one that tells the user; the battery can be said while frozen.
+    expect((await ask('POST', '/api/unlock', { pin: '0000' }, token)).status).toBe(400);
+    expect(calls).toEqual([]);
+    expect((await ask('POST', '/api/unlock', { pin: '0000' }, token)).status).toBe(400);
+    expect(calls).toEqual(['alert:pin:3']);
+    calls.length = 0;
+    expect((await ask('POST', '/api/power?level=37&charging=0', undefined, token)).status).toBe(200);
+    expect((await ask('POST', '/api/power?level=37', undefined)).status).toBe(403);
     expect((await ask('POST', '/api/unlock', { pin: '4821' }, token)).status).toBe(200);
     expect((await ask('POST', '/api/sync', undefined, token)).status).toBe(200);
     expect(calls).toEqual(['sync']);
@@ -189,9 +197,14 @@ describe('device bot: the panel’s own server, running', () => {
 });
 
 // The panel's alerts are decided by one function inside the page: run from the block between the ALERTS markers.
-interface Alert { tone: 'bad' | 'warn'; who: string; text: string }
-const alertsBlock = /\/\* ALERTS-START[^\n]*\n([\s\S]*?)\/\* ALERTS-END \*\//.exec(source)?.[1] ?? '';
-const alertsOf = vm.runInNewContext(`${alertsBlock}\nalertsOf;`, {}) as (state: unknown, env: Record<string, unknown>) => Alert[];
+interface Alert { id: string; tone: 'bad' | 'warn'; who: string; text: string }
+const alertsBlock = /\/\/ ALERTS-START[^\n]*\n([\s\S]*?)\/\/ ALERTS-END/.exec(source)?.[1] ?? '';
+type Watch = (list: Alert[], now: number) => null | { kind: string; tone: string; items: string[] };
+const { alertsOf, createAlertWatch, pinAlertDue } = vm.runInNewContext(`${alertsBlock}\n({ alertsOf, createAlertWatch, pinAlertDue });`, {}) as {
+  alertsOf: (state: unknown, env: Record<string, unknown>) => Alert[];
+  createAlertWatch: (opts?: { hold?: number; gap?: number }) => Watch;
+  pinAlertDue: (wrong: number) => boolean;
+};
 
 describe('device bot: the colour of the screen', () => {
   const now = 10_000_000;
@@ -209,15 +222,15 @@ describe('device bot: the colour of the screen', () => {
   });
 
   it('turns red for what stops the work, and names the picture it belongs to', () => {
-    expect(alertsOf({ ...fine(), wa: 'lost' }, calm)).toEqual([{ tone: 'bad', who: 'wa', text: expect.stringContaining('انفصل') }]);
+    expect(alertsOf({ ...fine(), wa: 'lost' }, calm)).toEqual([{ id: 'wa', tone: 'bad', who: 'wa', text: expect.stringContaining('انفصل') }]);
     expect(alertsOf({ ...fine(), wa: 'link' }, calm)[0]).toMatchObject({ tone: 'bad', who: 'wa' });
     expect(alertsOf({ ...fine(), maaiError: 'MAAI 502' }, calm)[0]).toMatchObject({ tone: 'bad', who: '' });
     expect(alertsOf({ ...fine(), budget: { max: 30, first: 10, spent: 26, paused: true, needsApproval: true } }, calm)[0]).toMatchObject({ tone: 'bad', who: 'wa', text: expect.stringContaining('موافقتك') });
     const halted = { ...fine(), board: { ...fine().board, markets: [market('sa'), market('crypto', { halted: true })] } };
-    expect(alertsOf(halted, calm)).toEqual([{ tone: 'bad', who: 'crypto', text: expect.any(String) }]);
+    expect(alertsOf(halted, calm)).toEqual([{ id: 'desk:crypto', tone: 'bad', who: 'crypto', text: expect.any(String) }]);
     expect(alertsOf(fine(), { ...calm, online: false })[0]).toMatchObject({ tone: 'bad' });
     expect(alertsOf(fine(), { ...calm, battery: { level: 15, charging: false } })[0]).toMatchObject({ tone: 'bad' });
-    expect(alertsOf(null, { ...calm, down: true })).toEqual([{ tone: 'bad', who: 'wa', text: expect.any(String) }]);
+    expect(alertsOf(null, { ...calm, down: true })).toMatchObject([{ tone: 'bad', who: 'wa' }]);
   });
 
   it('turns yellow for what only needs a look', () => {
@@ -233,7 +246,7 @@ describe('device bot: the colour of the screen', () => {
     expect(tones(fine(), { ...calm, battery: { level: 5, charging: true } })).toEqual([]);
     expect(tones({ ...fine(), boardAt: now - 10 * 60_000 })).toEqual(['warn']);
     const failed = { ...fine(), board: { ...fine().board, markets: [market('sa', { main: [{ id: 'news', enabled: true, failed: true }] })] } };
-    expect(alertsOf(failed, calm)).toEqual([{ tone: 'warn', who: 'sa', text: expect.any(String) }]);
+    expect(alertsOf(failed, calm)).toMatchObject([{ tone: 'warn', who: 'sa' }]);
   });
 
   it('puts red before yellow, and names MAAI\'s failing checks', () => {
@@ -249,6 +262,61 @@ describe('device bot: the colour of the screen', () => {
     expect(out.device).toEqual({ cpu: 20, mem: 60, disk: 50 });
     expect(out.weather).toEqual({ temp: 20 });
     expect(alertsOf({ ...out, wa: 'lost' }, calm)[0]).toMatchObject({ tone: 'bad', who: 'wa' });
+  });
+});
+
+describe('device bot: what is worth a WhatsApp message', () => {
+  const M = 60_000;
+  const a = (id: string, tone: 'bad' | 'warn' = 'bad', text = id): Alert => ({ id, tone, who: '', text });
+
+  it('waits a minute and a half, so a restart or an update passes without a message', () => {
+    const watch = createAlertWatch();
+    expect(watch([a('maai')], 0)).toBeNull();
+    expect(watch([a('maai')], M)).toBeNull();
+    expect(watch([], 1.2 * M)).toBeNull();
+    expect(watch([], 20 * M)).toBeNull(); // nothing was told, so nothing to take back
+    expect(watch([a('maai')], 30 * M)).toBeNull();
+    expect(watch([a('maai')], 31.5 * M)).toEqual({ kind: 'status', tone: 'bad', items: ['maai'] });
+  });
+
+  it('tells a thing once, gathers what is due, and keeps messages ten minutes apart', () => {
+    const watch = createAlertWatch();
+    watch([a('wa'), a('queue', 'warn')], 0);
+    expect(watch([a('wa'), a('queue', 'warn')], 2 * M)).toEqual({ kind: 'status', tone: 'bad', items: ['wa', 'queue'] });
+    expect(watch([a('wa'), a('queue', 'warn'), a('disk', 'warn')], 3 * M)).toBeNull();
+    expect(watch([a('wa'), a('queue', 'warn'), a('disk', 'warn')], 8 * M)).toBeNull(); // due, but too soon after the last
+    expect(watch([a('wa'), a('queue', 'warn'), a('disk', 'warn')], 12 * M)).toEqual({ kind: 'status', tone: 'warn', items: ['disk'] });
+    expect(watch([a('wa'), a('queue', 'warn'), a('disk', 'warn')], 60 * M)).toBeNull();
+  });
+
+  it('says again when yellow turns red, and once when all is well again', () => {
+    const watch = createAlertWatch();
+    watch([a('battery', 'warn')], 0);
+    expect(watch([a('battery', 'warn')], 2 * M)?.tone).toBe('warn');
+    watch([a('battery', 'bad')], 3 * M);
+    expect(watch([a('battery', 'bad')], 13 * M)?.tone).toBe('bad');
+    expect(watch([], 14 * M)).toBeNull();
+    expect(watch([], 24 * M)).toEqual({ kind: 'status', tone: 'good', items: [] });
+    expect(watch([], 60 * M)).toBeNull();
+    watch([a('battery', 'warn')], 61 * M);
+    expect(watch([a('battery', 'warn')], 63 * M)?.tone).toBe('warn'); // a new time is told again
+  });
+
+  it('leaves the WhatsApp AI limit to MAAI, which tells it itself', () => {
+    const watch = createAlertWatch();
+    watch([a('budget')], 0);
+    expect(watch([a('budget')], 5 * M)).toBeNull();
+  });
+
+  it('tells of wrong PINs from the third in a row, then every fifth', () => {
+    expect([1, 2, 3, 4, 5, 6, 9, 10, 15].filter(pinAlertDue)).toEqual([3, 5, 10, 15]);
+    const { lock } = make();
+    lock.lock('4821');
+    lock.unlock('0000');
+    lock.unlock('0000');
+    expect((lock as unknown as { wrong(): number }).wrong()).toBe(2);
+    lock.unlock('0000');
+    expect(pinAlertDue((lock as unknown as { wrong(): number }).wrong())).toBe(true);
   });
 });
 
