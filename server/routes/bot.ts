@@ -10,6 +10,7 @@ import { takeOrder, voiceFailed } from '../remote.js';
 import { state } from '../store.js';
 import { beingAnswered } from '../intake.js';
 import { budgetStatus } from '../wa-budget.js';
+import { bearerGuard } from './bearer.js';
 
 /**
  * The device bot's own door, /bot/v1, outside /api: the bot has no browser session, so instead of the
@@ -18,48 +19,18 @@ import { budgetStatus } from '../wa-budget.js';
  */
 export const deviceApi = Router();
 
-const WINDOW_MS = 15 * 60_000;
-const MAX_FAILURES = 10;
 const MAX_REQUESTS = 120;
 
-const failures = new Map<string, { count: number; since: number }>();
-let requests = { count: 0, since: 0 };
+const { guard: deviceKey, reset: resetBotLimits } = bearerGuard({
+  hasKey: () => Boolean(state.bot.keyHash),
+  matches: keyMatches,
+  label: 'device key',
+  maxRequests: MAX_REQUESTS,
+  retryAfter: true,
+});
 
 /** Forgets the counters (tests only). */
-export function resetBotLimits(): void {
-  failures.clear();
-  requests = { count: 0, since: 0 };
-}
-
-function deviceKey(req: Request, res: Response, next: NextFunction) {
-  // No key made yet: the door does not exist.
-  if (!state.bot.keyHash) return res.status(404).json({ error: 'Not found' });
-  const now = Date.now();
-  const where = req.ip ?? 'unknown';
-  const failed = failures.get(where);
-  const given = /^Bearer\s+(\S{1,200})$/i.exec(req.get('authorization') ?? '')?.[1] ?? '';
-  // The right key is checked first and always works: wrong keys from the same address (a shared network, a proxy)
-  // must not lock the owner's own bot out.
-  if (!keyMatches(given)) {
-    if (failed && now - failed.since < WINDOW_MS && failed.count >= MAX_FAILURES) {
-      res.setHeader('Retry-After', String(Math.ceil((failed.since + WINDOW_MS - now) / 1000)));
-      return res.status(429).json({ error: 'Too many wrong keys. Try again later.' });
-    }
-    const fresh = !failed || now - failed.since >= WINDOW_MS;
-    // The list is kept small: addresses whose window has passed are forgotten.
-    if (failures.size >= 500) for (const [key, f] of failures) if (now - f.since >= WINDOW_MS) failures.delete(key);
-    if (failures.size >= 5000) failures.clear();
-    failures.set(where, { count: fresh ? 1 : failed.count + 1, since: fresh ? now : failed.since });
-    return res.status(401).json({ error: 'The device key is missing or wrong.' });
-  }
-  failures.delete(where);
-  if (now - requests.since >= 60_000) requests = { count: 0, since: now };
-  if (++requests.count > MAX_REQUESTS) {
-    res.setHeader('Retry-After', '60');
-    return res.status(429).json({ error: 'Too many requests. Slow down.' });
-  }
-  next();
-}
+export { resetBotLimits };
 
 const deviceName = (value: unknown) => (typeof value === 'string' ? value.replace(/[^\p{L}\p{N} ._-]/gu, '').trim().slice(0, 60) : '');
 
