@@ -30,12 +30,13 @@ export const READER_MODEL = 'claude-haiku-5-5';
  * server-side fallback), and when it cannot take a request MODEL answers that one instead.
  */
 export const REPLY_MODEL = 'claude-sonnet-5-5';
-const onReplyModel = (req: Request) => req.purpose === 'whatsapp' || req.purpose === 'justice-ask';
+type Cheaper = typeof READER_MODEL | typeof REPLY_MODEL;
 /**
- * A platform visitor's question carries the platform's whole text (about 125,000 tokens), and the answer is found in
- * it: READER_MODEL does that at about a quarter of REPLY_MODEL's cost, which answers only when it cannot (2026-12-24).
+ * The cheaper models asked before MODEL, in order. A platform visitor's question carries the platform's whole text
+ * (about 125,000 tokens), and the answer is found in it: READER_MODEL does that at about a quarter of REPLY_MODEL's
+ * cost, which answers only when it cannot (2026-12-24).
  */
-const readerFirst = (req: Request) => req.purpose === 'justice-ask';
+const cheaperFirst = (req: Request): Cheaper[] => (req.purpose === 'justice-ask' ? [READER_MODEL, REPLY_MODEL] : req.purpose === 'whatsapp' ? [REPLY_MODEL] : []);
 
 /** Present only when an API key is set; otherwise MAAI runs in demo mode. */
 // Every answer from Anthropic carries the key's current rate limits in its headers; keep the latest for the admin portal.
@@ -88,6 +89,12 @@ export const textOf = (content: Anthropic.Beta.Messages.BetaContentBlock[]) =>
  * these with the same 400 as a badly formed request, but no other model or tool would fare better.
  */
 const accountProblem = (error: unknown) => /credit balance|billing|purchase credits/i.test(apiErrorMessage(error));
+/** The request itself was turned down (not the account): badly formed for this model, or for the tools it carries. */
+const badlyFormed = (error: unknown) => error instanceof Anthropic.BadRequestError && !accountProblem(error);
+/** The model is unknown or the request does not suit it: another model may still answer. */
+const turnedDown = (error: unknown) => (error instanceof Anthropic.NotFoundError && !accountProblem(error)) || badlyFormed(error);
+/** Tells the health check that Claude failed, with the status it answered. */
+const reportFailure = (error: unknown) => failed('claude', `${error instanceof Anthropic.APIError ? `${error.status ?? 'network'}: ` : ''}${apiErrorMessage(error)}`);
 
 /** The web tools as the reader takes them: the current ones, or (when it turned those down) the plain earlier ones. */
 let readerTools: 'current' | 'basic' = 'current';
@@ -95,18 +102,18 @@ let readerTools: 'current' | 'basic' = 'current';
 let readerBackAt = 0;
 const BASIC_TOOL: Record<string, string> = { web_search_20260209: 'web_search_20250305', web_fetch_20260209: 'web_fetch_20250910' };
 
-function toolsFor(req: Request, reader: boolean) {
-  if (!reader || readerTools === 'current' || !req.tools) return req.tools;
+function toolsFor(req: Request, model: string) {
+  if (model !== READER_MODEL || readerTools === 'current' || !req.tools) return req.tools;
   return req.tools.map((t) => ('type' in t && t.type && BASIC_TOOL[t.type] ? ({ ...t, type: BASIC_TOOL[t.type] } as unknown as ServerTool) : t));
 }
 
-function params(req: Request, reader = false, model = reader ? READER_MODEL : onReplyModel(req) ? REPLY_MODEL : MODEL) {
+function params(req: Request, model: string) {
   return {
     model,
     max_tokens: req.maxTokens,
     system: req.system,
     messages: req.messages,
-    tools: toolsFor(req, reader),
+    tools: toolsFor(req, model),
     output_config: { effort: req.effort, ...(req.format ? { format: { type: 'json_schema' as const, schema: req.format } } : {}) },
   };
 }
@@ -125,59 +132,68 @@ const EXTRAS = {
 export const EXTRAS_OFF_MS = 30 * 60_000;
 let extrasOffUntil = 0;
 
-async function withExtras(purpose: UsagePurpose, send: (extras: Partial<typeof EXTRAS>) => Promise<Message>): Promise<Message> {
+/** One request whose outcome the health check hears about, either way. */
+async function tracked(ask: () => Promise<Message>): Promise<Message> {
   const started = Date.now();
-  let response: Message;
-  const extrasOn = Date.now() >= extrasOffUntil;
   try {
+    const response = await ask();
+    ok('claude', Date.now() - started);
+    return response;
+  } catch (error) {
+    reportFailure(error);
+    throw error;
+  }
+}
+
+/** A request on MODEL, which alone takes the extras. */
+async function onMain(req: Request, send: (extras: Partial<typeof EXTRAS>) => Promise<Message> = (extras) => api().create({ ...params(req, MODEL), ...extras })): Promise<Message> {
+  const response = await tracked(async () => {
+    const extrasOn = Date.now() >= extrasOffUntil;
     try {
-      response = await send(extrasOn ? EXTRAS : {});
+      return await send(extrasOn ? EXTRAS : {});
     } catch (error) {
       const message = apiErrorMessage(error);
       if (!(error instanceof Anthropic.BadRequestError) || !extrasOn || !/fallback|beta|cache_control/i.test(message)) throw error;
       console.warn(`Claude refused an optional feature (${message}); continuing without it for ${EXTRAS_OFF_MS / 60_000} minutes.`);
       extrasOffUntil = Date.now() + EXTRAS_OFF_MS;
-      response = await send({});
+      return await send({});
     }
-  } catch (error) {
-    failed('claude', `${error instanceof Anthropic.APIError ? `${error.status ?? 'network'}: ` : ''}${apiErrorMessage(error)}`);
-    throw error;
-  }
-  ok('claude', Date.now() - started);
-  recordUsage(purpose, response.usage, new Date(), response.model);
+  });
+  recordUsage(req.purpose, response.usage, new Date(), response.model);
+  return response;
+}
+
+/** One try on a cheaper model, counted. Those take no server-side fallback, so only the prompt cache is asked for. */
+async function onCheaper(req: Request, model: Cheaper): Promise<Message> {
+  const response = await api().create({ ...params(req, model), cache_control: EXTRAS.cache_control });
+  recordUsage(req.purpose, response.usage, new Date(), response.model);
   return response;
 }
 
 /**
- * A reading agent's request on the cheaper model. That model takes no server-side fallback, so only the prompt cache
- * is asked for. If it turns the request down as badly formed, the plain web tools are tried once; if it still does,
- * or it declines to answer, null is returned and MODEL answers instead (and for the next six hours, so a model that
- * cannot do this work is not asked, and paid, twice every round).
+ * A reading agent's request on the cheaper model. If it turns the request down as badly formed, the plain web tools
+ * are tried once; if it still does, or it declines to answer, null is returned and MODEL answers instead (and for the
+ * next six hours, so a model that cannot do this work is not asked, and paid, twice every round).
  */
 async function readerAnswer(req: Request): Promise<Message | null> {
   if (Date.now() < readerBackAt) return null;
-  const ask = async () => {
-    const response = await api().create({ ...params(req, true), cache_control: EXTRAS.cache_control });
-    recordUsage(req.purpose, response.usage, new Date(), response.model);
-    return response;
-  };
   try {
     let response: Message;
     try {
-      response = await ask();
+      response = await onCheaper(req, READER_MODEL);
     } catch (error) {
-      if (!(error instanceof Anthropic.BadRequestError) || accountProblem(error) || readerTools === 'basic' || !req.tools?.length) throw error;
+      if (!badlyFormed(error) || readerTools === 'basic' || !req.tools?.length) throw error;
       console.warn(`Claude reader: the current web tools were turned down (${apiErrorMessage(error)}); using the plain ones.`);
       readerTools = 'basic';
-      response = await ask();
+      response = await onCheaper(req, READER_MODEL);
     }
     if (response.stop_reason !== 'refusal') return response;
     console.warn(`Claude reader: declined a ${req.purpose} request; the main model answers this one.`);
     return null;
   } catch (error) {
     // Anything but a badly formed request (no credit, rate limit, network) would fail on the main model too.
-    if (!(error instanceof Anthropic.BadRequestError) || accountProblem(error)) {
-      failed('claude', `${error instanceof Anthropic.APIError ? `${error.status ?? 'network'}: ` : ''}${apiErrorMessage(error)}`);
+    if (!badlyFormed(error)) {
+      reportFailure(error);
       throw error;
     }
     console.warn(`Claude reader: cannot take ${req.purpose} requests (${apiErrorMessage(error)}); the main model answers for six hours.`);
@@ -289,39 +305,27 @@ export async function create(req: Request): Promise<Message> {
       return answer;
     }
   }
-  if (readerFirst(req)) return answered(req, () => cheapFirst(req));
-  if (onReplyModel(req)) return answered(req, () => replyAnswer(req));
-  return answered(req, () => withExtras(req.purpose, (extras) => api().create({ ...params(req), ...extras })));
+  return answered(req, () => climb(req, cheaperFirst(req)));
 }
 
 /**
- * READER_MODEL's answer, or REPLY_MODEL's when it turns the request down, declines it or gives no text. Apart from
- * the reading agents: neither the day's ceiling nor their six-hour pause applies to a visitor's question.
+ * The answer of the first of `models` that gives one, and MODEL's when none does. A model that turns the request down
+ * is passed over for this request only; any other failure (no credit, a refused key) would meet every model, so it
+ * ends the climb. READER_MODEL is passed over too when it declines or gives no text. Apart from the reading agents:
+ * neither the day's ceiling nor their six-hour pause applies here.
  */
-async function cheapFirst(req: Request): Promise<Message> {
-  try {
-    const response = await withExtras(req.purpose, () => api().create({ ...params(req, true), cache_control: EXTRAS.cache_control }));
-    if (response.stop_reason !== 'refusal' && textOf(response.content)) return response;
-    console.warn(`Claude ${READER_MODEL}: no answer to a ${req.purpose} request; ${REPLY_MODEL} answers it.`);
-  } catch (error) {
-    if (!turnedDown(error)) throw error;
-    console.warn(`Claude ${READER_MODEL}: cannot take a ${req.purpose} request (${apiErrorMessage(error)}); ${REPLY_MODEL} answers it.`);
+async function climb(req: Request, models: Cheaper[]): Promise<Message> {
+  for (const model of models) {
+    try {
+      const response = await tracked(() => onCheaper(req, model));
+      if (model !== READER_MODEL || (response.stop_reason !== 'refusal' && textOf(response.content))) return response;
+      console.warn(`Claude ${model}: no answer to a ${req.purpose} request; the next model answers it.`);
+    } catch (error) {
+      if (!turnedDown(error)) throw error;
+      console.warn(`Claude ${model}: cannot take a ${req.purpose} request (${apiErrorMessage(error)}); the next model answers it.`);
+    }
   }
-  return replyAnswer(req);
-}
-
-/** The model is unknown or the request does not suit it: another model may still answer. */
-const turnedDown = (error: unknown) => (error instanceof Anthropic.NotFoundError || error instanceof Anthropic.BadRequestError) && !accountProblem(error);
-
-/** A WhatsApp request on REPLY_MODEL; if that model turns it down as unknown or badly formed, MODEL answers it. */
-async function replyAnswer(req: Request): Promise<Message> {
-  try {
-    return await withExtras(req.purpose, () => api().create({ ...params(req), cache_control: EXTRAS.cache_control }));
-  } catch (error) {
-    if (!turnedDown(error)) throw error;
-    console.warn(`Claude ${REPLY_MODEL}: cannot take a ${req.purpose} request (${apiErrorMessage(error)}); the main model answers it.`);
-    return withExtras(req.purpose, (extras) => api().create({ ...params(req, false, MODEL), ...extras }));
-  }
+  return onMain(req);
 }
 
 /**
@@ -330,9 +334,7 @@ async function replyAnswer(req: Request): Promise<Message> {
  */
 export async function shadowCreate(req: Request): Promise<Message> {
   if (readingPaused(req.purpose)) throw new ReadingPaused();
-  const response = await api().create({ ...params(req, true), cache_control: EXTRAS.cache_control });
-  recordUsage(req.purpose, response.usage, new Date(), response.model);
-  return response;
+  return onCheaper(req, READER_MODEL);
 }
 
 /**
@@ -340,10 +342,8 @@ export async function shadowCreate(req: Request): Promise<Message> {
  * turns into a main-model request behind the caller's back. Any failure throws, for the caller to treat as "no answer".
  * Used by the chat's tool router (see route.ts). Carries no tools of its own.
  */
-export async function classify(req: Request): Promise<Message> {
-  const response = await api().create({ ...params(req, true), cache_control: EXTRAS.cache_control });
-  recordUsage(req.purpose, response.usage, new Date(), response.model);
-  return response;
+export function classify(req: Request): Promise<Message> {
+  return onCheaper(req, READER_MODEL);
 }
 
 /** For the tests: the reader starts over (current web tools, not set aside). */
@@ -367,9 +367,9 @@ export function stream(req: Request, onEvent: OnEvent): Promise<Message> {
 }
 
 function streamed(req: Request, onEvent: OnEvent): Promise<Message> {
-  return withExtras(req.purpose, async (extras) => {
+  return onMain(req, async (extras) => {
     const s = api().stream({
-      ...params(req),
+      ...params(req, MODEL),
       ...extras,
       // A readable summary of the reasoning, shown to the user as "what MAAI is thinking".
       // Reasoning kept in the history is bound to the tools and messages it was made with. When something has changed
