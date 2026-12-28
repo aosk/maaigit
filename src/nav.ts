@@ -1,13 +1,8 @@
 import { useEffect, useRef } from 'react';
 import { unlockSpeech } from './speech';
+import { routeFromHash, type Route } from './route';
 
-/** Moving between screens. Hash routes (#/assistant) so links work without any server setup. */
-
-export type Route = 'today' | 'assistant' | 'inbox' | 'stocks' | 'news' | 'settings' | 'profile' | 'admin';
-const ROUTES: Route[] = ['today', 'assistant', 'inbox', 'stocks', 'news', 'settings', 'profile', 'admin'];
-
-/** Sections of the admin portal; their links (#/admin/agents, or plain #agents) open the portal there. */
-const ADMIN_SECTIONS = ['agents', 'platform', 'usage', 'cloud', 'integrations', 'audit'] as const;
+export type { Route } from './route';
 
 /** A request another screen asked the assistant to send on arrival. */
 const PROMPT_KEY = 'maai.prompt';
@@ -15,9 +10,7 @@ const PROMPT_KEY = 'maai.prompt';
 const LISTEN_KEY = 'maai.listen';
 
 export function readRoute(): Route {
-  const name = window.location.hash.replace(/^#\/?/, '');
-  if (name.startsWith('admin/') || (ADMIN_SECTIONS as readonly string[]).includes(name)) return 'admin';
-  return ROUTES.includes(name as Route) ? (name as Route) : 'today';
+  return routeFromHash(window.location.hash);
 }
 
 // Kept for this visit; where the browser blocks storage (private mode, site data off), in memory instead.
