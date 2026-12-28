@@ -1,5 +1,7 @@
 .alert-test
 .bot.lock
+bot.log
+bot.log.old
 .chats.json
 .env
 .me

@@ -19,13 +19,27 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 // in 30 seconds. A setup problem (exit code 1) or Ctrl+C stops both.
 // Started by Windows at sign-in ("--hidden"): the bot carries on with no window of its own (the panel is its
 // screen), and this small window closes. SHOW_WINDOW=on in .env keeps the old minimised window.
+// A program with no window of its own that starts another gets a new, empty window from Windows for it, unless
+// that one is started with no window either: so the hidden watcher starts the bot that way, and what the bot
+// would have printed goes to bot.log next to this file (the last 2 MB or so).
 if (!process.env.MAAI_LAUNCHER && process.platform === 'win32' && process.argv.includes('--hidden')) {
-  spawn(process.execPath, [path.join(HERE, 'bot.mjs')], { cwd: HERE, detached: true, stdio: 'ignore', windowsHide: true }).unref();
+  spawn(process.execPath, [path.join(HERE, 'bot.mjs')], { cwd: HERE, detached: true, stdio: 'ignore', windowsHide: true, env: { ...process.env, MAAI_HIDDEN: '1' } }).unref();
   process.exit(0);
 }
 if (!process.env.MAAI_LAUNCHER) {
+  const hidden = process.env.MAAI_HIDDEN === '1';
+  const keep = (chunk) => {
+    try {
+      const file = path.join(HERE, 'bot.log');
+      if (fs.existsSync(file) && fs.statSync(file).size > 2_000_000) fs.renameSync(file, `${file}.old`);
+      fs.appendFileSync(file, chunk, { mode: 0o600 });
+    } catch {
+      // A log that cannot be written must not stop the bot.
+    }
+  };
   const run = () => {
-    const bot = spawn(process.execPath, [path.join(HERE, 'bot.mjs')], { stdio: 'inherit', env: { ...process.env, MAAI_LAUNCHER: '1' } });
+    const bot = spawn(process.execPath, [path.join(HERE, 'bot.mjs')], { cwd: HERE, env: { ...process.env, MAAI_LAUNCHER: '1' }, ...(hidden ? { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true } : { stdio: 'inherit' }) });
+    if (hidden) for (const out of [bot.stdout, bot.stderr]) out?.on('data', keep);
     bot.on('exit', (code) => {
       if (code === 75) {
         console.log('\n↻ Starting the updated bot…\n');
@@ -68,7 +82,7 @@ const XAI_BASE = (process.env.XAI_BASE_URL || 'https://api.x.ai/v1').replace(/\/
 const SYNC_MS = Math.max(5, Number(process.env.SYNC_MINUTES) || 60) * 60_000;
 const DEVICE = 'WhatsApp bot';
 /** Shown in MAAI's server log, so it is clear which copy of the bot is running. */
-const VERSION = '2026-12-29b';
+const VERSION = '2026-12-29c';
 if (!/^https:\/\//.test(BASE) && !/^http:\/\/localhost(:\d+)?\//.test(BASE)) {
   const found = fs.readdirSync(HERE).filter((f) => f.startsWith('.env'));
   const where = !envUsed
@@ -2203,7 +2217,7 @@ async function loadStt() {
         voiceFailed('installing', why(missing));
         log('Setting up voice notes (installing two packages, a few minutes; voice notes are passed on unread until then)…');
         let last = '';
-        const npm = spawn(process.platform === 'win32' ? 'npm.cmd' : 'npm', ['install', '--no-save', '--no-audit', '--no-fund', ...STT_PACKAGES], { cwd: HERE, stdio: ['ignore', 'ignore', 'pipe'], shell: process.platform === 'win32' });
+        const npm = spawn(process.platform === 'win32' ? 'npm.cmd' : 'npm', ['install', '--no-save', '--no-audit', '--no-fund', ...STT_PACKAGES], { cwd: HERE, stdio: ['ignore', 'ignore', 'pipe'], shell: process.platform === 'win32', windowsHide: true });
         npm.stderr?.on('data', (chunk) => (last = `${last}${chunk}`.slice(-400)));
         npm.on('error', (error) => {
           stt = 'off';
@@ -3241,7 +3255,7 @@ async function takeUpdate() {
   const next = path.join(HERE, 'bot.next.mjs');
   writePrivate(next, code);
   try {
-    execFileSync(process.execPath, ['--check', next], { stdio: 'ignore' });
+    execFileSync(process.execPath, ['--check', next], { stdio: 'ignore', windowsHide: true });
   } catch {
     fs.rmSync(next, { force: true });
     log(`⚠ The update to ${version} did not check out; staying on ${VERSION}.`);

@@ -343,7 +343,13 @@ describe('device bot: starting with Windows', () => {
   it('carries on without a window only when the panel is there to be its screen', () => {
     expect(source.indexOf("process.argv.includes('--hidden')")).toBeGreaterThan(0);
     expect(source.indexOf("process.argv.includes('--hidden')")).toBeLessThan(source.indexOf('const run = () => {'));
-    expect(source).toMatch(/detached: true, stdio: 'ignore', windowsHide: true \}\)\.unref\(\);\n {2}process\.exit\(0\);/);
+    // A program with no window that starts another gets a new empty window for it on Windows: the hidden watcher
+    // starts the bot with no window either, and keeps what it prints in bot.log.
+    const watcher = source.slice(source.indexOf("const hidden = process.env.MAAI_HIDDEN === '1';"), source.indexOf('// ---------- Settings'));
+    expect(watcher).toContain("hidden ? { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true } : { stdio: 'inherit' }");
+    expect(watcher).toContain("path.join(HERE, 'bot.log')");
+    expect(source).toContain("windowsHide: true, env: { ...process.env, MAAI_HIDDEN: '1' }");
+    expect(source).toMatch(/detached: true, stdio: 'ignore', windowsHide: true, env: \{ \.\.\.process\.env, MAAI_HIDDEN: '1' \} \}\)\.unref\(\);\n {2}process\.exit\(0\);/);
     expect(source).toMatch(/const hidden = !on\(process\.env\.SHOW_WINDOW\) && !\/\^\(off\|no\|false\|0\)\$\/i\.test\(process\.env\.PANEL_OPEN \?\? ''\);/);
   });
 });
