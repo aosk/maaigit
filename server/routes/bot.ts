@@ -11,7 +11,7 @@ import { state } from '../store.js';
 import { beingAnswered } from '../intake.js';
 import { budgetStatus } from '../wa-budget.js';
 import { board } from '../board.js';
-import { tellBotAlert } from '../bot-alert.js';
+import { noteAway, tellBotAlert } from '../bot-alert.js';
 import { bearerGuard } from './bearer.js';
 import { wrap } from './http.js';
 
@@ -38,6 +38,11 @@ export { resetBotLimits };
 const deviceName = (value: unknown) => (typeof value === 'string' ? value.replace(/[^\p{L}\p{N} ._-]/gu, '').trim().slice(0, 60) : '');
 
 deviceApi.use(deviceKey);
+// After a silence the bot says, with its first requests, what kept it away (network, sleep, a restart).
+deviceApi.use((req, _res, next) => {
+  noteAway(req.get('x-bot-away'));
+  next();
+});
 
 /** Delivers messages (hourly) and gets any waiting commands back in the same answer. */
 deviceApi.post('/sync', async (req, res, next) => {

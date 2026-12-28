@@ -204,7 +204,8 @@ describe('device bot: the panel’s own server, running', () => {
 interface Alert { id: string; tone: 'bad' | 'warn'; who: string; text: string }
 const alertsBlock = /\/\/ ALERTS-START[^\n]*\n([\s\S]*?)\/\/ ALERTS-END/.exec(source)?.[1] ?? '';
 type Watch = (list: Alert[], now: number) => null | { kind: string; tone: string; items: string[] };
-const { alertsOf, createAlertWatch, pinAlertDue } = vm.runInNewContext(`${alertsBlock}\n({ alertsOf, createAlertWatch, pinAlertDue });`, {}) as {
+const { alertsOf, createAlertWatch, pinAlertDue, createAwayNote } = vm.runInNewContext(`${alertsBlock}\n({ alertsOf, createAlertWatch, pinAlertDue, createAwayNote });`, {}) as {
+  createAwayNote: (o: { bootAt: number; uptime: number }) => { tick(now: number): void; failed(now: number, status: number): void; worked(now: number): void; why(now: number): string };
   alertsOf: (state: unknown, env: Record<string, unknown>) => Alert[];
   createAlertWatch: (opts?: { hold?: number; gap?: number }) => Watch;
   pinAlertDue: (wrong: number) => boolean;
@@ -351,5 +352,45 @@ describe('device bot: starting with Windows', () => {
     expect(source).toContain("windowsHide: true, env: { ...process.env, MAAI_HIDDEN: '1' }");
     expect(source).toMatch(/detached: true, stdio: 'ignore', windowsHide: true, env: \{ \.\.\.process\.env, MAAI_HIDDEN: '1' \} \}\)\.unref\(\);\n {2}process\.exit\(0\);/);
     expect(source).toMatch(/const hidden = !on\(process\.env\.SHOW_WINDOW\) && !\/\^\(off\|no\|false\|0\)\$\/i\.test\(process\.env\.PANEL_OPEN \?\? ''\);/);
+  });
+});
+
+describe('device bot: what kept it away from MAAI', () => {
+  const M = 60_000;
+  it('says it was started again, with the computer or by itself, for its first minutes only', () => {
+    expect(createAwayNote({ bootAt: 0, uptime: 120 }).why(M)).toBe('reboot');
+    expect(createAwayNote({ bootAt: 0, uptime: 86_400 }).why(M)).toBe('restart');
+    const note = createAwayNote({ bootAt: 0, uptime: 86_400 });
+    for (let t = 0; t <= 10 * M; t += 15_000) note.tick(t);
+    expect(note.why(10 * M)).toBe('');
+  });
+
+  it('knows a sleep by its clock jumping, even before its own timer has noticed', () => {
+    const note = createAwayNote({ bootAt: 0, uptime: 86_400 });
+    for (let t = 0; t <= 10 * M; t += 15_000) note.tick(t);
+    expect(note.why(40 * M)).toBe('sleep');
+    note.tick(40 * M);
+    expect(note.why(41 * M)).toBe('sleep');
+    for (let t = 40 * M; t <= 50 * M; t += 15_000) note.tick(t);
+    expect(note.why(50 * M)).toBe('');
+  });
+
+  it('tells the network from MAAI answering with errors, and forgets a single failed request', () => {
+    const note = createAwayNote({ bootAt: 0, uptime: 86_400 });
+    const calm = (from: number, to: number) => { for (let t = from; t <= to; t += 15_000) note.tick(t); };
+    calm(0, 10 * M);
+    note.failed(10 * M, 0);
+    note.worked(10 * M + 5_000);
+    expect(note.why(10 * M + 6_000)).toBe('');
+    note.failed(11 * M, 0);
+    calm(11 * M, 15 * M);
+    expect(note.why(15 * M)).toBe('network');
+    note.worked(15 * M);
+    expect(note.why(16 * M)).toBe('network');
+    calm(15 * M, 20 * M);
+    expect(note.why(20 * M)).toBe('');
+    note.failed(20 * M, 502);
+    calm(20 * M, 23 * M);
+    expect(note.why(23 * M)).toBe('maai');
   });
 });

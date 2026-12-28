@@ -71,6 +71,9 @@ let sentAt: number[] = [];
 export function resetBotAlerts(): void {
   sentAt = [];
   awayFrom = undefined;
+  awayWhy = undefined;
+  lastOutage = undefined;
+  notices.length = 0;
 }
 
 export async function tellBotAlert(body: unknown, now = Date.now()): Promise<'whatsapp' | 'push' | 'held' | 'refused'> {
@@ -83,10 +86,12 @@ export async function tellBotAlert(body: unknown, now = Date.now()): Promise<'wh
   const to = state.teamSettings.alertPhone;
   if (to && alert.wa && botConnected()) {
     queueCommand({ kind: 'reply', phone: to, toName: '', text, automatic: true, tag: 'self' }, now);
+    said(text, now);
     console.log(`Bot alert (${alert.kind}) queued for the alert number on WhatsApp`);
     return 'whatsapp';
   }
   console.log(`Bot alert (${alert.kind}) sent to the phones as a push`);
+  said(text, now);
   await alertWhatsAppApproval(text, { ar: 'تنبيه من مكتب معي', en: 'Alert from the MAAI desk' });
   return 'push';
 }
@@ -102,6 +107,37 @@ const STARTED = Date.now();
 /** When the bot was last heard before the silence the user was told about; undefined while nothing is told. */
 let awayFrom: number | undefined;
 
+/** What the bot says kept it away, sent with its first requests after it (see createAwayNote in the bot). */
+const WHY = {
+  network: { ar: 'الشبكة انقطعت عن الجهاز', en: "the computer's network was down" },
+  maai: { ar: 'خادم معي ما كان يرد على الجهاز', en: 'MAAI itself was answering the computer with errors' },
+  sleep: { ar: 'الجهاز دخل وضع السكون', en: 'the computer went to sleep' },
+  reboot: { ar: 'الجهاز انطفى أو أُعيد تشغيله', en: 'the computer was off or was restarted' },
+  restart: { ar: 'البوت نفسه توقف واشتغل من جديد', en: 'the bot program itself stopped and started again' },
+} as const;
+type Why = keyof typeof WHY;
+let awayWhy: { why: Why; at: number } | undefined;
+export function noteAway(header: unknown, now = Date.now()): void {
+  if (typeof header === 'string' && Object.hasOwn(WHY, header)) awayWhy = { why: header as Why, at: now };
+}
+
+/** The last notices and the last silence, for the assistant: the user asks about them ("why?") right after one. */
+const notices: { at: number; text: string }[] = [];
+let lastOutage: { from: number; to: number; minutes: number; why?: Why } | undefined;
+function said(text: string, now: number): void {
+  notices.unshift({ at: now, text });
+  notices.length = Math.min(notices.length, 5);
+}
+export function botAlertsNote(now = Date.now()): string {
+  const time = (at: number) => new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Riyadh', hour: '2-digit', minute: '2-digit' }).format(new Date(at));
+  const fresh = notices.filter((x) => now - x.at < 24 * 3_600_000);
+  if (!fresh.length) return '';
+  const outage = lastOutage && now - lastOutage.to < 24 * 3_600_000
+    ? `\nThe last silence: MAAI did not hear from that computer from ${time(lastOutage.from)} to ${time(lastOutage.to)} (${lastOutage.minutes} min). Its cause, as the bot itself reported when it came back: ${lastOutage.why ? WHY[lastOutage.why].en : 'not reported; say you do not know rather than guess'}.`
+    : '';
+  return `Notices MAAI itself sent the user about that computer in the last day, newest first. A short question right after one ("why?", "what happened?", "what is the cause?") is about it:\n${fresh.map((x) => `- ${time(x.at)}: ${x.text.replace(/\s+/g, ' ').slice(0, 220)}`).join('\n')}${outage}`;
+}
+
 export async function watchBotAway(now = Date.now(), up = STARTED, random: Random = randomInt): Promise<'away' | 'back' | undefined> {
   const last = Date.parse(state.bot.lastSeen ?? '');
   if (!botConnected() || !Number.isFinite(last)) return undefined;
@@ -111,13 +147,18 @@ export async function watchBotAway(now = Date.now(), up = STARTED, random: Rando
     awayFrom = last;
     const text = `📡 ${pick(['الكمبيوتر انقطع عن معي', 'ما عاد يوصلنا شي من كمبيوتر البوت', 'بوت الواتساب سكت'], random)} (${clock}). ${pick(['شيّك على الشبكة أو الكهرباء أو إن الجهاز مطفي.', 'ممكن الشبكة أو الكهرباء أو الجهاز نام.'], random)} الواتساب ما يرد لين يرجع.`;
     console.log('Device bot went silent: told the phones');
+    said(text, now);
     await alertWhatsAppApproval(text, { ar: 'الكمبيوتر انقطع', en: 'The computer went silent' });
     return 'away';
   }
   if (last <= awayFrom) return undefined;
   const minutes = Math.max(1, Math.round((last - awayFrom) / 60_000));
+  const cause = awayWhy && now - awayWhy.at < 5 * 60_000 ? awayWhy.why : undefined;
+  lastOutage = { from: awayFrom, to: last, minutes, why: cause };
   awayFrom = undefined;
-  const text = `🟢 ${pick(['رجع الكمبيوتر واتصل بمعي', 'الكمبيوتر رجع يشتغل', 'رجع بوت الواتساب'], random)} (${clock})، ${pick(['كان مقطوع', 'غاب', 'انقطع'], random)} ${minutes.toLocaleString('ar-SA')} ${minutes > 10 ? 'دقيقة' : minutes > 2 ? 'دقايق' : minutes === 2 ? 'دقيقتين' : 'دقيقة'}.`.replace('٢ دقيقتين', 'دقيقتين').replace('١ دقيقة', 'دقيقة');
+  awayWhy = undefined;
+  const text = `${`🟢 ${pick(['رجع الكمبيوتر واتصل بمعي', 'الكمبيوتر رجع يشتغل', 'رجع بوت الواتساب'], random)} (${clock})، ${pick(['كان مقطوع', 'غاب', 'انقطع'], random)} ${minutes.toLocaleString('ar-SA')} ${minutes > 10 ? 'دقيقة' : minutes > 2 ? 'دقايق' : minutes === 2 ? 'دقيقتين' : 'دقيقة'}.`.replace('٢ دقيقتين', 'دقيقتين').replace('١ دقيقة', 'دقيقة')}${cause ? ` ${pick(['السبب', 'والسبب'], random)}: ${WHY[cause].ar}.` : ''}`;
+  said(text, now);
   console.log(`Device bot is back after ${minutes} min`);
   const to = state.teamSettings.alertPhone;
   if (to) queueCommand({ kind: 'reply', phone: to, toName: '', text, automatic: true, tag: 'self' }, now);

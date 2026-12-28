@@ -82,7 +82,7 @@ const XAI_BASE = (process.env.XAI_BASE_URL || 'https://api.x.ai/v1').replace(/\/
 const SYNC_MS = Math.max(5, Number(process.env.SYNC_MINUTES) || 60) * 60_000;
 const DEVICE = 'WhatsApp bot';
 /** Shown in MAAI's server log, so it is clear which copy of the bot is running. */
-const VERSION = '2026-12-29c';
+const VERSION = '2026-12-29d';
 if (!/^https:\/\//.test(BASE) && !/^http:\/\/localhost(:\d+)?\//.test(BASE)) {
   const found = fs.readdirSync(HERE).filter((f) => f.startsWith('.env'));
   const where = !envUsed
@@ -1420,6 +1420,26 @@ function createAlertWatch(opts) {
 
 /** Wrong PINs worth telling: the third in a row ("more than two"), then every fifth. */
 const pinAlertDue = (wrong) => wrong === 3 || (wrong > 3 && wrong % 5 === 0);
+
+/**
+ * Why the computer was out of MAAI's reach, as far as the bot can tell, to go with its next requests so the note
+ * "the computer is back" can say it: it slept (its clock jumped), it or the bot was started again, or its requests
+ * failed (the network; or MAAI itself, when it was MAAI that answered with an error). Empty when nothing happened.
+ */
+function createAwayNote({ bootAt, uptime, hold = 3 * 60_000 }) {
+  let tickAt = bootAt, wokeAt = 0, failSince = 0, failKind = '', okAt = 0, okKind = '';
+  return {
+    tick(now) { if (now - tickAt > 90_000) wokeAt = now; tickAt = now; },
+    failed(now, status) { if (!failSince) failSince = now; failKind = status >= 500 ? 'maai' : 'network'; },
+    worked(now) { if (failSince && now - failSince > 60_000) { okAt = now; okKind = failKind; } failSince = 0; },
+    why(now) {
+      if ((wokeAt && now - wokeAt < hold) || now - tickAt > 90_000) return 'sleep';
+      if (now - bootAt < hold) return uptime < 600 ? 'reboot' : 'restart';
+      if (failSince && now - failSince > 60_000) return failKind;
+      return okAt && now - okAt < hold ? okKind : '';
+    },
+  };
+}
 // ALERTS-END
 
 function panelPage(token) {
@@ -1678,6 +1698,8 @@ function readPower() {
 setTimeout(readPower, 20_000).unref();
 setInterval(readPower, 2 * 60_000).unref();
 const alertWatch = createAlertWatch();
+const awayNote = createAwayNote({ bootAt: Date.now(), uptime: os.uptime() });
+setInterval(() => awayNote.tick(Date.now()), 15_000).unref();
 /** Errors in the log since the last message: gathered for a minute, then at most one message in a quarter of an hour. */
 const errorsSeen = { n: panel.next, count: 0, last: '', firstAt: 0, sentAt: 0 };
 setInterval(() => {
@@ -1793,13 +1815,22 @@ async function maai(method, route, body) {
   }
 }
 async function askMaai(method, route, body) {
-  const res = await fetch(`${BASE}${route}`, {
-    method,
-    headers: { authorization: `Bearer ${KEY}`, 'content-type': 'application/json' },
-    body: body === undefined ? undefined : JSON.stringify(body),
-    // Waiting for commands holds the request open up to 25 s.
-    signal: AbortSignal.timeout(45_000),
-  });
+  const away = awayNote.why(Date.now());
+  let res;
+  try {
+    res = await fetch(`${BASE}${route}`, {
+      method,
+      headers: { authorization: `Bearer ${KEY}`, 'content-type': 'application/json', ...(away ? { 'x-bot-away': away } : {}) },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      // Waiting for commands holds the request open up to 25 s.
+      signal: AbortSignal.timeout(45_000),
+    });
+  } catch (error) {
+    awayNote.failed(Date.now(), 0);
+    throw error;
+  }
+  if (res.status >= 500) awayNote.failed(Date.now(), res.status);
+  else awayNote.worked(Date.now());
   const text = await res.text();
   if (res.status === 401) fail(`MAAI refused the key ${KEY.slice(0, 9)}… It is not the newest one: only the last key made in the admin page works. Make a new key, then put it in .env.`);
   // Only the key check says "no key": a 404 elsewhere (an old command, a missing file) is an ordinary error.

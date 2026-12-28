@@ -4,7 +4,7 @@ vi.hoisted(() => {
   Object.assign(process.env, { MAAI_DATA_DIR: '/tmp/claude-0/bot-alert-data', MAAI_DATA_FILE: '/tmp/claude-0/bot-alert-data/store.json', MAAI_PASSWORD: 'bot-alert-pass' });
 });
 import { createKey } from './bot';
-import { type BotAlert, botAlertText, readBotAlert, resetBotAlerts, tellBotAlert, watchBotAway } from './bot-alert';
+import { type BotAlert, botAlertsNote, botAlertText, noteAway, readBotAlert, resetBotAlerts, tellBotAlert, watchBotAway } from './bot-alert';
 import { resetBotLimits } from './routes/bot';
 import { listen, raw } from './security/helpers';
 import { createInnerApp, createOnlineSite } from './site';
@@ -93,11 +93,17 @@ describe('alerts from the bot panel to the alert number', () => {
     const owner = (auth?: string) => raw(site.port, 'GET', '/bot/v1/owner', { headers: auth ? { authorization: `Bearer ${auth}` } : {} });
     expect((await owner()).status).toBe(401);
     expect((await owner(key)).json()).toEqual({ alertPhone: '966500000001' });
+    // What kept it away comes in a header of any request with the key.
+    state.bot.lastSeen = new Date(Date.now() - 400_000).toISOString();
+    expect(await watchBotAway(Date.now(), Date.now() - 3_600_000)).toBe('away');
+    expect((await raw(site.port, 'GET', '/bot/v1/owner', { headers: { authorization: `Bearer ${key}`, 'x-bot-away': 'sleep' } })).status).toBe(200);
+    expect(await watchBotAway()).toBe('back');
+    expect(sent().at(-1)!.text).toContain('الجهاز دخل وضع السكون');
     expect((await post({ kind: 'test' }, key)).json()).toEqual({ sent: 'whatsapp' });
     const ok = await post({ kind: 'pin', count: 4 }, key);
     expect(ok.status).toBe(200);
     expect(ok.json()).toEqual({ sent: 'whatsapp' });
-    expect(sent()).toHaveLength(2);
+    expect(sent()).toHaveLength(3); // the note that it is back, the test alert and this one
   });
 
   it('notices by itself that the computer went silent, and says when it is back', async () => {
@@ -116,6 +122,31 @@ describe('alerts from the bot panel to the alert number', () => {
     expect(sent()).toHaveLength(1);
     expect(sent()[0].text).toMatch(/^🟢 رجع الكمبيوتر.*١٠ دقايق\.$/);
     expect(await watchBotAway(NOW + 640_000, up, first)).toBeUndefined();
+  });
+
+  it('says why the computer was away when the bot tells it, and lets the assistant answer "why?"', async () => {
+    const first = () => 0;
+    const up = NOW - 3_600_000;
+    expect(botAlertsNote(NOW)).toBe('');
+    state.bot.lastSeen = new Date(NOW).toISOString();
+    expect(await watchBotAway(NOW + 200_000, up, first)).toBe('away');
+    // Back, and its first request says what kept it: anything else in that header is ignored.
+    noteAway('toString', NOW + 300_000);
+    noteAway('network', NOW + 300_000);
+    state.bot.lastSeen = new Date(NOW + 300_000).toISOString();
+    expect(await watchBotAway(NOW + 310_000, up, first)).toBe('back');
+    expect(sent()[0].text).toMatch(/٥ دقايق\. السبب: الشبكة انقطعت عن الجهاز\.$/);
+    const note = botAlertsNote(NOW + 320_000);
+    expect(note).toContain('رجع الكمبيوتر');
+    expect(note).toContain("(5 min). Its cause, as the bot itself reported when it came back: the computer's network was down.");
+    // A reason from long before the return is not taken for this silence's.
+    state.bot.lastSeen = new Date(NOW + 400_000).toISOString();
+    noteAway('sleep', NOW + 400_000);
+    expect(await watchBotAway(NOW + 600_000, up, first)).toBe('away');
+    state.bot.lastSeen = new Date(NOW + 1_200_000).toISOString();
+    expect(await watchBotAway(NOW + 1_210_000, up, first)).toBe('back');
+    expect(sent()[1].text).not.toContain('السبب');
+    expect(botAlertsNote(NOW + 1_220_000)).toContain('not reported');
   });
 
   it('does not take an update of MAAI for a silent computer, nor a bot that never connected', async () => {
