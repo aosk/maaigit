@@ -391,9 +391,14 @@ export function reconcile(report: { cash: number; positions: Position[] }, now =
   // Small differences (fees, rounding) are adopted, but only up to the same limit IN TOTAL until the user confirms it by
   // resuming: ten reports each just under the limit must not walk the cash anywhere.
   const cashLimit = Math.max(500, trading.limits.capital * 0.05);
+  // What the orders still in flight could move the cash by: a buy spends up to its limit, a sell brings in about as much.
+  // Only the part of a cash move beyond that is weighed, so a wrong or tampered report cannot quietly walk the capital
+  // while an order happens to be open, yet a genuine fill (within its own notional) never trips the guard.
+  const inFlight = openOrders('live').filter((o) => o.ackedAt).reduce((sum, o) => sum + o.qty * o.limitPrice, 0);
   const step = Math.abs(round2(report.cash) - live.cash);
-  const adopted = (live.cashAdopted ?? 0) + (moving.size === 0 ? step : 0);
-  const cashJump = !firstReport && moving.size === 0 && (step > cashLimit || adopted > cashLimit) ? { was: live.cash, now: round2(report.cash) } : null;
+  const unexplained = Math.max(0, round2(step - inFlight));
+  const adopted = (live.cashAdopted ?? 0) + unexplained;
+  const cashJump = !firstReport && (unexplained > cashLimit || adopted > cashLimit) ? { was: live.cash, now: round2(report.cash) } : null;
   live.cashAdopted = firstReport || cashJump ? 0 : adopted;
   live.cash = round2(report.cash);
   live.positions = report.positions.filter((p) => p.qty > 0).map((p) => ({ symbol: p.symbol, qty: p.qty, avgCost: p.avgCost > 0 ? p.avgCost : live.positions.find((x) => x.symbol === p.symbol)?.avgCost ?? 0 }));
