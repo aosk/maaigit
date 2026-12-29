@@ -2,6 +2,7 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 import express, { Router } from 'express';
 import type { InboxMessage, WhatsAppStatus } from '../shared/types.js';
 import { config } from './config.js';
+import { RETENTION } from './retention.js';
 import { agentEnabled, audit, id, save, state } from './store.js';
 import { cleanText } from './ai/untrusted.js';
 
@@ -24,7 +25,6 @@ export function whatsappStatus(): WhatsAppStatus {
 
 /** WhatsApp lets a business answer freely only within this long of the person's last message. */
 export const ANSWER_WINDOW_MS = 24 * 3_600_000;
-const MAX_STORED = 500;
 
 // ---------- Twilio's signature ----------
 
@@ -122,8 +122,8 @@ export function receive(params: Record<string, string>): { message: InboxMessage
   state.inbox.push(message);
   // A flood of messages must not grow the saved data without limit: the oldest delivered ones go first.
   const delivered = state.inbox.filter((m) => m.via === 'twilio');
-  if (delivered.length > MAX_STORED) {
-    const drop = new Set(delivered.slice(0, delivered.length - MAX_STORED).map((m) => m.id));
+  if (delivered.length > RETENTION.twilioMessages) {
+    const drop = new Set(delivered.slice(0, delivered.length - RETENTION.twilioMessages).map((m) => m.id));
     state.inbox = state.inbox.filter((m) => !drop.has(m.id));
   }
   pruneWhatsApp();

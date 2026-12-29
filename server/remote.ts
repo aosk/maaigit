@@ -7,6 +7,7 @@ import { BotInputError, queueCommand, type Order } from './bot.js';
 import { askForFile } from './media.js';
 import { alertOrderCards, alertWhatsAppApproval } from './notify.js';
 import { config } from './config.js';
+import { RETENTION } from './retention.js';
 import { audit, save, state } from './store.js';
 import { cleanText, stripInvisible } from './ai/untrusted.js';
 
@@ -30,8 +31,6 @@ import { cleanText, stripInvisible } from './ai/untrusted.js';
 const PER_HOUR = 30;
 /** Only orders this fresh are carried out: older ones (read again when the bot starts) are not. */
 const FRESH_MS = 10 * 60_000;
-/** How many handled order ids are remembered, so a message delivered twice is carried out once. */
-const KEEP_IDS = 200;
 /** Longest wait for an answer the app is writing in the same conversation. */
 const WAIT_MS = 2 * 60_000;
 /** A card can be approved from WhatsApp only this long after it was made. */
@@ -163,7 +162,7 @@ function number(cards: Proposal[], lang: Lang, now: number): string[] {
     list.push({ no, id: card.id, at: new Date(now).toISOString(), ...(fits ? {} : { appOnly: true }) });
     return fits ? full : `#${no} ${cleanText(card.title, 80)} (${lang === 'ar' ? 'طويلة: وافق عليها من التطبيق' : 'too long to show here: approve it in the app'})`;
   });
-  state.bot.orderCards = list.slice(-50);
+  state.bot.orderCards = list.slice(-RETENTION.orderCards);
   return shown;
 }
 
@@ -288,7 +287,8 @@ export function takeOrder(order: Order, now = Date.now()): void {
   const done = state.bot.orders ?? (state.bot.orders = []);
   if (done.includes(order.externalId) || now - order.at > FRESH_MS) return;
   done.push(order.externalId);
-  if (done.length > KEEP_IDS) done.splice(0, done.length - KEEP_IDS);
+  // Handled order ids are remembered so a message delivered twice is carried out once; only the latest are kept.
+  if (done.length > RETENTION.orderIds) done.splice(0, done.length - RETENTION.orderIds);
   save();
   // Its clock starts when it runs: an order can wait behind others for a while.
   queue = queue.then(() => carryOut(order, Date.now())).catch((error: Error) => console.error('Order failed:', error.message));

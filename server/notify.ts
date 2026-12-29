@@ -6,6 +6,7 @@ import { prayersFor } from '../shared/prayer.js';
 import { dayPeriod, leaveTime } from '../shared/schedule.js';
 import { config } from './config.js';
 import { writePrivate } from './secure-fs.js';
+import { RETENTION } from './retention.js';
 import { allEvents, id, save, state } from './store.js';
 import { failed, ok } from './signals.js';
 
@@ -220,7 +221,7 @@ async function deliver(due: Pick<Due, 'key' | 'kind' | 'text'>, url = '/#/today'
   const appLang: Lang = state.subscriptions[0]?.lang ?? 'en';
   const shown = await textFor(appLang);
   state.alerts.unshift({ id: id(), at: new Date().toISOString(), kind: due.kind, ...shown, title: `${ICONS[due.kind]} ${shown.title}` });
-  state.alerts.length = Math.min(state.alerts.length, 30);
+  state.alerts.length = Math.min(state.alerts.length, RETENTION.alerts);
 
   const gone: string[] = [];
   await Promise.all(
@@ -352,7 +353,7 @@ export function startScheduler(write?: BriefingWriter) {
       state.sentAlerts.push(d.key);
       await deliver(d);
     }
-    if (state.sentAlerts.length > 500) state.sentAlerts = state.sentAlerts.slice(-300);
+    if (state.sentAlerts.length > RETENTION.sentAlertsMax) state.sentAlerts = state.sentAlerts.slice(-RETENTION.sentAlertsKeep);
   };
   setInterval(() => void tick().catch((e) => console.error('Alert check failed', e)), 30_000);
   void tick();

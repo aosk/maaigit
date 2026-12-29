@@ -3,6 +3,7 @@ import { config } from './config.js';
 import { cachedInbox } from './gmail-inbox.js';
 import { alertKey } from './notify.js';
 import { neutralize } from './ai/untrusted.js';
+import { RETENTION } from './retention.js';
 import { id, save, state } from './store.js';
 
 /**
@@ -264,7 +265,7 @@ async function watchKeys(now = new Date()): Promise<void> {
         : { title: left < 0 ? `${entry.name} has expired` : left === 0 ? `${entry.name} expires today` : `${entry.name} expires in ${left} day${left === 1 ? '' : 's'}`, body: `${SERVICES[entry.service].name}${where}: make a new key, put it in place, then mark it renewed in Admin → Keys.` },
     ).catch(() => {});
   }
-  if (state.sentAlerts.length > 500) state.sentAlerts = state.sentAlerts.slice(-300);
+  if (state.sentAlerts.length > RETENTION.sentAlertsMax) state.sentAlerts = state.sentAlerts.slice(-RETENTION.sentAlertsKeep);
   save();
 }
 

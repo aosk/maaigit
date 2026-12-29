@@ -1,5 +1,6 @@
 import type { NewsDigest, NewsRaw, NewsSection } from '../../shared/types.js';
 import { config } from '../config.js';
+import { RETENTION } from '../retention.js';
 import { audit, save, state } from '../store.js';
 import { discoverFeeds, parseFeed, safeLink, storyId } from './parse.js';
 import { MODEL_WORDS, NEWS_SOURCES, SAUDI_WORDS, type NewsSource } from './sources.js';
@@ -9,7 +10,6 @@ import { MODEL_WORDS, NEWS_SOURCES, SAUDI_WORDS, type NewsSource } from './sourc
 const MAX_BYTES = 2_000_000;
 const MAX_AGE_MS = 4 * 86_400_000;
 const PER_SOURCE = 25;
-const MAX_ITEMS = 300;
 const AGENT = 'MAAI/1.0 (personal assistant; news reader)';
 
 /** Hosts that carry a source's feed but not its pages (a feed on its own subdomain). */
@@ -113,7 +113,7 @@ export function refreshNews({ minAgeMs = 0, fetcher = fetch, now = Date.now() }:
     for (const item of [...fresh, ...kept]) byId.set(item.id, item);
     state.news = {
       fetchedAt: new Date(now).toISOString(),
-      items: [...byId.values()].sort((a, b) => b.publishedAt.localeCompare(a.publishedAt)).slice(0, MAX_ITEMS),
+      items: [...byId.values()].sort((a, b) => b.publishedAt.localeCompare(a.publishedAt)).slice(0, RETENTION.newsItems),
       sources: results.map((r) => ({ name: r.source.name, section: r.source.section, ok: r.items.length > 0, items: r.items.length, error: r.error })),
     };
     save();

@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { RETENTION } from './retention.js';
 import { writePrivate } from './secure-fs.js';
 import { failed, ok } from './signals.js';
 import type Anthropic from '@anthropic-ai/sdk';
@@ -366,7 +367,7 @@ function load(): State {
   };
   saved.teamSettings = { enabled: saved.teamSettings?.enabled !== false, alertPhone: saved.teamSettings?.alertPhone, fromHour: saved.teamSettings?.fromHour ?? 8, toHour: saved.teamSettings?.toHour ?? 21, hoursBetween: saved.teamSettings?.hoursBetween ?? 4 };
   saved.courier = { enabled: saved.courier?.enabled === true, shortAddress: saved.courier?.shortAddress ?? '', fullDetails: saved.courier?.fullDetails ?? '', doorPhotoPath: saved.courier?.doorPhotoPath ?? '' };
-  saved.courierLog = Array.isArray(saved.courierLog) ? saved.courierLog.slice(-200) : [];
+  saved.courierLog = Array.isArray(saved.courierLog) ? saved.courierLog.slice(-RETENTION.courierLog) : [];
   saved.mediaUse = saved.mediaUse && typeof saved.mediaUse === 'object' && !Array.isArray(saved.mediaUse) ? saved.mediaUse : {};
   saved.courierFlags = saved.courierFlags && typeof saved.courierFlags === 'object' && !Array.isArray(saved.courierFlags) ? saved.courierFlags : {};
   saved.revokedSessions = saved.revokedSessions ?? {};
@@ -388,18 +389,14 @@ export function save() {
   saveTimer = setTimeout(flushSave, 500);
 }
 
-/** The most finished approval cards kept (waiting ones are always kept), and the most chat turns shown. */
-const KEEP_PROPOSALS = 200;
-const KEEP_TURNS = 300;
-
-/** Keeps the saved file from growing for ever: old finished cards and old chat turns are let go. */
+/** Keeps the saved file from growing for ever: old finished cards and old chat turns are let go (how many stay: see retention.ts). */
 function tidy() {
   const finished = state.proposals.filter((p) => p.status !== 'pending');
-  if (finished.length > KEEP_PROPOSALS) {
-    const drop = new Set(finished.slice(0, finished.length - KEEP_PROPOSALS));
+  if (finished.length > RETENTION.finishedProposals) {
+    const drop = new Set(finished.slice(0, finished.length - RETENTION.finishedProposals));
     state.proposals = state.proposals.filter((p) => !drop.has(p));
   }
-  for (const c of state.conversations) if (c.turns.length > KEEP_TURNS) c.turns = c.turns.slice(-KEEP_TURNS);
+  for (const c of state.conversations) if (c.turns.length > RETENTION.chatTurns) c.turns = c.turns.slice(-RETENTION.chatTurns);
 }
 
 /** Writes any change not yet written, now (used when the server is told to stop). A failed write is tried again, not fatal. */
@@ -422,7 +419,7 @@ export function flushSave() {
 
 export function audit(event: string, who: string, outcome: AuditEntry['outcome']) {
   state.audit.unshift({ id: id(), at: new Date().toISOString(), event, who, outcome });
-  state.audit.length = Math.min(state.audit.length, 200);
+  state.audit.length = Math.min(state.audit.length, RETENTION.audit);
   save();
 }
 

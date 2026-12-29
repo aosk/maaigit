@@ -6,6 +6,7 @@ import { onInbound } from './inbound.js';
 import { knownName } from './intake.js';
 import { askForFile, fileBlock, type MediaFile } from './media.js';
 import { alertMessage } from './notify.js';
+import { RETENTION } from './retention.js';
 import { agentEnabled, save, state } from './store.js';
 
 /**
@@ -29,7 +30,6 @@ const PAYMENT_EVERY_MS = 30 * 60_000;
 const FRESH_MS = 30 * 60_000;
 /** Claude reads at most this many strangers' messages an hour (cost and abuse cap). */
 const ANALYSES_PER_HOUR = 60;
-const LOG_KEEP = 200;
 /** Pictures read from one courier in a day (a PDF from a courier is never read). */
 const FILES_PER_COURIER_DAY = { image: 2, pdf: 0 };
 export const VOICE_NOTE = '[A voice note]';
@@ -112,7 +112,7 @@ const TEXTS = {
 
 function log(entry: Omit<CourierLogEntry, 'at'>, now: number): void {
   state.courierLog.push({ at: new Date(now).toISOString(), ...entry });
-  state.courierLog = state.courierLog.slice(-LOG_KEEP);
+  state.courierLog = state.courierLog.slice(-RETENTION.courierLog);
   save();
 }
 

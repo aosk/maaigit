@@ -1,11 +1,10 @@
 import type { UsageDesk, UsagePurpose, UsageRow } from '../shared/types.js';
 import { config } from './config.js';
+import { RETENTION } from './retention.js';
 import { audit, save, state } from './store.js';
 import { deskId } from './trading/desk.js';
 
 /** Counts Claude tokens per day and feature, for the admin portal. */
-
-const KEEP_DAYS = 90;
 
 interface ApiUsage {
   input_tokens: number;
@@ -135,7 +134,7 @@ export function recordUsage(purpose: UsagePurpose, usage: ApiUsage, now = new Da
     audit(`Claude's daily ceiling of ${usd(DAILY_BUDGET_USD)} reached: news, calendar and other background reading wait for tomorrow`, 'MAAI', 'done');
   }
 
-  const oldest = dayKey(new Date(now.getTime() - KEEP_DAYS * 86_400_000));
+  const oldest = dayKey(new Date(now.getTime() - RETENTION.usageLogDays * 86_400_000));
   state.usageLog = state.usageLog.filter((r) => r.day >= oldest);
   save();
   spendWatcher?.(purpose, now);

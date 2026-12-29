@@ -1,4 +1,5 @@
 import { cachedInbox } from './gmail-inbox.js';
+import { RETENTION } from './retention.js';
 import { save, state } from './store.js';
 
 /**
@@ -6,16 +7,14 @@ import { save, state } from './store.js';
  * email stops asking once its reply was sent or its meeting booked.
  */
 
-const KEEP = 500;
-
 type HandledMail = { how: 'replied' | 'meeting'; at: string };
 
 export function markHandled(uid: number | undefined, how: HandledMail['how']): void {
   if (!Number.isInteger(uid) || !uid || uid < 0) return;
   state.handledMail[String(uid)] = { how, at: new Date().toISOString() };
   const keys = Object.keys(state.handledMail);
-  if (keys.length > KEEP) {
-    for (const key of keys.sort((a, b) => state.handledMail[a].at.localeCompare(state.handledMail[b].at)).slice(0, keys.length - KEEP)) delete state.handledMail[key];
+  if (keys.length > RETENTION.handledMail) {
+    for (const key of keys.sort((a, b) => state.handledMail[a].at.localeCompare(state.handledMail[b].at)).slice(0, keys.length - RETENTION.handledMail)) delete state.handledMail[key];
   }
   save();
 }

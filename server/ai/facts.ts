@@ -3,6 +3,7 @@ import { eventEnd, leaveTime } from '../../shared/schedule.js';
 import { asanaConfigured, cachedTasks, todayIso } from '../asana.js';
 import { cachedInbox } from '../gmail-inbox.js';
 import { handledOf } from '../mail-handled.js';
+import { RETENTION } from '../retention.js';
 import { allEvents, save, state } from '../store.js';
 import { dayKey } from '../usage.js';
 import { computeStress, weekOf } from '../stress.js';
@@ -77,7 +78,7 @@ export function briefingFacts(lang: Lang, now = new Date()): BriefingFacts {
   // The day's highest score is kept, so the week shows how loaded each day got.
   if (stress.score > (state.stressDays[today] ?? 0)) {
     state.stressDays[today] = stress.score;
-    for (const key of Object.keys(state.stressDays).sort().slice(0, -30)) delete state.stressDays[key];
+    for (const key of Object.keys(state.stressDays).sort().slice(0, -RETENTION.stressDays)) delete state.stressDays[key];
     save();
   }
 

@@ -1,5 +1,6 @@
 import { EventEmitter } from 'node:events';
 import type { BotCommand, DeviceAction } from '../shared/types.js';
+import { RETENTION } from './retention.js';
 import { agentEnabled, audit, id, save, state } from './store.js';
 import { alertMessage } from './notify.js';
 import { BotInputError, str } from './bot-input.js';
@@ -7,8 +8,6 @@ import { botConnected } from './bot-key.js';
 
 /** The commands MAAI queues for the device bot: each is handed over once, and what the bot says came of it is kept. */
 
-/** Commands kept in the history (waiting ones are always kept). */
-const MAX_COMMANDS = 200;
 /** A command the bot has not picked up in this long is dropped: a reply a day late is worse than none. */
 const COMMAND_TTL_MS = 24 * 3_600_000;
 /** Saving a contact is as good days later: it waits for the computer to be on. */
@@ -95,8 +94,9 @@ export function queueCommand(command: Pick<BotCommand, 'kind' | 'text' | 'phone'
   state.bot.commands.push(queued);
   queuedSignal.emit('queued');
   const finished = state.bot.commands.filter((c) => c.status !== 'queued');
-  if (finished.length > MAX_COMMANDS) {
-    const drop = new Set(finished.slice(0, finished.length - MAX_COMMANDS));
+  // Only so many finished commands stay in the history (waiting ones are always kept).
+  if (finished.length > RETENTION.botCommands) {
+    const drop = new Set(finished.slice(0, finished.length - RETENTION.botCommands));
     state.bot.commands = state.bot.commands.filter((c) => !drop.has(c));
   }
   save();

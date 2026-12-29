@@ -1,4 +1,5 @@
 import type { Lang, Proposal } from '../../shared/types.js';
+import { RETENTION } from '../retention.js';
 import { agentEnabled, audit, id, save, state, type Conversation } from '../store.js';
 import { apiErrorMessage, client, stream, textOf, type MessageParam, type OnEvent, type ServerTool, type Tool, type ToolUse } from './claude.js';
 import { config } from '../config.js';
@@ -90,8 +91,6 @@ function decisionsSince(conversation: Conversation): { note: string; ids: string
 const voiceNote = (voice: Lang) =>
   `[This message was dictated by voice; the speech recogniser was listening for ${voice === 'ar' ? 'Arabic' : 'English'}, so words of the other language may be written in the wrong script or mis-heard.]`;
 
-/** Most messages kept in the history sent to Claude; older whole exchanges are let go. */
-const KEEP_MESSAGES = 40;
 const STALE_CONTEXT = '<context>(an earlier snapshot of the day, no longer current)</context>';
 const CONTEXT = /<context>[\s\S]*?<\/context>/;
 
@@ -130,7 +129,8 @@ const startsExchange = (m: MessageParam) => m.role === 'user' && (typeof m.conte
  */
 function compact(messages: MessageParam[]) {
   let changed = false;
-  while (messages.length > KEEP_MESSAGES) {
+  // Most messages kept in the history sent to Claude; older whole exchanges are let go.
+  while (messages.length > RETENTION.apiMessages) {
     const next = messages.findIndex((m, i) => i > 0 && startsExchange(m));
     if (next < 0) break;
     messages.splice(0, next);
@@ -258,7 +258,7 @@ async function answer(conversation: Conversation, userText: string, lang: Lang, 
       dropThinking(messages, before + 1);
     }
     console.log(`Assistant: ${Date.now() - started} ms in all (${quick ? 'low' : 'medium'} effort); first sign after ${firstSign} ms, first word after ${firstText || 'no'} ms; ${timing.rounds.length} round(s): ${timing.rounds.join(', ')} ms; tools: ${timing.tools.join(', ') || 'none'}; ${chatTools.length}/${tools.length} offered; ${messages.length} messages kept.`);
-    conversation.announced = [...(conversation.announced ?? []), ...decisions.ids].slice(-200);
+    conversation.announced = [...(conversation.announced ?? []), ...decisions.ids].slice(-RETENTION.announcedCards);
     return { text: text || (lang === 'ar' ? 'تم.' : 'Done.'), proposals: created };
   } catch (error) {
     // Roll back so a failed turn never leaves half a tool exchange in the history.

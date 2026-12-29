@@ -7,6 +7,7 @@ import { botStatus } from './bot.js';
 import { config } from './config.js';
 import { fetchInbox, inboxConfigured } from './gmail-inbox.js';
 import { knownName } from './intake.js';
+import { RETENTION } from './retention.js';
 import { save, state } from './store.js';
 import { whatsappConfigured } from './whatsapp.js';
 
@@ -101,8 +102,8 @@ export function labelFeedItem(key: string, needsReply: 'yes' | 'no' | null): voi
   if (needsReply) state.feedLabels[key] = { needsReply, at: new Date().toISOString() };
   else delete state.feedLabels[key];
   const keys = Object.keys(state.feedLabels);
-  if (keys.length > 500) {
-    for (const old of keys.sort((a, b) => state.feedLabels[a].at.localeCompare(state.feedLabels[b].at)).slice(0, keys.length - 500)) delete state.feedLabels[old];
+  if (keys.length > RETENTION.feedLabels) {
+    for (const old of keys.sort((a, b) => state.feedLabels[a].at.localeCompare(state.feedLabels[b].at)).slice(0, keys.length - RETENTION.feedLabels)) delete state.feedLabels[old];
   }
   save();
 }

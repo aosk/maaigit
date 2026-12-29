@@ -1,6 +1,7 @@
 import { zoneOffsetMs } from './zone.js';
 import type { CourierSettings, Duty, Team, TeamMember, TeamSettings, TeamsView } from '../shared/types.js';
 import { stripInvisible } from './ai/untrusted.js';
+import { RETENTION } from './retention.js';
 import { audit, id, save, state } from './store.js';
 
 /**
@@ -14,8 +15,6 @@ export class TeamError extends Error {}
 const MAX_TEAMS = 20;
 const MAX_MEMBERS = 300;
 const MAX_OPEN_DUTIES = 500;
-/** Finished duties are kept this long (for the log), then forgotten. */
-const KEEP_CLOSED_DAYS = 90;
 
 /** A name or a title: one visible line, no markup, at most `max` characters. */
 const line = (value: unknown, max: number): string =>
@@ -150,8 +149,8 @@ export function createDuty(input: { title?: unknown; phone?: unknown; due?: unkn
   if (openDuties().length >= MAX_OPEN_DUTIES) throw new TeamError(`At most ${MAX_OPEN_DUTIES} open items.`);
   const duty: Duty = { id: id(), title, phone, name: member.name, teamId, due: parseDue(input.due, now), status: 'open', createdAt: now.toISOString(), reminders: [], replies: [], source: input.source ?? 'manual' };
   state.duties.push(duty);
-  // Finished ones past their keeping time are let go.
-  const cutoff = new Date(now.getTime() - KEEP_CLOSED_DAYS * 86_400_000).toISOString();
+  // Finished ones are kept for the log, and let go past their keeping time.
+  const cutoff = new Date(now.getTime() - RETENTION.closedDutyDays * 86_400_000).toISOString();
   state.duties = state.duties.filter((d) => isOpen(d) || (d.closedAt ?? d.createdAt) >= cutoff);
   audit(`Follow-up created for ${member.name}: ${title}`, input.source === 'assistant' ? 'MAAI' : 'User', 'done');
   save();

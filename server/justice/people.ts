@@ -1,6 +1,7 @@
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { JusticeAttempt, JusticePerson } from '../../shared/types.js';
 import { cleanText } from '../ai/untrusted.js';
+import { RETENTION } from '../retention.js';
 import { id, save, state } from '../store.js';
 import { normalizePhone } from '../teams.js';
 import { dayKey } from '../usage.js';
@@ -10,7 +11,6 @@ import { dayKey } from '../usage.js';
 export class JusticeInputError extends Error {}
 
 const MAX_PEOPLE = 500;
-const LOG_LINES = 50;
 const GUEST_COOKIE = 'maai_guest';
 
 const person = (personId: string): JusticePerson => {
@@ -91,7 +91,7 @@ export function endSessions(personId: string): JusticePerson {
 
 export function note(what: JusticeAttempt['what'], phone: string, now = Date.now()): void {
   const name = state.justice.people.find((p) => p.phone === phone)?.name;
-  state.justice.log = [{ at: new Date(now).toISOString(), phone, ...(name ? { name } : {}), what }, ...state.justice.log].slice(0, LOG_LINES);
+  state.justice.log = [{ at: new Date(now).toISOString(), phone, ...(name ? { name } : {}), what }, ...state.justice.log].slice(0, RETENTION.justiceLog);
   save();
 }
 

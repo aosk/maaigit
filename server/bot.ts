@@ -1,6 +1,7 @@
 import type { BotStatus, InboxMessage } from '../shared/types.js';
 import { config } from './config.js';
 import { phoneDigits } from '../shared/vcard.js';
+import { RETENTION } from './retention.js';
 import { audit, id, save, state } from './store.js';
 import { cleanText } from './ai/untrusted.js';
 import { BotInputError, digits, parse, str, VOICE_NOTE_MARK, type Incoming, type Unusable } from './bot-input.js';
@@ -21,8 +22,6 @@ export { BotInputError } from './bot-input.js';
 export { botConnected, createKey, keyMatches, revokeKey } from './bot-key.js';
 export { botOnline, DEVICE_ACTIONS, deviceTarget, finishCommand, queueCommand, recentResults, takeCommands, waitForCommands, watchOtpFailures } from './bot-commands.js';
 
-/** Delivered messages kept, newest first. */
-const MAX_MESSAGES = 1000;
 /** Most messages in one delivery. */
 export const MAX_BATCH = 200;
 /** Only messages this recent are answered or alerted, so reading older chats does not answer weeks of messages. */
@@ -257,13 +256,13 @@ export function receiveFromBot(body: unknown, now = Date.now(), onOrder: (order:
   return result;
 }
 
-/** Old delivered messages go after the days the user chose, and never more than MAX_MESSAGES are kept. */
+/** Old delivered messages go after the days the user chose, and never more than RETENTION.botMessages are kept (the newest). */
 export function pruneBotMessages(now = Date.now()): void {
   const oldest = now - config.whatsappDays * 86_400_000;
   state.inbox = state.inbox.filter((m) => m.via !== 'bot' || Date.parse(m.receivedAt) >= oldest);
   const delivered = state.inbox.filter((m) => m.via === 'bot').sort((a, b) => a.receivedAt.localeCompare(b.receivedAt));
-  if (delivered.length > MAX_MESSAGES) {
-    const drop = new Set(delivered.slice(0, delivered.length - MAX_MESSAGES));
+  if (delivered.length > RETENTION.botMessages) {
+    const drop = new Set(delivered.slice(0, delivered.length - RETENTION.botMessages));
     state.inbox = state.inbox.filter((m) => !drop.has(m));
   }
 }

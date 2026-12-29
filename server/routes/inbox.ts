@@ -6,6 +6,7 @@ import { digestWhatsApp } from '../ai/whatsapp.js';
 import { ANSWER_WINDOW_MS, canAnswer, pruneWhatsApp, sendWhatsApp, whatsappConfigured } from '../whatsapp.js';
 import { isEmail, sendMail } from '../mail.js';
 import { fetchInbox, inboxConfigured, trashEmail } from '../gmail-inbox.js';
+import { RETENTION } from '../retention.js';
 import { agentEnabled, audit, id, save, state } from '../store.js';
 import { BotInputError, canSendByBot, pruneBotMessages, queueCommand, saveContact } from '../bot.js';
 import { inboxFeed, labelFeedItem } from '../inbox-feed.js';
@@ -36,8 +37,8 @@ inbox.post('/inbox', (req, res) => {
   // Pasted messages are kept like the WhatsApp ones: the newest 500. Only pasted ones are counted and dropped:
   // messages the bot or Twilio delivered have their own limits, and must never be deleted by a paste.
   const pasted = state.inbox.filter((m) => !m.via);
-  if (pasted.length > 500) {
-    const drop = new Set(pasted.slice(0, pasted.length - 500));
+  if (pasted.length > RETENTION.pastedMessages) {
+    const drop = new Set(pasted.slice(0, pasted.length - RETENTION.pastedMessages));
     state.inbox = state.inbox.filter((m) => !drop.has(m));
   }
   save();

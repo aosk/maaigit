@@ -5,6 +5,7 @@ import { approveCard, cancelCard } from '../approve.js';
 import { chatSuggestions } from '../suggestions.js';
 import { releaseUploads, takeUploads } from '../uploads.js';
 import { MAX_WAV_BYTES, hear } from '../stt.js';
+import { RETENTION } from '../retention.js';
 import { id, save, state } from '../store.js';
 import { explain, find, lang, text, wrap } from './http.js';
 
@@ -98,7 +99,7 @@ assistant.post('/chat/reset', (_req, res) => {
   // search results, context snapshots) is never read again, and is not kept on disk.
   for (const old of state.conversations) old.apiMessages = [];
   state.conversations.unshift({ id: id(), apiMessages: [], turns: [] });
-  state.conversations.length = Math.min(state.conversations.length, 20);
+  state.conversations.length = Math.min(state.conversations.length, RETENTION.conversations);
   save();
   res.status(204).end();
 });

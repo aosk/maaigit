@@ -7,6 +7,7 @@ import { alertMessage } from './notify.js';
 import { failed, ok } from './signals.js';
 import { askedTime, book, bookNow, offerCard, tellBooked } from './intake-booking.js';
 import { freeSlots } from './meeting-slots.js';
+import { RETENTION } from './retention.js';
 import { agentEnabled, allEvents, audit, save, state, type IntakeState } from './store.js';
 import { claimAck, fixedReply } from './whatsapp.js';
 import { whatsappAiAllowed } from './wa-budget.js';
@@ -354,7 +355,7 @@ async function answerNow(message: InboxMessage, send: (text: string) => void, no
     if (text) {
       send(text);
       round.sent.push({ text, at: new Date(now).toISOString() });
-      round.sent = round.sent.slice(-20);
+      round.sent = round.sent.slice(-RETENTION.intakeSent);
       audit(`${result ? 'AI first reply' : 'Fixed note'} queued to ${cleanText(message.from, 60)}`, 'MAAI', 'done');
       if (result) ok('replies');
     }
