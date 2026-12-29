@@ -294,25 +294,11 @@ export function takeOrder(order: Order, now = Date.now()): void {
   queue = queue.then(() => carryOut(order, Date.now())).catch((error: Error) => console.error('Order failed:', error.message));
 }
 
-async function carryOut(order: Order, now: number): Promise<void> {
-  const phone = state.bot.orderPhone;
-  if (!phone) return;
-  const lang: Lang = arabic(order.text) ? 'ar' : 'en';
-  const reply = (text: string) => queueCommand({ kind: 'reply', phone, toName: 'MAAI', text: `${sig()}${text}`.slice(0, 4000), automatic: true, tag: 'self' });
+/** Sends one answer to the order number. */
+type Reply = (text: string) => unknown;
 
-  // A recording that reaches here is one the device bot could not write out (it does that itself, on the user's
-  // computer; the first note only starts the set-up). Nothing outside is used to hear it: say so, and offer both ways on.
-  if (order.audio) {
-    reply('ما قدرت أحوّل التسجيل لنص الآن. جرّب بعد دقائق، أو اكتب الأمر.\nI could not turn that voice note into text just now. Try again in a few minutes, or type the order.');
-    return;
-  }
-
-  // "اختبار" / "ping": a quick are-you-alive check. Answered whatever the lock state, and it never uses up an order.
-  if (PING.test(plainDigits((order.text ?? '').trim()))) {
-    reply(pingReply(arabic(order.text)));
-    return;
-  }
-
+/** Counts the order against the hour's limit. False when the limit is reached: it is not carried out. */
+function withinHourLimit(lang: Lang, now: number, reply: Reply): boolean {
   const hourAgo = new Date(now - 3_600_000).toISOString();
   const recent = (state.bot.orderTimes ?? []).filter((t) => t > hourAgo);
   if (recent.length >= PER_HOUR) {
@@ -320,84 +306,54 @@ async function carryOut(order: Order, now: number): Promise<void> {
     if (recent.length === PER_HOUR) reply(lang === 'ar' ? `وصلت الحد (${PER_HOUR} أمر في الساعة). جرّب بعد قليل.` : `That is ${PER_HOUR} orders this hour, the limit. Try again a little later.`);
     // One entry past the limit marks that the notice was sent; more would only grow the list.
     state.bot.orderTimes = recent.length === PER_HOUR ? [...recent, new Date(now).toISOString()] : recent;
-    return;
+    return false;
   }
   state.bot.orderTimes = [...recent, new Date(now).toISOString()];
+  return true;
+}
 
-  // A picture or a PDF with no words is an order too: "tell me what this is and what I need to do".
-  const text = order.text.trim() || (order.attachment ? FILE_ALONE.ar : '');
-  if (!text) {
-    // No words to tell the language by: both.
-    reply('ما قدرت أقرأ هذي الرسالة (ملف من نوع ما أقراه). اكتب الأمر، أو أرسله تسجيلاً صوتياً أو صورة أو PDF.\nI could not read that message (a kind of file I do not read). Type the order, or send it as a voice note, a picture or a PDF.');
+/** "فتح 123456": checks the PIN, unlocks for an hour, and queues what was held while the number was locked. */
+async function unlockWithPin(pin: string, ar: boolean, now: number, reply: Reply): Promise<void> {
+  const problem = await checkPin(pin, ar, now, 'unlock');
+  save();
+  if (problem) {
+    reply(problem);
     return;
   }
+  state.bot.orderUnlockedUntil = new Date(now + UNLOCK_MS).toISOString();
+  save();
+  audit('Order number unlocked from WhatsApp for an hour', 'You (WhatsApp, with PIN)', 'done');
+  void alertWhatsAppApproval(ar ? 'فُتح رقم الأوامر لمدة ساعة' : 'The order number was unlocked for an hour', { ar: 'فُتح من الواتساب', en: 'Unlocked from WhatsApp' }).catch(() => {});
+  reply(ar ? pickOne(['🔓 مفتوح لمدة ساعة. للقفل الآن أرسل: قفل', '🔓 فتحت لك ساعة. للإقفال الحين أرسل: قفل', '🔓 تمام، مفتوح ساعة. إذا بتقفل أرسل: قفل']) : pickOne(['🔓 Unlocked for an hour. To lock now, send: lock', '🔓 Open for an hour. Send: lock to close now', '🔓 Done, open for an hour. Send lock to close.']));
+  const waiting = held;
+  held = null;
+  delete state.bot.orderLockNoticeAt;
+  if (waiting && now - waiting.at < HOLD_MS && waiting.orders.length) {
+    // Several messages are one request written in pieces: they run as one order, in the order they came.
+    const withFile = [...waiting.orders].reverse().find((o) => o.attachment);
+    const order: Order = { ...(withFile ?? waiting.orders[waiting.orders.length - 1]), text: waiting.orders.map((o) => o.text.trim()).filter(Boolean).join('\n') };
+    queue = queue.then(() => carryOut(order, Date.now())).catch((error: Error) => console.error('Order failed:', error.message));
+  }
+}
 
-  const plain = plainDigits(text);
+/** An order sent while the number is locked: held to run after unlocking, and answered with the "send your PIN" notice. */
+function holdWhileLocked(order: Order, withPin: boolean, ar: boolean, now: number, reply: Reply): void {
+  // Kept to run after unlocking, unless it holds the PIN (which never reaches the assistant). The reply is the same.
+  if (!withPin) {
+    if (!held || now - held.at >= HOLD_MS) held = { orders: [], at: now };
+    held.orders = [...held.orders, order].slice(-HELD_MAX);
+  }
+  // Said once for a run of messages (with or without the PIN in them, so the silence tells nothing either).
+  const last = Date.parse(state.bot.orderLockNoticeAt ?? '');
+  if (Number.isFinite(last) && now - last < LOCK_NOTICE_MS) return;
+  state.bot.orderLockNoticeAt = new Date(now).toISOString();
+  save();
+  reply(ar ? pickOne(['🔒 رقم الأوامر مقفل. أرسل: فتح ثم رمزك (مثال: فتح 123456)، وبنفّذ اللي أرسلته.', '🔒 الرقم مقفول حاليًا. افتحه بـ: فتح ثم رمزك، وراح أنفّذ طلبك بعدها.', '🔒 مقفول. أرسل «فتح» ومعها رمزك عشان أكمل اللي طلبته.']) : pickOne(['🔒 Locked. Send: unlock <your PIN> (e.g. unlock 123456), and what you sent runs then.', '🔒 The number is locked. Send unlock and your PIN, and I will run what you sent.', '🔒 Locked right now. Open it with: unlock <PIN>, then your message runs.']));
+}
+
+/** Puts the order to the assistant, in the conversation open in the app, and answers with its words and its numbered cards. */
+async function askAssistant(order: Order, text: string, phone: string, lang: Lang, now: number, reply: Reply): Promise<void> {
   const ar = lang === 'ar';
-
-  // "فتح 123456" unlocks for an hour (and runs an order held while locked); "قفل" locks again.
-  if (LOCK.test(plain)) {
-    lockOrders();
-    audit('Order number locked from WhatsApp', 'You (WhatsApp)', 'done');
-    reply(ar ? pickOne(['🔒 قفلت رقم الأوامر.', '🔒 تم القفل.', '🔒 أقفلت الرقم الحين.']) : pickOne(['🔒 Locked.', '🔒 Locked it now.', '🔒 Order number locked.']));
-    return;
-  }
-  const unlock = UNLOCK.exec(plain);
-  if (unlock) {
-    const problem = await checkPin(unlock[1], ar, now, 'unlock');
-    save();
-    if (problem) {
-      reply(problem);
-      return;
-    }
-    state.bot.orderUnlockedUntil = new Date(now + UNLOCK_MS).toISOString();
-    save();
-    audit('Order number unlocked from WhatsApp for an hour', 'You (WhatsApp, with PIN)', 'done');
-    void alertWhatsAppApproval(ar ? 'فُتح رقم الأوامر لمدة ساعة' : 'The order number was unlocked for an hour', { ar: 'فُتح من الواتساب', en: 'Unlocked from WhatsApp' }).catch(() => {});
-    reply(ar ? pickOne(['🔓 مفتوح لمدة ساعة. للقفل الآن أرسل: قفل', '🔓 فتحت لك ساعة. للإقفال الحين أرسل: قفل', '🔓 تمام، مفتوح ساعة. إذا بتقفل أرسل: قفل']) : pickOne(['🔓 Unlocked for an hour. To lock now, send: lock', '🔓 Open for an hour. Send: lock to close now', '🔓 Done, open for an hour. Send lock to close.']));
-    const waiting = held;
-    held = null;
-    delete state.bot.orderLockNoticeAt;
-    if (waiting && now - waiting.at < HOLD_MS && waiting.orders.length) {
-      // Several messages are one request written in pieces: they run as one order, in the order they came.
-      const withFile = [...waiting.orders].reverse().find((o) => o.attachment);
-      const order: Order = { ...(withFile ?? waiting.orders[waiting.orders.length - 1]), text: waiting.orders.map((o) => o.text.trim()).filter(Boolean).join('\n') };
-      queue = queue.then(() => carryOut(order, Date.now())).catch((error: Error) => console.error('Order failed:', error.message));
-    }
-    return;
-  }
-
-  // "approve 3 123456" / "cancel 3" never go to the assistant: the PIN stays out of Claude and the history.
-  const decided = await approval(plain, lang, now).finally(save);
-  if (decided) {
-    reply(decided);
-    return;
-  }
-  // An approval or unlock MAAI could not read, or anything with the PIN in it, stays out of the assistant too.
-  // While the number is locked, a number in the message is not checked against the PIN here: the answer would
-  // differ when it matched, letting someone holding the phone test five guesses a message past the three-tries lock.
-  const withPin = await holdsPin(plain);
-  if (LOOKS_LIKE_APPROVAL.test(plain) || /^(?:unlock|فتح|افتح)\s*\d/i.test(plain) || (withPin && unlocked(now))) {
-    reply(lang === 'ar' ? 'ما فهمت الموافقة. اكتبها هكذا: موافق 3 ثم رمزك (مثال: موافق 3 123456).' : 'I could not read that approval. Write it like: approve 3 and your PIN (for example: approve 3 123456).');
-    return;
-  }
-
-  // Questions and orders need the number unlocked: a phone in someone else's hand learns nothing.
-  if (!unlocked(now)) {
-    // Kept to run after unlocking, unless it holds the PIN (which never reaches the assistant). The reply is the same.
-    if (!withPin) {
-      if (!held || now - held.at >= HOLD_MS) held = { orders: [], at: now };
-      held.orders = [...held.orders, order].slice(-HELD_MAX);
-    }
-    // Said once for a run of messages (with or without the PIN in them, so the silence tells nothing either).
-    const last = Date.parse(state.bot.orderLockNoticeAt ?? '');
-    if (Number.isFinite(last) && now - last < LOCK_NOTICE_MS) return;
-    state.bot.orderLockNoticeAt = new Date(now).toISOString();
-    save();
-    reply(ar ? pickOne(['🔒 رقم الأوامر مقفل. أرسل: فتح ثم رمزك (مثال: فتح 123456)، وبنفّذ اللي أرسلته.', '🔒 الرقم مقفول حاليًا. افتحه بـ: فتح ثم رمزك، وراح أنفّذ طلبك بعدها.', '🔒 مقفول. أرسل «فتح» ومعها رمزك عشان أكمل اللي طلبته.']) : pickOne(['🔒 Locked. Send: unlock <your PIN> (e.g. unlock 123456), and what you sent runs then.', '🔒 The number is locked. Send unlock and your PIN, and I will run what you sent.', '🔒 Locked right now. Open it with: unlock <PIN>, then your message runs.']));
-    return;
-  }
-
   const conversation = currentConversation();
   for (const start = Date.now(); answering.has(conversation.id) && Date.now() - start < WAIT_MS; ) await pause(1000);
   if (answering.has(conversation.id)) {
@@ -428,4 +384,73 @@ async function carryOut(order: Order, now: number): Promise<void> {
     answering.delete(conversation.id);
     save();
   }
+}
+
+async function carryOut(order: Order, now: number): Promise<void> {
+  const phone = state.bot.orderPhone;
+  if (!phone) return;
+  const lang: Lang = arabic(order.text) ? 'ar' : 'en';
+  const reply = (text: string) => queueCommand({ kind: 'reply', phone, toName: 'MAAI', text: `${sig()}${text}`.slice(0, 4000), automatic: true, tag: 'self' });
+
+  // A recording that reaches here is one the device bot could not write out (it does that itself, on the user's
+  // computer; the first note only starts the set-up). Nothing outside is used to hear it: say so, and offer both ways on.
+  if (order.audio) {
+    reply('ما قدرت أحوّل التسجيل لنص الآن. جرّب بعد دقائق، أو اكتب الأمر.\nI could not turn that voice note into text just now. Try again in a few minutes, or type the order.');
+    return;
+  }
+
+  // "اختبار" / "ping": a quick are-you-alive check. Answered whatever the lock state, and it never uses up an order.
+  if (PING.test(plainDigits((order.text ?? '').trim()))) {
+    reply(pingReply(arabic(order.text)));
+    return;
+  }
+
+  if (!withinHourLimit(lang, now, reply)) return;
+
+  // A picture or a PDF with no words is an order too: "tell me what this is and what I need to do".
+  const text = order.text.trim() || (order.attachment ? FILE_ALONE.ar : '');
+  if (!text) {
+    // No words to tell the language by: both.
+    reply('ما قدرت أقرأ هذي الرسالة (ملف من نوع ما أقراه). اكتب الأمر، أو أرسله تسجيلاً صوتياً أو صورة أو PDF.\nI could not read that message (a kind of file I do not read). Type the order, or send it as a voice note, a picture or a PDF.');
+    return;
+  }
+
+  const plain = plainDigits(text);
+  const ar = lang === 'ar';
+
+  // "فتح 123456" unlocks for an hour (and runs an order held while locked); "قفل" locks again.
+  if (LOCK.test(plain)) {
+    lockOrders();
+    audit('Order number locked from WhatsApp', 'You (WhatsApp)', 'done');
+    reply(ar ? pickOne(['🔒 قفلت رقم الأوامر.', '🔒 تم القفل.', '🔒 أقفلت الرقم الحين.']) : pickOne(['🔒 Locked.', '🔒 Locked it now.', '🔒 Order number locked.']));
+    return;
+  }
+  const unlock = UNLOCK.exec(plain);
+  if (unlock) {
+    await unlockWithPin(unlock[1], ar, now, reply);
+    return;
+  }
+
+  // "approve 3 123456" / "cancel 3" never go to the assistant: the PIN stays out of Claude and the history.
+  const decided = await approval(plain, lang, now).finally(save);
+  if (decided) {
+    reply(decided);
+    return;
+  }
+  // An approval or unlock MAAI could not read, or anything with the PIN in it, stays out of the assistant too.
+  // While the number is locked, a number in the message is not checked against the PIN here: the answer would
+  // differ when it matched, letting someone holding the phone test five guesses a message past the three-tries lock.
+  const withPin = await holdsPin(plain);
+  if (LOOKS_LIKE_APPROVAL.test(plain) || /^(?:unlock|فتح|افتح)\s*\d/i.test(plain) || (withPin && unlocked(now))) {
+    reply(lang === 'ar' ? 'ما فهمت الموافقة. اكتبها هكذا: موافق 3 ثم رمزك (مثال: موافق 3 123456).' : 'I could not read that approval. Write it like: approve 3 and your PIN (for example: approve 3 123456).');
+    return;
+  }
+
+  // Questions and orders need the number unlocked: a phone in someone else's hand learns nothing.
+  if (!unlocked(now)) {
+    holdWhileLocked(order, withPin, ar, now, reply);
+    return;
+  }
+
+  await askAssistant(order, text, phone, lang, now, reply);
 }
