@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import type { TradingState } from '../../shared/trading';
 import { api, type TradingMarket } from '../api';
 import { useSettings } from '../settings';
-import { signed } from '../screens/StockSmart';
+import { signed } from '../screens/stocksmart/text';
 import { Dial, MOOD_COLOR } from './MarketPulse';
 
 const MARKETS: TradingMarket[] = ['sa', 'us', 'crypto'];
