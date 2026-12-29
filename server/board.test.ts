@@ -66,6 +66,9 @@ describe("the board for the bot's screen", () => {
     expect(b.admin.waiting).toBe(1);
     expect(b.admin.keys).toEqual({ total: expect.any(Number), soon: expect.any(Number), urgent: expect.any(Number) });
     expect(b.admin.audit).toEqual({ today: expect.any(Number), refused: expect.any(Number) });
+    // The day: the next prayer's name and time, and a count of what is left (the card's title must not be in it).
+    expect(b.day.next).toEqual({ name: expect.stringMatching(/^(fajr|dhuhr|asr|maghrib|isha)$/), at: expect.stringMatching(/^\d{4}-/) });
+    expect(b.day.events).toEqual({ left: expect.any(Number), nextAt: b.day.events.left ? expect.any(String) : null });
     for (const secret of ['98765.43', '4321', '27.77', 'موعد سري', 'positions', 'cash']) expect(text).not.toContain(secret);
   });
 

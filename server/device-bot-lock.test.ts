@@ -97,7 +97,7 @@ describe('device bot: the frozen screen', () => {
       health: { at: 1, state: 'bad', items: [{ name: 'x', text: 'private detail' }] },
       lines: [{ n: 1, at: 2, level: 'log', kind: 'in', said: false, writes: false, text: 'New message from Someone Private' }],
       board: {
-        at: 't', admin: { waiting: 3, spentToday: 1.5 }, site: { configured: true, ok: true, groups: [] },
+        at: 't', day: { next: { name: 'asr', at: 'p' }, events: { left: 2, nextAt: 'e' } }, admin: { waiting: 3, spentToday: 1.5 }, site: { configured: true, ok: true, groups: [] },
         health: { status: 'warn', checks: [{ id: 'bot', name: 'بوت', status: 'ok', detail: '212 contacts' }] },
         markets: [{ id: 'sa', open: true, reasons: ['سبب'], agents: { halted: false, main: [], side: [], events: [{ id: 5, at: 'a', stop: 'decision', text: 'شراء 100 سهم' }] } }],
       },
@@ -106,6 +106,8 @@ describe('device bot: the frozen screen', () => {
     const text = JSON.stringify(out);
     // The admin summary is numbers only, and the user asked to watch it on the frozen screen too.
     expect(out.board!.admin).toEqual({ waiting: 3, spentToday: 1.5 });
+    // The day card is prayer times and a count of events: it stays.
+    expect((out.board as unknown as { day: unknown }).day).toEqual({ next: { name: 'asr', at: 'p' }, events: { left: 2, nextAt: 'e' } });
     for (const secret of ['MY-PC', 'ABCD1234', 'maai.example', 'secret', 'private detail', 'Someone Private', '212 contacts', 'شراء', 'سبب']) expect(text, secret).not.toContain(secret);
     expect(out.lines).toEqual([{ n: 1, at: 2, level: 'log', kind: 'in', said: false, writes: false, text: '' }]);
     expect(out.board!.markets[0].agents.events).toEqual([{ id: 5, at: 'a', stop: 'decision', text: '' }]);
@@ -203,8 +205,9 @@ describe('device bot: the panel’s own server, running', () => {
 // The panel's alerts are decided by one function inside the page: run from the block between the ALERTS markers.
 interface Alert { id: string; tone: 'bad' | 'warn'; who: string; text: string }
 const alertsBlock = /\/\/ ALERTS-START[^\n]*\n([\s\S]*?)\/\/ ALERTS-END/.exec(source)?.[1] ?? '';
-type Watch = (list: Alert[], now: number) => null | { kind: string; tone: string; items: string[] };
-const { alertsOf, createAlertWatch, pinAlertDue, createAwayNote } = vm.runInNewContext(`${alertsBlock}\n({ alertsOf, createAlertWatch, pinAlertDue, createAwayNote });`, {}) as {
+type Watch = (list: Alert[], now: number, quiet?: boolean) => null | { kind: string; tone: string; items: string[] };
+const { alertsOf, createAlertWatch, pinAlertDue, createAwayNote, quietAt } = vm.runInNewContext(`${alertsBlock}\n({ alertsOf, createAlertWatch, pinAlertDue, createAwayNote, quietAt });`, {}) as {
+  quietAt: (hour: number, spec: unknown) => boolean;
   createAwayNote: (o: { bootAt: number; uptime: number }) => { tick(now: number): void; failed(now: number, status: number): void; worked(now: number): void; why(now: number): string };
   alertsOf: (state: unknown, env: Record<string, unknown>) => Alert[];
   createAlertWatch: (opts?: { hold?: number; gap?: number }) => Watch;
@@ -352,6 +355,51 @@ describe('device bot: starting with Windows', () => {
     expect(source).toContain("windowsHide: true, env: { ...process.env, MAAI_HIDDEN: '1' }");
     expect(source).toMatch(/detached: true, stdio: 'ignore', windowsHide: true, env: \{ \.\.\.process\.env, MAAI_HIDDEN: '1' \} \}\)\.unref\(\);\n {2}process\.exit\(0\);/);
     expect(source).toMatch(/const hidden = !on\(process\.env\.SHOW_WINDOW\) && !\/\^\(off\|no\|false\|0\)\$\/i\.test\(process\.env\.PANEL_OPEN \?\? ''\);/);
+  });
+});
+
+describe('device bot: the quiet hours', () => {
+  const M = 60_000;
+  const warn: Alert = { id: 'battery:50', tone: 'warn', who: '', text: 'بطارية الجهاز 40% بدون شاحن' };
+  const bad: Alert = { id: 'wa', tone: 'bad', who: '', text: 'واتساب مفصول' };
+
+  it('knows the night from the day, across midnight or not, and is never on for anything unreadable', () => {
+    expect([22, 23, 0, 3, 6, 7, 12].map((h) => quietAt(h, '23-7'))).toEqual([false, true, true, true, true, false, false]);
+    expect([0, 1, 5, 6, 23].map((h) => quietAt(h, '1-6'))).toEqual([false, true, true, false, false]);
+    for (const spec of ['', 'off', '7-7', 'night', undefined]) expect(quietAt(3, spec)).toBe(false);
+  });
+
+  it('holds a yellow one for the morning and lets a red one through', () => {
+    const watch = createAlertWatch();
+    expect(watch([warn], 0, true)).toBeNull();
+    expect(watch([warn], 5 * M, true)).toBeNull();
+    // Red is told at night, alone: the yellow one still waits.
+    expect(watch([warn, bad], 6 * M, true)).toBeNull();
+    expect(watch([warn, bad], 8 * M, true)).toEqual({ kind: 'status', tone: 'bad', items: [bad.text] });
+    // Morning: the yellow one is still there, so it is told now.
+    expect(watch([warn], 30 * M, false)).toEqual({ kind: 'status', tone: 'warn', items: [warn.text] });
+  });
+
+  it('says nothing in the morning about a yellow one that went away in the night', () => {
+    const watch = createAlertWatch();
+    expect(watch([warn], 0, true)).toBeNull();
+    expect(watch([warn], 5 * M, true)).toBeNull();
+    expect(watch([], 6 * M, true)).toBeNull();
+    expect(watch([], 60 * M, false)).toBeNull();
+  });
+
+  it('says all is well at night only after a red one, and otherwise in the morning', () => {
+    const red = createAlertWatch();
+    expect(red([bad], 0, true)).toBeNull();
+    expect(red([bad], 2 * M, true)?.tone).toBe('bad');
+    expect(red([], 20 * M, true)).toBeNull();
+    expect(red([], 22 * M, true)).toEqual({ kind: 'status', tone: 'good', items: [] });
+    const yellow = createAlertWatch();
+    expect(yellow([warn], 0, false)).toBeNull();
+    expect(yellow([warn], 2 * M, false)?.tone).toBe('warn');
+    expect(yellow([], 20 * M, true)).toBeNull();
+    expect(yellow([], 22 * M, true)).toBeNull();
+    expect(yellow([], 40 * M, false)).toEqual({ kind: 'status', tone: 'good', items: [] });
   });
 });
 

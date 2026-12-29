@@ -1,10 +1,12 @@
+import { config } from './config.js';
 import { keysView } from './keys.js';
 import { sections } from '../shared/monitorView.js';
-import type { HealthLevel } from '../shared/types.js';
+import { nextPrayer } from '../shared/prayer.js';
+import type { HealthLevel, PrayerName } from '../shared/types.js';
 import type { TradeEvent } from '../shared/trading.js';
 import { healthReport } from './health.js';
 import { monitorConfigured, monitoring } from './monitor.js';
-import { state } from './store.js';
+import { allEvents, state } from './store.js';
 import { DESKS, deskConfig, inDesk, type DeskId } from './trading/desk.js';
 import { roundRunning, tradingView } from './trading/engine.js';
 import { currentQuotes } from './trading/market.js';
@@ -38,6 +40,8 @@ export interface Board {
   }[];
   site: { configured: boolean; ok: boolean; at?: string; groups: { title: string; tiles: { name: string; value: string }[] }[] };
   health: { status: HealthLevel; checks: { id: string; name: string; status: HealthLevel; detail: string }[] };
+  /** Where the user is: the next prayer, and how many timed events are left today (never what they are). */
+  day: { next: { name: PrayerName; at: string }; events: { left: number; nextAt: string | null } };
   admin: { waiting: number; spentToday: number; dailyBudget: number; requestsToday: number; agents: { name: string; enabled: boolean }[]; keys: { total: number; soon: number; urgent: number }; audit: { today: number; refused: number }; version?: string; startedAt: string };
 }
 /** Where an agent's step shows on the picture: the route's stops, as in the app's own (AgentOrbit.tsx). */
@@ -154,10 +158,15 @@ export async function board(now = new Date()): Promise<Board> {
   const today = dayKey(now);
   const keys = keysView(now);
   const log = state.audit.filter((e) => dayKey(new Date(e.at)) === today);
+  const prayer = nextPrayer(now, config.latitude, config.longitude);
+  const ahead = allEvents()
+    .filter((e) => !e.demo && !e.allDay && Date.parse(e.start) > now.getTime() && dayKey(new Date(e.start)) === today)
+    .sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
   return {
     at: now.toISOString(),
     markets: DESKS.map(market),
     site: await site(),
+    day: { next: { name: prayer.name, at: prayer.time.toISOString() }, events: { left: ahead.length, nextAt: ahead[0]?.start ?? null } },
     health: { status: health.status, checks: health.checks.map((c) => ({ id: c.id, name: NAMES[c.id] ?? c.name, status: c.status, detail: c.detail })) },
     admin: {
       waiting: state.proposals.filter((p) => p.status === 'pending').length,

@@ -82,7 +82,7 @@ const XAI_BASE = (process.env.XAI_BASE_URL || 'https://api.x.ai/v1').replace(/\/
 const SYNC_MS = Math.max(5, Number(process.env.SYNC_MINUTES) || 60) * 60_000;
 const DEVICE = 'WhatsApp bot';
 /** Shown in MAAI's server log, so it is clear which copy of the bot is running. */
-const VERSION = '2026-12-29d';
+const VERSION = '2026-12-29e';
 if (!/^https:\/\//.test(BASE) && !/^http:\/\/localhost(:\d+)?\//.test(BASE)) {
   const found = fs.readdirSync(HERE).filter((f) => f.startsWith('.env'));
   const where = !envUsed
@@ -168,6 +168,9 @@ process.on('exit', () => {
  */
 const panel = {
   startedAt: Date.now(),
+  /** The last alerts sent to the user (newest first), and whether it is the quiet hours now. */
+  alerts: [],
+  quiet: false,
   /** WhatsApp: starting, link (waiting to be linked, with code when there is one), linked, ready, lost. */
   wa: 'starting',
   code: '',
@@ -315,7 +318,7 @@ main { min-height: 0; display: grid; gap: 12px; padding: 12px; grid-template-col
 .tile { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 8px 12px 6px; position: relative; overflow: hidden; cursor: pointer; }
 .tile:hover { border-color: currentColor; }
 .tile .k { font-size: 12px; color: var(--soft); display: flex; align-items: center; gap: 6px; }
-.tile .k i { width: 9px; height: 9px; border-radius: 3px; background: currentColor; display: inline-block; }
+.tile .k i { width: 9px; height: 9px; border-radius: 3px; background: var(--tc, currentColor); display: inline-block; }
 .tile .n { font-size: 22px; font-weight: 800; color: var(--ink); line-height: 1.15; font-variant-numeric: tabular-nums; }
 .tile .s { font-size: 11px; color: var(--soft); }
 .tile svg { position: absolute; inset: auto 0 0 0; width: 100%; height: 34px; opacity: 0.55; }
@@ -510,10 +513,10 @@ body.locked .hide-locked { display: none !important; } body.locked .nd, body.loc
   </section>
   <aside id="side">
     <div class="tiles">
-      <div class="tile" data-kind="in" style="color: var(--in)"><div class="k"><i></i>رسائل وصلت</div><div class="n" id="n-in">0</div><div class="s">منذ التشغيل</div><svg viewBox="0 0 60 20" preserveAspectRatio="none"><path id="sp-in" fill="currentColor"/></svg></div>
-      <div class="tile" data-kind="out" style="color: var(--out)"><div class="k"><i></i>ردود أُرسلت</div><div class="n" id="n-out">0</div><div class="s">منذ التشغيل</div><svg viewBox="0 0 60 20" preserveAspectRatio="none"><path id="sp-out" fill="currentColor"/></svg></div>
-      <div class="tile" data-kind="voice" style="color: var(--voice)"><div class="k"><i></i>رسائل صوتية</div><div class="n" id="n-voice">0</div><div class="s">منذ التشغيل</div><svg viewBox="0 0 60 20" preserveAspectRatio="none"><path id="sp-voice" fill="currentColor"/></svg></div>
-      <div class="tile" data-kind="problems" style="color: var(--bad)"><div class="k"><i></i>تنبيهات ومشاكل</div><div class="n" id="n-problems">0</div><div class="s">منذ التشغيل</div><svg viewBox="0 0 60 20" preserveAspectRatio="none"><path id="sp-problems" fill="currentColor"/></svg></div>
+      <div class="tile" data-kind="in" style="color: var(--in); --tc: var(--in)"><div class="k"><i></i>رسائل وصلت</div><div class="n" id="n-in">0</div><div class="s">منذ التشغيل</div><svg viewBox="0 0 60 20" preserveAspectRatio="none"><path id="sp-in" fill="currentColor"/></svg></div>
+      <div class="tile" data-kind="out" style="color: var(--out); --tc: var(--out)"><div class="k"><i></i>ردود أُرسلت</div><div class="n" id="n-out">0</div><div class="s">منذ التشغيل</div><svg viewBox="0 0 60 20" preserveAspectRatio="none"><path id="sp-out" fill="currentColor"/></svg></div>
+      <div class="tile" data-kind="voice" style="color: var(--voice); --tc: var(--voice)"><div class="k"><i></i>رسائل صوتية</div><div class="n" id="n-voice">0</div><div class="s">منذ التشغيل</div><svg viewBox="0 0 60 20" preserveAspectRatio="none"><path id="sp-voice" fill="currentColor"/></svg></div>
+      <div class="tile" data-kind="problems" style="color: var(--bad); --tc: var(--bad)"><div class="k"><i></i>تنبيهات ومشاكل</div><div class="n" id="n-problems">0</div><div class="s">منذ التشغيل</div><svg viewBox="0 0 60 20" preserveAspectRatio="none"><path id="sp-problems" fill="currentColor"/></svg></div>
     </div>
     <section class="box" aria-label="الحالة">
       <h2>الحالة</h2>
@@ -791,6 +794,13 @@ function arrange() {
 function markets() { return (state && state.board && state.board.markets) || []; }
 function stopName(id) { var n = MK.filter(function (x) { return x.id === id; })[0]; return n || { name: 'الوسيط', icon: 'broker', color: 'chat' }; }
 function mins(ms) { return Math.max(0, Math.ceil((ms - Date.now()) / 60000)); }
+function hhmm(t) { return new Date(t).toLocaleTimeString('ar-SA-u-nu-latn', { hour: 'numeric', minute: '2-digit' }); }
+var PRAYER = { fajr: 'الفجر', dhuhr: 'الظهر', asr: 'العصر', maghrib: 'المغرب', isha: 'العشاء' };
+var ALERT_NAME = { pin: 'رقم سري خاطئ', errors: 'أخطاء في البوت', test: 'تنبيه تجريبي' };
+var SENT = { whatsapp: 'واتساب', push: 'إشعار', held: 'ما انرسل', failed: 'ما وصل لمعي' };
+function alertTone(a) { return a.kind === 'pin' ? 'bad' : a.kind === 'errors' ? 'warn' : a.kind === 'status' ? a.tone : ''; }
+function alertLine(a) { return a.kind === 'status' ? (a.items && a.items.length ? a.items.join(' · ') : a.tone === 'good' ? 'رجع كل شي سليم' : 'تنبيه') : (ALERT_NAME[a.kind] || 'تنبيه') + (a.count ? ' · ' + a.count : ''); }
+function alertRows(box, list) { list.forEach(function (a) { var r = tag('div', 'wrow', null, box); tag('span', 'led ' + alertTone(a), null, r); var n = tag('span', '', alertLine(a), r); tag('small', '', ' · ' + (SENT[a.sent] || ''), n); tag('b', 'dim', hhmm(a.at), r); }); }
 function until(m) { return m < 60 ? m + ' د' : m < 2880 ? Math.round(m / 60) + ' س' : Math.round(m / 1440) + ' يوم'; }
 /* Which desk to show: the one picked in the last two minutes, else the one at work, else the one that last did something. */
 function chooseDesk() {
@@ -911,6 +921,8 @@ function drawAdmin(b) {
   var c = tag('div', 'card', null, root), h = tag('div', 'between', null, c); tag('h2', '', 'إدارة معي', h);
   if (state.app) { var acts = tag('div', 'acts', null, h), link = tag('a', '', 'افتح الإدارة في معي', acts); link.href = state.app + '/#/admin'; link.target = '_blank'; link.rel = 'noopener'; }
   var s = tag('div', 'stats', null, c); stat(s, 'بطاقات تنتظر موافقتك', a.waiting); stat(s, 'صرف Claude اليوم', money(a.spentToday)); stat(s, 'حد القراءة اليومي', money(a.dailyBudget)); stat(s, 'طلبات اليوم', a.requestsToday); stat(s, 'نسخة الخادم', a.version || '—'); stat(s, 'الخادم شغال من', since(Date.parse(a.startedAt)));
+  var al = tag('div', 'card', null, root), ah = tag('h2', '', 'التنبيهات اللي انرسلت لك', al); if (state.quiet) tag('span', 'dim', ' 🌙 وقت الهدوء: الأحمر فقط، والباقي ينتظر للصبح', ah);
+  if (state.alerts && state.alerts.length) alertRows(al, state.alerts); else tag('div', 'dim', 'ما انرسل شي من تشغيل البوت', al);
   var w = tag('div', 'card', null, root); tag('h2', '', 'وكلاء معي', w); var g = tag('div', 'checks', null, w);
   a.agents.forEach(function (x) { var r = tag('div', 'check', null, g); tag('span', 'led' + (x.enabled ? ' good' : ''), null, r); tag('b', '', x.name, r); tag('span', 'dim', x.enabled ? 'مفعّل' : 'موقوف', r); });
   tag('div', 'dim', 'التعديل والموافقات من تطبيق معي؛ هذي الشاشة للعرض.', w);
@@ -1015,7 +1027,7 @@ var wallKey = '';
 function meter(box, name, v, tone) { if (typeof v !== 'number') return; var r = tag('div', 'gauge ' + (tone !== undefined ? tone : v >= 92 ? 'bad' : v >= 80 ? 'warn' : ''), null, box); tag('span', '', name, r); tag('u', '', null, tag('i', '', null, r)).style.width = Math.max(2, Math.min(100, v)) + '%'; tag('b', '', v + '%', r); }
 function drawWall() {
   var s = state, root = $('wall'); if (!locked || !s) return;
-  var b = s.board, d = s.device || {}, key = JSON.stringify([b && b.at, d, power, navigator.onLine, Math.floor(Date.now() / 60000)]); if (key === wallKey) return; wallKey = key; root.textContent = '';
+  var b = s.board, d = s.device || {}, key = JSON.stringify([b && b.at, d, power, navigator.onLine, s.quiet, s.alerts && s.alerts.length && s.alerts[0].at, Math.floor(Date.now() / 60000)]); if (key === wallKey) return; wallKey = key; root.textContent = '';
   var c = tag('div', 'card', null, root), h = tag('h2', '', 'الأسواق', c);
   markets().forEach(function (m) {
     var r = tag('div', 'wrow', null, c), i = m.index, up = i && i.changePct >= 0; tag('span', 'led ' + (m.open ? 'good' : ''), null, r);
@@ -1031,6 +1043,16 @@ function drawWall() {
     c = tag('div', 'card', null, root); h = tag('h2', '', 'صحة معي', c); tag('span', b.health.status === 'ok' ? 'up' : 'down', b.health.status === 'ok' ? 'سليم' : b.health.status === 'warn' ? 'تنبيه' : 'مشكلة', h);
     var g = tag('div', 'dots', null, c), rank = { fail: 0, warn: 1, ok: 2, off: 3 };
     b.health.checks.filter(function (x) { return x.status !== 'off'; }).sort(function (x, y) { return rank[x.status] - rank[y.status]; }).forEach(function (x) { var e = tag('span', '', null, g); tag('i', 'led ' + LEVEL[x.status], null, e); e.append(x.name); });
+  }
+  if (s.quiet || (s.alerts && s.alerts.length)) {
+    c = tag('div', 'card', null, root); h = tag('h2', '', 'آخر التنبيهات', c); if (s.quiet) tag('span', 'dim', '🌙 وقت الهدوء: الأحمر فقط', h);
+    if (s.alerts && s.alerts.length) alertRows(c, s.alerts.slice(0, 4)); else tag('div', 'dim', 'ما انرسل شي', c);
+  }
+  var day = b && b.day;
+  if (day && day.next) {
+    c = tag('div', 'card', null, root); tag('h2', '', 'اليوم', c);
+    r = tag('div', 'wrow', null, c); tag('span', 'led', null, r); tag('span', '', 'الصلاة الجاية · ' + (PRAYER[day.next.name] || ''), r); tag('b', '', hhmm(day.next.at), r);
+    r = tag('div', 'wrow', null, c); tag('span', 'led ' + (day.events.left ? 'good' : ''), null, r); tag('span', '', 'مواعيد باقية اليوم', r); tag('b', '', day.events.left ? day.events.left + ' · الجاي ' + hhmm(day.events.nextAt) : 'ما فيه', r);
   }
   var ad = b && b.admin;
   if (ad && typeof ad.waiting === 'number') {
@@ -1326,6 +1348,8 @@ function frozenState(state) {
     at: state.board.at,
     markets: (state.board.markets ?? []).map((m) => ({ ...m, reasons: [], agents: { ...m.agents, events: (m.agents?.events ?? []).map((e) => ({ id: e.id, at: e.at, stop: e.stop, text: '' })) } })),
     site: state.board.site,
+    // The day is prayer times and how many events are left: never what they are.
+    day: state.board.day,
     // The admin summary is numbers only (how many wait, what was spent, how many keys run out): nothing to act with.
     admin: state.board.admin ?? { agents: [] },
     health: { status: state.board.health?.status, checks: (state.board.health?.checks ?? []).map((c) => ({ id: c.id, name: c.name, status: c.status, detail: '' })) },
@@ -1397,7 +1421,7 @@ function createAlertWatch(opts) {
   const told = new Set();
   let sentAt = -Infinity;
   let calmAt = 0;
-  return (list, now) => {
+  return (list, now, quiet = false) => {
     const live = list.filter((a) => !['budget', 'maai', 'board'].includes(a.id));
     for (const id of [...since.keys()]) if (!live.some((a) => a.id === id)) since.delete(id);
     for (const a of live) if (!since.has(a.id)) since.set(a.id, now);
@@ -1406,16 +1430,27 @@ function createAlertWatch(opts) {
     if (now - sentAt < gap) return null;
     if (!live.length) {
       if (!told.size || now - calmAt < hold) return null;
+      // In the quiet hours "all is well" is only worth a message after a red one was told.
+      if (quiet && ![...told].some((k) => k.endsWith(':bad'))) return null;
       told.clear();
       sentAt = now;
       return { kind: 'status', tone: 'good', items: [] };
     }
-    const due = live.filter((a) => now - since.get(a.id) >= hold && !told.has(`${a.id}:${a.tone}`));
+    // In the quiet hours a yellow one waits: it is told in the morning if it is still there.
+    const due = live.filter((a) => now - since.get(a.id) >= hold && !told.has(`${a.id}:${a.tone}`) && (!quiet || a.tone === 'bad'));
     if (!due.length) return null;
     for (const a of due) told.add(`${a.id}:${a.tone}`);
     sentAt = now;
     return { kind: 'status', tone: due.some((a) => a.tone === 'bad') ? 'bad' : 'warn', items: due.slice(0, 6).map((a) => a.text) };
   };
+}
+
+/** Whether an hour of the day is inside quiet hours written "23-7" (from 23:00 up to 07:00). Never for anything else. */
+function quietAt(hour, spec) {
+  const m = /^(\d{1,2})\s*-\s*(\d{1,2})$/.exec(String(spec ?? '').trim());
+  if (!m) return false;
+  const from = Number(m[1]) % 24, to = Number(m[2]) % 24;
+  return from < to ? hour >= from && hour < to : from > to && (hour >= from || hour < to);
 }
 
 /** Wrong PINs worth telling: the third in a row ("more than two"), then every fifth. */
@@ -1631,15 +1666,22 @@ function openPanel(address) {
  * The bot sends MAAI the facts and MAAI writes the message to the alert number (Settings → My teams), through this
  * same bot; when WhatsApp here is down MAAI tells the phones instead. ALERTS=off in .env stops all of it.
  */
+/** The last alerts and where each went, for the panel: what was said, never the log line behind an error. */
+function noteAlert(body, sent) {
+  panel.alerts.unshift({ at: Date.now(), kind: body.kind, tone: body.tone ?? '', items: body.kind === 'status' ? (body.items ?? []).slice(0, 6) : [], count: body.count ?? 0, sent });
+  panel.alerts.length = Math.min(panel.alerts.length, 20);
+}
 function tellOwner(body) {
   if (body.kind !== 'test' && /^(off|no|false|0)$/i.test(process.env.ALERTS ?? '')) return Promise.resolve(false);
   // A failure here is said plainly, never as an error: an error would ask for another alert.
   return askMaai('POST', '/alert', { ...body, wa: panel.wa === 'ready' }).then(
     (r) => {
+      noteAlert(body, r.sent === 'whatsapp' || r.sent === 'push' ? r.sent : 'held');
       log(`Told you on ${r.sent === 'whatsapp' ? 'WhatsApp' : r.sent === 'push' ? 'your phone' : 'nothing (MAAI held it back)'}: ${body.kind}${body.tone ? ` ${body.tone}` : ''}.`);
       return r.sent === 'whatsapp' || r.sent === 'push';
     },
     (error) => {
+      noteAlert(body, 'failed');
       log(`Could not pass an alert to MAAI (${why(error)}).`);
       return false;
     },
@@ -1698,6 +1740,8 @@ function readPower() {
 setTimeout(readPower, 20_000).unref();
 setInterval(readPower, 2 * 60_000).unref();
 const alertWatch = createAlertWatch();
+/** QUIET_HOURS in .env: "23-7" unless set; "off" for none. */
+const QUIET_HOURS = /^(off|no|false|0)$/i.test(process.env.QUIET_HOURS ?? '') ? '' : process.env.QUIET_HOURS || '23-7';
 const awayNote = createAwayNote({ bootAt: Date.now(), uptime: os.uptime() });
 setInterval(() => awayNote.tick(Date.now()), 15_000).unref();
 /** Errors in the log since the last message: gathered for a minute, then at most one message in a quarter of an hour. */
@@ -1712,7 +1756,10 @@ setInterval(() => {
       void tellOwner({ kind: 'test' }).then((ok) => ok && writePrivate(TEST_MARK, VERSION));
     }
     void watchMaai(now);
-    const status = alertWatch(alertsOf(state, { now, down: false, online: true, battery: power }), now);
+    // At night only red is told; yellow and the log's errors wait for the morning. Wrong PINs and tests are never held.
+    const quiet = quietAt(new Date(now).getHours(), QUIET_HOURS);
+    panel.quiet = quiet;
+    const status = alertWatch(alertsOf(state, { now, down: false, online: true, battery: power }), now, quiet);
     if (status) void tellOwner(status);
     for (const l of panel.lines) {
       if (l.n < errorsSeen.n || l.level !== 'error') continue;
@@ -1721,7 +1768,7 @@ setInterval(() => {
       errorsSeen.firstAt ||= now;
     }
     errorsSeen.n = panel.next;
-    if (errorsSeen.count && now - errorsSeen.firstAt >= 60_000 && now - errorsSeen.sentAt >= 15 * 60_000) {
+    if (!quiet && errorsSeen.count && now - errorsSeen.firstAt >= 60_000 && now - errorsSeen.sentAt >= 15 * 60_000) {
       void tellOwner({ kind: 'errors', count: errorsSeen.count, last: errorsSeen.last });
       Object.assign(errorsSeen, { count: 0, last: '', firstAt: 0, sentAt: now });
     }
@@ -1747,9 +1794,9 @@ function deviceHealth() {
 startPanel({
   extra: () => {
     try {
-      return { queue: queue.length, grok: grokModel, voice: voiceReport.state, restartable: Boolean(process.env.MAAI_LAUNCHER), device: deviceHealth(), weather: panel.weather, qr: panel.qr };
+      return { queue: queue.length, grok: grokModel, voice: voiceReport.state, restartable: Boolean(process.env.MAAI_LAUNCHER), device: deviceHealth(), weather: panel.weather, qr: panel.qr, alerts: panel.alerts, quiet: panel.quiet };
     } catch {
-      return { queue: 0, grok: '', voice: '', restartable: Boolean(process.env.MAAI_LAUNCHER), device: deviceHealth(), weather: panel.weather, qr: panel.qr };
+      return { queue: 0, grok: '', voice: '', restartable: Boolean(process.env.MAAI_LAUNCHER), device: deviceHealth(), weather: panel.weather, qr: panel.qr, alerts: panel.alerts, quiet: panel.quiet };
     }
   },
   sync: () => sync(),
