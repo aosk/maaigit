@@ -18,10 +18,10 @@ const TRADING_DAYS = new Set([0, 1, 2, 3, 4]);
 /** The daily price limit around the previous close. */
 const PRICE_BAND = 0.1;
 
-/** Market holidays (Eid and national days move each year): set MAAI_TADAWUL_HOLIDAYS="2027-03-20,2027-03-21,…". */
+/** Market holidays (Eid and national days move each year, so none are built in): set MAAI_TADAWUL_HOLIDAYS to the year's closed days, "YYYY-MM-DD,YYYY-MM-DD,…", from the exchange's calendar. */
 const holidays = () => new Set((process.env.MAAI_TADAWUL_HOLIDAYS ?? '').split(',').map((d) => d.trim()).filter(Boolean));
 
-/** The tick size for a price (verify the current band table). */
+/** The tick size for a price. The exchange has changed this table before (a finer one was announced for mid-2025): check it against live prices before relying on it. */
 function tickFor(price: number): number {
   if (price < 10) return 0.01;
   if (price < 25) return 0.02;
@@ -133,8 +133,11 @@ export const UNIVERSE: Instrument[] = new Proxy([] as Instrument[], {
 
 export const instrument = (symbol: string) => current().find((i) => i.symbol === symbol);
 
-/** Broker commission and VAT on each trade, as a share of its value (approximate: verify with SNB Capital's price list). */
-const SA_FEE_RATE = 0.0016;
+/**
+ * Broker commission and VAT on each trade, as a share of its value: the market's commission of 0.155% and 15% VAT on it
+ * (0.178%), rounded up so a cost is never understated. A broker's own price list can be lower; SNB Capital's is not checked here.
+ */
+const SA_FEE_RATE = 0.0018;
 /** US brokers charge little or nothing per trade: a small allowance for spreads and fees. */
 const US_FEE_RATE = 0.0005;
 /** Crypto exchanges take about 0.1% a trade. */

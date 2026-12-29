@@ -65,10 +65,10 @@ describe('the book', () => {
   it('averages the cost with fees, takes profit on a sale, and counts today from the day’s start', () => {
     const book = newBook(10_000, OPEN);
     applyFill(book, 'buy', '2222', 100, 27);
-    expect(book.cash).toBeCloseTo(10_000 - 2700 - 4.32, 2);
-    expect(book.positions[0].avgCost).toBeCloseTo(27.0432, 4);
+    expect(book.cash).toBeCloseTo(10_000 - 2700 - 4.86, 2);
+    expect(book.positions[0].avgCost).toBeCloseTo(27.0486, 4);
     const profit = applyFill(book, 'sell', '2222', 100, 28);
-    expect(profit).toBeCloseTo((28 - 27.0432) * 100 - 4.48, 1);
+    expect(profit).toBeCloseTo((28 - 27.0486) * 100 - 5.04, 1);
     expect(book.positions).toEqual([]);
     expect(dayPnl(book, new Map())).toBeCloseTo(profit, 1);
   });
