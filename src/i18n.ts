@@ -3,11 +3,13 @@ import type { Lang } from '../shared/types';
 import { btAr, btEn } from './i18nBots';
 import { ccAr, ccEn } from './i18nControl';
 import { pfAr, pfEn } from './i18nPlatforms';
+import { usAr, usEn } from './i18nUsage';
 
 const en = {
   cc: ccEn,
   pf: pfEn,
   bt: btEn,
+  us: usEn,
   appName: 'maai',
   tabsLabel: 'Main sections',
   dictationTitle: 'Talking to MAAI',
@@ -1080,6 +1082,7 @@ const ar: Strings = {
   cc: ccAr,
   pf: pfAr,
   bt: btAr,
+  us: usAr,
   tabsLabel: 'الأقسام الرئيسية',
   dictationTitle: 'تحدّث معي',
   storageName: 'البيانات المحفوظة',
