@@ -89,10 +89,12 @@ export const textOf = (content: Anthropic.Beta.Messages.BetaContentBlock[]) =>
  * these with the same 400 as a badly formed request, but no other model or tool would fare better.
  */
 const accountProblem = (error: unknown) => /credit balance|billing|purchase credits/i.test(apiErrorMessage(error));
+/** An error of one of these kinds that is about the request, not the account. */
+const refused = (error: unknown, ...kinds: (abstract new (...args: never[]) => Error)[]) => kinds.some((kind) => error instanceof kind) && !accountProblem(error);
 /** The request itself was turned down (not the account): badly formed for this model, or for the tools it carries. */
-const badlyFormed = (error: unknown) => error instanceof Anthropic.BadRequestError && !accountProblem(error);
+const badlyFormed = (error: unknown) => refused(error, Anthropic.BadRequestError);
 /** The model is unknown or the request does not suit it: another model may still answer. */
-const turnedDown = (error: unknown) => (error instanceof Anthropic.NotFoundError && !accountProblem(error)) || badlyFormed(error);
+const turnedDown = (error: unknown) => refused(error, Anthropic.NotFoundError, Anthropic.BadRequestError);
 /** Tells the health check that Claude failed, with the status it answered. */
 const reportFailure = (error: unknown) => failed('claude', `${error instanceof Anthropic.APIError ? `${error.status ?? 'network'}: ` : ''}${apiErrorMessage(error)}`);
 
@@ -170,6 +172,9 @@ async function onCheaper(req: Request, model: Cheaper): Promise<Message> {
   return response;
 }
 
+/** One try on READER_MODEL, counted: what every path that asks the reader sends. */
+const onReader = (req: Request) => onCheaper(req, READER_MODEL);
+
 /**
  * A reading agent's request on the cheaper model. If it turns the request down as badly formed, the plain web tools
  * are tried once; if it still does, or it declines to answer, null is returned and MODEL answers instead (and for the
@@ -180,12 +185,12 @@ async function readerAnswer(req: Request): Promise<Message | null> {
   try {
     let response: Message;
     try {
-      response = await onCheaper(req, READER_MODEL);
+      response = await onReader(req);
     } catch (error) {
       if (!badlyFormed(error) || readerTools === 'basic' || !req.tools?.length) throw error;
       console.warn(`Claude reader: the current web tools were turned down (${apiErrorMessage(error)}); using the plain ones.`);
       readerTools = 'basic';
-      response = await onCheaper(req, READER_MODEL);
+      response = await onReader(req);
     }
     if (response.stop_reason !== 'refusal') return response;
     console.warn(`Claude reader: declined a ${req.purpose} request; the main model answers this one.`);
@@ -334,7 +339,7 @@ async function climb(req: Request, models: Cheaper[]): Promise<Message> {
  */
 export async function shadowCreate(req: Request): Promise<Message> {
   if (readingPaused(req.purpose)) throw new ReadingPaused();
-  return onCheaper(req, READER_MODEL);
+  return onReader(req);
 }
 
 /**
@@ -343,7 +348,7 @@ export async function shadowCreate(req: Request): Promise<Message> {
  * Used by the chat's tool router (see route.ts). Carries no tools of its own.
  */
 export function classify(req: Request): Promise<Message> {
-  return onCheaper(req, READER_MODEL);
+  return onReader(req);
 }
 
 /** For the tests: the reader starts over (current web tools, not set aside). */
