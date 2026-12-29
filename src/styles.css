@@ -1373,3 +1373,16 @@ form.row > input.grow { border-radius: 4px; border: 1px solid var(--input-border
 /* What a door still keeps in the old admin page. */
 .cc-old { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
 .cc-old .card.link-row { padding-block: 12px; }
+
+/* Bots and keys in the control centre. */
+.bt-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; margin: 0; }
+.bt-facts > div { background: var(--raised); border-radius: 10px; padding: 8px 10px; min-width: 0; }
+.bt-facts dt { font-size: max(12px, 0.78em); color: var(--text2); }
+.bt-facts dd { margin: 2px 0 0; font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.bt-cmd { font-family: inherit; padding: 1px 6px; border-radius: 4px; background: var(--seg-bg); color: var(--text); overflow-wrap: anywhere; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.bt-secret { margin-top: 6px; font-family: ui-monospace, monospace; user-select: all; overflow-wrap: anywhere; }
+.bt-link-code { margin: 8px 0; font-family: ui-monospace, monospace; font-size: 2em; letter-spacing: 4px; text-align: center; user-select: all; }
+.bt-row { display: flex; flex-direction: column; gap: 8px; padding: 12px 0; }
+.bt-chip { flex: none; font-size: max(12px, 0.7em); font-weight: 700; padding: 2px 8px; border-radius: 6px; background: var(--tint-soft); color: var(--tint-text); }
+.bt-form { display: flex; flex-direction: column; gap: 12px; padding: 14px; border-radius: 12px; background: var(--raised); }
+.bt-go { text-decoration: none; align-self: flex-start; }

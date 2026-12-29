@@ -1,11 +1,13 @@
 import type { Lang } from '../shared/types';
 
+import { btAr, btEn } from './i18nBots';
 import { ccAr, ccEn } from './i18nControl';
 import { pfAr, pfEn } from './i18nPlatforms';
 
 const en = {
   cc: ccEn,
   pf: pfEn,
+  bt: btEn,
   appName: 'maai',
   tabsLabel: 'Main sections',
   dictationTitle: 'Talking to MAAI',
@@ -1077,6 +1079,7 @@ const contactsAr = (count: number) => (count === 1 ? 'جهة اتصال واحد
 const ar: Strings = {
   cc: ccAr,
   pf: pfAr,
+  bt: btAr,
   tabsLabel: 'الأقسام الرئيسية',
   dictationTitle: 'تحدّث معي',
   storageName: 'البيانات المحفوظة',
