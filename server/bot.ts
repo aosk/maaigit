@@ -134,68 +134,43 @@ export function setOrderPhone(value: unknown): void {
   save();
 }
 
-/** Keeps what the bot delivered, marks chats the user already answered on the phone, and queues the fixed note. */
-export function receiveFromBot(body: unknown, now = Date.now(), onOrder: (order: Order) => void = () => {}): Delivery {
-  const list = (body as { messages?: unknown } | null)?.messages;
-  if (!Array.isArray(list)) throw new BotInputError('Send {"messages": [...]}.');
-  if (list.length > MAX_BATCH) throw new BotInputError(`At most ${MAX_BATCH} messages at a time.`);
-
-  const known = new Set(state.inbox.map((m) => m.externalId).filter(Boolean));
-  const reasons: Partial<Record<Unusable, number>> = {};
-  const parsed = list.map((raw) => parse(raw, now, (reason) => (reasons[reason] = (reasons[reason] ?? 0) + 1)));
-  const result: Delivery = { stored: 0, repeats: 0, skipped: parsed.filter((m) => !m).length, noted: 0, own: 0, orders: 0 };
-  const incoming = parsed.filter((m): m is Incoming => m !== null).sort((a, b) => a.at - b.at);
-
-  // The user's own messages are not kept; they only show which chats are already answered.
+/** The user's own messages are not kept; they only show which chats are already answered. Returns when the user last wrote in each. */
+function markAnswered(incoming: Incoming[]): Map<string, number> {
   const answeredAt = new Map<string, number>();
   for (const m of incoming) if (m.fromMe && !m.byMaai && m.phone) answeredAt.set(m.phone, Math.max(m.at, answeredAt.get(m.phone) ?? 0));
   for (const m of state.inbox) {
     const answered = m.phone ? answeredAt.get(m.phone) : undefined;
     if (answered && Date.parse(m.receivedAt) <= answered) m.replied = true;
   }
+  return answeredAt;
+}
 
-  const fresh: InboxMessage[] = [];
-  for (const m of incoming) {
-    if (m.fromMe) {
-      result.own += 1;
-      continue;
-    }
-    // Only a private message from exactly the order number is an order. It never reaches the Inbox or the
-    // automatic replies; the assistant takes it (each message once, and only while fresh: see server/remote.ts).
-    if (m.channel === 'whatsapp' && !m.group && m.phone && m.phone === state.bot.orderPhone) {
-      result.orders += 1;
-      onOrder({ externalId: m.externalId, text: m.media && /^\[A (photo|voice note)/.test(m.text) ? '' : m.text, at: m.at, ...(m.attachment === 'image' || m.attachment === 'pdf' ? { attachment: m.attachment } : {}) });
-      continue;
-    }
-    if (known.has(m.externalId)) {
-      result.repeats += 1;
-      continue;
-    }
-    known.add(m.externalId);
-    const answered = m.phone ? (answeredAt.get(m.phone) ?? 0) >= m.at : false;
-    const message: InboxMessage = {
-      id: id(),
-      from: m.from,
-      phone: m.phone,
-      email: m.email,
-      subject: m.subject,
-      channel: m.channel,
-      // A voice note written out by the bot is marked, so it is never mistaken for something the person typed.
-      // One that could not be written out keeps its marker (other parts go by it) and says why, so it is never just silence.
-      text: m.voice ? `🎤 ${m.text}`.slice(0, 4000) : m.voiceWhy && m.text === VOICE_NOTE_MARK ? `${VOICE_NOTE_MARK} ${m.voiceWhy}` : m.text,
-      receivedAt: new Date(m.at).toISOString(),
-      replied: answered,
-      via: 'bot',
-      attachment: m.attachment,
-      group: m.group || undefined,
-      externalId: m.externalId,
-    };
-    state.inbox.push(message);
-    fresh.push(message);
-    result.stored += 1;
-  }
+/** A delivered message as the Inbox keeps it. */
+function inboxMessage(m: Incoming, answered: boolean): InboxMessage {
+  return {
+    id: id(),
+    from: m.from,
+    phone: m.phone,
+    email: m.email,
+    subject: m.subject,
+    channel: m.channel,
+    // A voice note written out by the bot is marked, so it is never mistaken for something the person typed.
+    // One that could not be written out keeps its marker (other parts go by it) and says why, so it is never just silence.
+    text: m.voice ? `🎤 ${m.text}`.slice(0, 4000) : m.voiceWhy && m.text === VOICE_NOTE_MARK ? `${VOICE_NOTE_MARK} ${m.voiceWhy}` : m.text,
+    receivedAt: new Date(m.at).toISOString(),
+    replied: answered,
+    via: 'bot',
+    attachment: m.attachment,
+    group: m.group || undefined,
+    externalId: m.externalId,
+  };
+}
 
-  // The newest message from each person gets MAAI's first reply (written in the background) and an alert.
+/**
+ * The newest message from each person gets MAAI's first reply (written in the background) and an alert.
+ * Counts them in the delivery, and returns why the others are not answered.
+ */
+function answerNewest(fresh: InboxMessage[], result: Delivery, now: number): Record<string, number> {
   const newest = new Map<string, InboxMessage>();
   for (const message of fresh) if (message.channel === 'whatsapp' && !message.group && message.phone) newest.set(message.phone, message);
   const notAnswered: Record<string, number> = {};
@@ -217,10 +192,11 @@ export function receiveFromBot(body: unknown, now = Date.now(), onOrder: (order:
     result.noted += 1;
     general();
   }
+  return notAnswered;
+}
 
-  pruneBotMessages(now);
-  state.bot.lastSync = new Date(now).toISOString();
-  // Counts only (never names or text), so a delivery that keeps nothing can be explained from the server log.
+/** Notes the bot's version and where voice notes stand on its computer. Returns the version, for the log. */
+function noteBotState(body: unknown): string {
   const version = str((body as { version?: unknown }).version, 40);
   if (version) state.bot.version = version;
   // Where voice notes stand on the bot's computer (its own words, cleaned): for the log and the admin page.
@@ -228,6 +204,54 @@ export function receiveFromBot(body: unknown, now = Date.now(), onOrder: (order:
   const voice = v && typeof v === 'object' ? { state: str(v.state, 20) || 'unknown', detail: cleanText(v.detail, 160), wrote: Number(v.wrote) || 0, failed: Number(v.failed) || 0 } : undefined;
   if (voice) state.bot.voice = voice;
   if (voice && (voice.wrote || voice.failed || voice.state !== 'idle')) console.log(`Device bot voice notes: ${voice.state}; ${voice.wrote} written out, ${voice.failed} not${voice.detail ? `; ${voice.detail}` : ''}`);
+  return version;
+}
+
+/** Keeps what the bot delivered, marks chats the user already answered on the phone, and queues the fixed note. */
+export function receiveFromBot(body: unknown, now = Date.now(), onOrder: (order: Order) => void = () => {}): Delivery {
+  const list = (body as { messages?: unknown } | null)?.messages;
+  if (!Array.isArray(list)) throw new BotInputError('Send {"messages": [...]}.');
+  if (list.length > MAX_BATCH) throw new BotInputError(`At most ${MAX_BATCH} messages at a time.`);
+
+  const known = new Set(state.inbox.map((m) => m.externalId).filter(Boolean));
+  const reasons: Partial<Record<Unusable, number>> = {};
+  const parsed = list.map((raw) => parse(raw, now, (reason) => (reasons[reason] = (reasons[reason] ?? 0) + 1)));
+  const result: Delivery = { stored: 0, repeats: 0, skipped: parsed.filter((m) => !m).length, noted: 0, own: 0, orders: 0 };
+  const incoming = parsed.filter((m): m is Incoming => m !== null).sort((a, b) => a.at - b.at);
+
+  const answeredAt = markAnswered(incoming);
+
+  const fresh: InboxMessage[] = [];
+  for (const m of incoming) {
+    if (m.fromMe) {
+      result.own += 1;
+      continue;
+    }
+    // Only a private message from exactly the order number is an order. It never reaches the Inbox or the
+    // automatic replies; the assistant takes it (each message once, and only while fresh: see server/remote.ts).
+    if (m.channel === 'whatsapp' && !m.group && m.phone && m.phone === state.bot.orderPhone) {
+      result.orders += 1;
+      onOrder({ externalId: m.externalId, text: m.media && /^\[A (photo|voice note)/.test(m.text) ? '' : m.text, at: m.at, ...(m.attachment === 'image' || m.attachment === 'pdf' ? { attachment: m.attachment } : {}) });
+      continue;
+    }
+    if (known.has(m.externalId)) {
+      result.repeats += 1;
+      continue;
+    }
+    known.add(m.externalId);
+    const answered = m.phone ? (answeredAt.get(m.phone) ?? 0) >= m.at : false;
+    const message = inboxMessage(m, answered);
+    state.inbox.push(message);
+    fresh.push(message);
+    result.stored += 1;
+  }
+
+  const notAnswered = answerNewest(fresh, result, now);
+
+  pruneBotMessages(now);
+  state.bot.lastSync = new Date(now).toISOString();
+  const version = noteBotState(body);
+  // Counts only (never names or text), so a delivery that keeps nothing can be explained from the server log.
   console.log(`Device bot${version ? ` ${version}` : ''} delivered ${list.length}: ${result.stored} new, ${result.repeats} repeats, ${result.own} own${result.orders ? `, ${result.orders} order(s)` : ''}, ${result.skipped} unusable${result.skipped ? ` (${Object.entries(reasons).map(([r, n]) => `${r}: ${n}`).join(', ')})` : ''}, ${result.noted} to answer${Object.keys(notAnswered).length ? ` (not answered: ${Object.entries(notAnswered).map(([r, n]) => `${r} ×${n}`).join('; ')})` : ''}`);
   save();
   return result;
