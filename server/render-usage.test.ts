@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { costOf, levelOf, localUsage, renderCheck, renderUsage, resetRenderCache } from './render-usage';
+import { levelOf, localUsage, renderCheck, renderUsage, resetRenderCache, serviceCost } from './render-usage';
 
 const NOW = Date.parse('2026-11-05T01:00:00Z');
 
@@ -48,10 +48,10 @@ describe('levels', () => {
 
 describe('what Render costs', () => {
   it('prices each service: instance plus disk, a suspended one only for its disk, static and free ones nothing', () => {
-    expect(costOf({ id: 'a', name: 'a', type: 'web_service', serviceDetails: { plan: '0.5c-512mb', disk: { sizeGB: 2 } } })).toMatchObject({ plan: 'Starter', computeUsd: 7, diskUsd: 0.5, monthlyUsd: 7.5 });
-    expect(costOf({ id: 'b', name: 'b', type: 'web_service', suspended: 'suspended', serviceDetails: { plan: 'starter', disk: { sizeGB: 1 } } })).toMatchObject({ computeUsd: 0, diskUsd: 0.25, note: expect.stringContaining('only the disk') });
-    expect(costOf({ id: 'c', name: 'c', type: 'static_site' })).toMatchObject({ plan: 'Static', monthlyUsd: 0 });
-    expect(costOf({ id: 'd', name: 'd', type: 'web_service', serviceDetails: { plan: 'mystery' } })).toMatchObject({ monthlyUsd: 0, note: expect.stringContaining('Unknown plan') });
+    expect(serviceCost({ id: 'a', name: 'a', type: 'web_service', serviceDetails: { plan: '0.5c-512mb', disk: { sizeGB: 2 } } })).toMatchObject({ plan: 'Starter', computeUsd: 7, diskUsd: 0.5, monthlyUsd: 7.5 });
+    expect(serviceCost({ id: 'b', name: 'b', type: 'web_service', suspended: 'suspended', serviceDetails: { plan: 'starter', disk: { sizeGB: 1 } } })).toMatchObject({ computeUsd: 0, diskUsd: 0.25, note: expect.stringContaining('only the disk') });
+    expect(serviceCost({ id: 'c', name: 'c', type: 'static_site' })).toMatchObject({ plan: 'Static', monthlyUsd: 0 });
+    expect(serviceCost({ id: 'd', name: 'd', type: 'web_service', serviceDetails: { plan: 'mystery' } })).toMatchObject({ monthlyUsd: 0, note: expect.stringContaining('Unknown plan') });
   });
 
   it('adds up the workspace and reads this service’s use, with levels', async () => {

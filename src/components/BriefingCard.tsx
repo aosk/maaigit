@@ -78,13 +78,13 @@ export function BriefingCard({
   }
 
   return (
-    <section className="brief" data-period={shown} aria-label={t.briefingTitle[shown]}>
+    <section className="brief" data-period={shown} aria-label={t.briefingTitle}>
       <svg className="brief-rings" aria-hidden="true" viewBox="0 0 1300 220" preserveAspectRatio="xMidYMid slice" fill="none">
         {Array.from({ length: 10 }, (_, i) => <circle key={i} cx="700" cy="620" r={420 + i * 26} stroke="currentColor" />)}
       </svg>
       <div className="brief-head">
         <span className="brief-icon" aria-hidden="true">{PERIOD_ICON[shown]}</span>
-        <h2 className="brief-title" title={t.briefingSub[shown]}>{t.briefingTitle[shown]}</h2>
+        <h2 className="brief-title" title={t.briefingSub[shown]}>{t.briefingTitle}</h2>
       </div>
 
       {brief ? <p className="brief-text" aria-live="polite" dir="auto" data-full={full} onClick={() => setFull(!full)} title={full ? undefined : t.briefMore}>{brief.text}</p> : <div className="skeleton" aria-label={t.loading}><span /><span /></div>}

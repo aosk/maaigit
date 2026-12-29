@@ -205,7 +205,7 @@ interface ApiService {
 }
 
 /** What one service costs a month: its instance (not while suspended, nothing for a static site) and its disk. */
-export function costOf(s: ApiService, self = false): RenderService {
+export function serviceCost(s: ApiService, self = false): RenderService {
   const suspended = s.suspended === 'suspended';
   const plan = s.serviceDetails?.plan;
   const known = plan ? PLANS[plan] : undefined;
@@ -306,7 +306,7 @@ export async function renderUsage({ force = false, now = Date.now(), fetcher = f
   if (!force && cache && now - cache.at < CACHE_MS) return { ...cache.value, local };
   try {
     const rows = await get<{ service: ApiService }[]>('/services', { limit: '100' }, fetcher);
-    const services = rows.map((r) => costOf(r.service, isSelf(r.service))).sort((a, b) => Number(b.self) - Number(a.self) || b.monthlyUsd - a.monthlyUsd || a.name.localeCompare(b.name));
+    const services = rows.map((r) => serviceCost(r.service, isSelf(r.service))).sort((a, b) => Number(b.self) - Number(a.self) || b.monthlyUsd - a.monthlyUsd || a.name.localeCompare(b.name));
     const usd = Math.round(services.reduce((a, s) => a + s.monthlyUsd, 0) * 100) / 100;
     const mine = services.find((s) => s.self);
     const value: RenderUsage = {
