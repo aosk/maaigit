@@ -23,6 +23,18 @@ function sameText(a: string, b: string): boolean {
   return x.length === y.length && timingSafeEqual(x, y);
 }
 
+// A device that unlocks with Face ID carries this mark; only such a device locks when left alone. A computer
+// or phone without Face ID would otherwise ask for the full password every few minutes.
+const faceDevice = `${FACE_DEVICE}=1; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${400 * DAY}`;
+const usesFace = (req: Request) => new RegExp(`(?:^|;\\s*)${FACE_DEVICE}=1(?:;|$)`).test(req.headers.cookie ?? '');
+const cookieValue = (req: Request, name: string) => (req.headers.cookie ?? '').match(new RegExp(`(?:^|;\\s*)${name}=([0-9a-fF.]+)`))?.[1] ?? '';
+/** Whether a (good) session cookie came from Face ID. */
+const isFaceSession = (value: string) => value.split('.').length === 3 && value.split('.')[1].endsWith('F');
+/** A session's id for signing it out alone: a hash of its signature (the cookie itself is never kept). */
+const sessionId = (value: string) => createHash('sha256').update(value.split('.').at(-1) ?? '').digest('hex').slice(0, 32);
+/** The header that removes a cookie from the browser. */
+const gone = (name: string) => `${name}=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0`;
+
 /**
  * Build the guard and mount it on the API itself: `app.use('/api', guard)`. It sits in front of
  * the very same route the API is mounted on, so a path can never reach the API without
@@ -71,8 +83,6 @@ export function createGuard(kind: AuthKind, passcode: string, secret: string, no
   /** The expiry (in seconds) of a good cookie value, or 0. */
   const revokedLocal = new Map<string, number>();
   const revoked = options.revoked ?? { has: (id: string) => revokedLocal.has(id), add: (id: string, expires: number) => void revokedLocal.set(id, expires) };
-  /** A session's id for signing it out alone: a hash of its signature (the cookie itself is never kept). */
-  const sessionId = (value: string) => createHash('sha256').update(value.split('.').at(-1) ?? '').digest('hex').slice(0, 32);
   const check = (value: string): number => {
     const parts = value.split('.');
     const [expiresText = '', nonce, signature = ''] = parts.length === 3 ? parts : [parts[0], '', parts[1]];
@@ -93,13 +103,6 @@ export function createGuard(kind: AuthKind, passcode: string, secret: string, no
     const expires = /^\d{1,12}$/.test(expiresText) ? Number(expiresText) : 0;
     return expires > seconds() && expires <= seconds() + lockSeconds() && sameText(signature, signFace(expires)) ? expires : 0;
   };
-  // A device that unlocks with Face ID carries this mark; only such a device locks when left alone. A computer
-  // or phone without Face ID would otherwise ask for the full password every few minutes.
-  const faceDevice = `${FACE_DEVICE}=1; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${400 * DAY}`;
-  const usesFace = (req: Request) => new RegExp(`(?:^|;\\s*)${FACE_DEVICE}=1(?:;|$)`).test(req.headers.cookie ?? '');
-  const cookieValue = (req: Request, name: string) => (req.headers.cookie ?? '').match(new RegExp(`(?:^|;\\s*)${name}=([0-9a-fF.]+)`))?.[1] ?? '';
-  /** Whether a (good) session cookie came from Face ID. */
-  const isFaceSession = (value: string) => value.split('.').length === 3 && value.split('.')[1].endsWith('F');
 
   // Five wrong tries lock sign-in, and each further round of five locks it twice as long
   // (1 minute, 2, 4 … up to an hour), so a passcode can't be guessed by trying them all.
@@ -138,7 +141,6 @@ export function createGuard(kind: AuthKind, passcode: string, secret: string, no
     }
 
     if (req.path === '/logout' && req.method === 'POST') {
-      const gone = (name: string) => `${name}=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0`;
       // Signing out ends this device's session. "Everywhere" also ends every other session, even a copied one;
       // only a real session can do that, a stranger's request just clears their own cookies.
       const session = cookieValue(req, COOKIE);
