@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import type { AdminOverview, AgentSetting, ApiKeyView, CloudUsage as Cloud, HealthReport, RenderUsage as Render } from '../../shared/types';
 import { api } from '../api';
 import { useSettings } from '../settings';
-import { Back, ChartUp, Chat, Gear, Key, Moon, Person, Refresh, Sun } from '../components/Icons';
+import { Back, Moon, Refresh } from '../components/Icons';
 import { Keys, keysDue } from './Keys';
 import { Overview, markSeen } from './Overview';
 import { RenderUsage } from './RenderUsage';
@@ -11,57 +11,14 @@ import { WhatsAppBudget } from './WhatsAppBudget';
 import { CloudUsage } from './CloudUsage';
 import { DeviceBot } from './DeviceBot';
 import { attentionCount, Health } from './Health';
+import { Badge } from './Badge';
 import { PlatformAccess } from './PlatformAccess';
 import { SnbBot } from './SnbBot';
+import { SECTIONS, backTo, readSection } from './sections';
 import { Logo } from '../components/Logo';
 
 const when = (iso: string) =>
   new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(iso));
-
-const OUTCOME_STYLE: Record<string, string> = {
-  approved: 'var(--success-soft);var(--success)',
-  done: 'var(--tint-soft);var(--tint-text)',
-  cancelled: 'var(--raised);var(--text2)',
-  blocked: 'var(--danger-soft);var(--danger)',
-  error: 'var(--danger-soft);var(--danger)',
-};
-
-function Badge({ outcome, label }: { outcome: string; label?: string }) {
-  const [bg, fg] = (OUTCOME_STYLE[outcome] ?? OUTCOME_STYLE.done).split(';');
-  return <span className="badge" style={{ background: bg, color: fg }}>{label ?? outcome[0].toUpperCase() + outcome.slice(1)}</span>;
-}
-
-/**
- * The admin portal, six sections picked in the side menu (#/admin/<section>). Overview is health first: what needs
- * you, then every part by area. The menu shows how many things need you, so a glance tells whether to open it.
- */
-const SECTIONS = [
-  { id: '', label: 'Overview', short: 'Overview', icon: Sun },
-  { id: 'usage', label: 'Usage & cost', short: 'Usage', icon: ChartUp },
-  { id: 'bots', label: 'Bots', short: 'Bots', icon: Chat },
-  { id: 'platform', label: 'Platform access', short: 'Platform', icon: Person },
-  { id: 'agents', label: 'Agents', short: 'Agents', icon: Gear },
-  { id: 'audit', label: 'Keys & audit', short: 'Keys', icon: Key },
-];
-
-/** The app screen the portal was opened from, to go back to (or «يومك»). */
-const backTo = () => {
-  try {
-    const r = sessionStorage.getItem('maai.beforeAdmin');
-    return r && r !== 'admin' ? `#/${r}` : '#/today';
-  } catch {
-    return '#/today';
-  }
-};
-/** Old addresses, from before the sections were merged. */
-const MOVED: Record<string, string> = { health: '', integrations: '', device: 'bots', cloud: 'usage' };
-
-/** Which admin section the address points at: #/admin/bots (or an old #/admin/device link). */
-const readSection = () => {
-  const name = window.location.hash.replace(/^#\/?(admin\/?)?/, '');
-  if (name in MOVED) return MOVED[name];
-  return SECTIONS.some((s) => s.id === name) ? name : '';
-};
 
 export function Admin() {
   const { settings, update } = useSettings();
