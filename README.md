@@ -39,7 +39,7 @@ computer itself never does. Set your own PIN with `MAAI_PIN=` in `.env`.
 
 ### Notifications
 
-Settings → **Notifications** → **Turn on notifications**. MAAI then alerts you
+Settings → **Alerts & security** → **Notifications** → **Turn on notifications**. MAAI then alerts you
 at reminder time, when it's time to leave for an appointment with travel time,
 and (if you switch them on) before each event or prayer, even with the app
 closed. Reminders can be tied to a prayer ("15 minutes after Maghrib").
@@ -47,12 +47,12 @@ closed. Reminders can be tied to a prayer ("15 minutes after Maghrib").
 - **On the computer:** works in Chrome or Edge at `http://localhost:5173`.
 - **On iPhone** (iOS 16.4 or newer), with `npm run phone` running:
   1. Add MAAI to the Home Screen and open it from the icon.
-  2. Settings → Notifications shows **Download certificate**: tap it and allow.
+  2. Settings → Alerts & security → Notifications shows **Download certificate**: tap it and allow.
   3. iPhone Settings → General → VPN & Device Management → MAAI → **Install**.
   4. iPhone Settings → General → About → Certificate Trust Settings → turn on **MAAI**.
   5. Back in MAAI: **Turn on notifications**.
 
-**Daily briefing:** turn on *Daily briefing* in Settings → Notifications and pick a time (default 07:00).
+**Daily briefing:** turn on *Daily briefing* in Settings → Alerts & security → Notifications and pick a time (default 07:00).
 At that time MAAI re-reads your calendars, Asana and Gmail, writes the briefing for that time of day
 (*Morning*, *Noon* or *Night*), and sends it as a notification, once a day, in the language each device
 uses. **Send me the briefing now** sends one immediately to check it works. If Claude can't be reached at

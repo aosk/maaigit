@@ -1,4 +1,3 @@
-import { MonitorPanel } from '../components/MonitorPanel';
 import { PlaceSettings } from '../components/PlaceSettings';
 import type { ReactNode } from 'react';
 import { useCallback, useEffect, useState } from 'react';
@@ -15,11 +14,15 @@ import { CalendarFeed } from '../components/CalendarFeed';
 import { NotificationSettings } from '../components/NotificationSettings';
 import { FaceId } from '../components/FaceId';
 import { VoiceSettings } from '../components/VoiceSettings';
-import { ContactsImport } from '../components/ContactsImport';
-import { Chevron } from '../components/Icons';
+import { Back, Chevron } from '../components/Icons';
 import { Group } from '../components/Group';
-import { TeamsSettings } from '../components/TeamsSettings';
 import { CourierSettings } from '../components/CourierSettings';
+import { useOnRetap } from '../nav';
+import { Home } from './settings/Home';
+import { MonitorDoor } from './settings/MonitorDoor';
+import { People } from './settings/People';
+import { itemAt, readDoor } from './settings/doors';
+import { noteRecent } from './settings/recent';
 
 export function SettingsScreen() {
   const { t, settings, update, toggle, detected, width } = useSettings();
@@ -35,6 +38,24 @@ export function SettingsScreen() {
     void loadStatus();
   }, [loadStatus]);
 
+  // Which door of the control centre the address names (#/settings/people/teams-list); none is the home.
+  const [at, setAt] = useState(() => readDoor(window.location.hash));
+  useEffect(() => {
+    const onHash = () => setAt(readDoor(window.location.hash));
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, []);
+  // A door opens at its top (a section asked for by name scrolls to itself), and is remembered as opened lately.
+  useEffect(() => {
+    if (!at.open) window.scrollTo(0, 0);
+    const item = at.door ? itemAt(at.door, at.open) ?? itemAt(at.door, '') : undefined;
+    if (item) noteRecent(item.id);
+  }, [at.door, at.open]);
+  // The Settings tab tapped again: back to the control centre.
+  useOnRetap('settings', () => {
+    if (at.door) window.location.hash = '/settings';
+  });
+
   const langs: { id: Lang; label: string }[] = [
     { id: 'en', label: 'English' },
     { id: 'ar', label: 'العربية' },
@@ -43,49 +64,30 @@ export function SettingsScreen() {
   const layouts: LayoutChoice[] = ['auto', 'phone', 'tablet', 'desktop'];
   const toggles = Object.keys(t.toggles) as ToggleId[];
 
+  if (!at.door) return <Home status={status} />;
+
   return (
     <div className="screen cols">
-      <h1 className="title">{t.settings}</h1>
+      <a className="cc-back top" href="#/settings"><Back size={20} /> {t.cc.back}</a>
+      <h1 className="title">{t.cc.doors[at.door]}</h1>
 
-      <a className="card link-row" href="#/profile">
-        <span>
-          <strong>{t.profileTitle}</strong>
-          <span className="sub" style={{ display: 'block' }}>{known === null ? t.profileRowHint : `${t.profileRow(known)} · ${t.profileRowHint}`}</span>
-        </span>
-        <Chevron size={20} />
-      </a>
+      {at.door === 'people' && <People open={at.open} />}
 
-      <Group id="look" title={t.groupLook} defaultOpen>
-        <section className="card">
-          <div className="field">
-            <span className="section-label" id="lang-label" style={{ padding: 0 }}>{t.language}</span>
-            <div className="seg" role="radiogroup" aria-labelledby="lang-label">
-              {langs.map((l) => (
-                <button key={l.id} role="radio" aria-checked={settings.lang === l.id} onClick={() => update({ lang: l.id })}>{l.label}</button>
-              ))}
-            </div>
-          </div>
-          <div className="field">
-            <span className="section-label" id="look-label" style={{ padding: 0 }}>{t.appearance}</span>
-            <div className="seg" role="radiogroup" aria-labelledby="look-label">
-              {looks.map((l) => (
-                <button key={l} role="radio" aria-checked={settings.look === l} onClick={() => update({ look: l })}>{t.looks[l]}</button>
-              ))}
-            </div>
-          </div>
-          <div className="field">
-            <span className="section-label" id="layout-label" style={{ padding: 0 }}>{t.layoutTitle}</span>
-            <div className="seg wrap" role="radiogroup" aria-labelledby="layout-label">
-              {layouts.map((l) => (
-                <button key={l} role="radio" aria-checked={settings.layout === l} onClick={() => update({ layout: l })}>{t.layoutChoices[l]}</button>
-              ))}
-            </div>
-            <span className="sub">{t.layoutNow(t.layoutNames[detected], width)}. {t.layoutHint}</span>
-          </div>
-        </section>
+      {at.door === 'whatsapp' && (
+        <>
+      <Group id="whatsapp" title={t.groupWhatsApp} hint={t.groupWhatsAppHint} defaultOpen openNow={at.open === 'whatsapp'}>
+        {status?.bot?.connected && <ReplyModeCard mode={status.bot.replyMode} wait={status.bot.replyWait} rules={status.bot.replyRules} onChanged={() => void loadStatus()} />}
       </Group>
 
-      <Group id="connections" title={t.connections} hint={t.groupConnectionsHint}>
+      <Group id="courier" title={t.groupCourier} hint={t.groupCourierHint} openNow={at.open === 'courier'}>
+        <CourierSettings />
+      </Group>
+        </>
+      )}
+
+      {at.door === 'links' && (
+        <>
+      <Group id="connections" title={t.connections} hint={t.groupConnectionsHint} defaultOpen openNow={at.open === 'connections'}>
         <section className="card" aria-label={t.connections}>
           {status ? (
             <>
@@ -138,40 +140,76 @@ export function SettingsScreen() {
         </section>
       </Group>
 
-      <Group id="whatsapp" title={t.groupWhatsApp} hint={t.groupWhatsAppHint}>
-        {status?.bot?.connected && <ReplyModeCard mode={status.bot.replyMode} wait={status.bot.replyWait} rules={status.bot.replyRules} onChanged={() => void loadStatus()} />}
-        <ContactsImport />
-      </Group>
-
-      <Group id="teams" title={t.groupTeams} hint={t.groupTeamsHint}>
-        <TeamsSettings />
-      </Group>
-
-      <Group id="courier" title={t.groupCourier} hint={t.groupCourierHint}>
-        <CourierSettings />
-      </Group>
-
-      <Group id="monitor" title={t.mon.group} hint={t.mon.hint}>
-        <MonitorPanel configured={Boolean(status?.monitor)} />
-      </Group>
-
-      <Group id="place" title={t.place.group} hint={t.place.hint}>
-        <PlaceSettings where={status?.location} onChanged={loadStatus} />
-      </Group>
-
-      <Group id="calendar" title={t.groupCalendar}>
+      <Group id="calendar" title={t.groupCalendar} openNow={at.open === 'calendar'}>
         <CalendarFeed googleDirect={Boolean(status?.calendar?.write?.working)} />
       </Group>
 
-      <Group id="security" title={t.groupSecurity} hint={t.groupSecurityHint}>
-        <FaceId />
+      <Group id="place" title={t.place.group} hint={t.place.hint} openNow={at.open === 'place'}>
+        <PlaceSettings where={status?.location} onChanged={loadStatus} />
       </Group>
+        </>
+      )}
 
-      <Group id="notifications" title={t.groupNotifications}>
+      {at.door === 'alerts' && (
+        <>
+      <Group id="notifications" title={t.groupNotifications} defaultOpen openNow={at.open === 'notifications'}>
         <NotificationSettings />
       </Group>
 
-      <Group id="access" title={t.accessibility} hint={t.howYouUse}>
+      <Group id="security" title={t.groupSecurity} hint={t.groupSecurityHint} openNow={at.open === 'security'}>
+        <FaceId />
+      </Group>
+
+          <Group id="session" title={t.cc.items.signOut} openNow={at.open === 'session'}>
+      <section className="card">
+          <div className="row wrap">
+            {status?.auth && status.auth !== 'none' && (
+              <>
+                <button className="btn danger" onClick={() => { forgetFeeds(); void api.logout().finally(() => window.location.reload()); }}>{t.signOut}</button>
+                <button className="btn ghost" onClick={() => { if (!window.confirm(t.signOutEverywhereConfirm)) return; forgetFeeds(); void api.logout(true).finally(() => window.location.reload()); }}>{t.signOutEverywhere}</button>
+              </>
+            )}
+          </div>
+        </section>
+          </Group>
+        </>
+      )}
+
+      {at.door === 'monitor' && <MonitorDoor siteConfigured={Boolean(status?.monitor)} open={at.open} />}
+
+      {at.door === 'look' && (
+        <>
+      <Group id="look" title={t.groupLook} defaultOpen openNow={at.open === 'look'}>
+        <section className="card">
+          <div className="field">
+            <span className="section-label" id="lang-label" style={{ padding: 0 }}>{t.language}</span>
+            <div className="seg" role="radiogroup" aria-labelledby="lang-label">
+              {langs.map((l) => (
+                <button key={l.id} role="radio" aria-checked={settings.lang === l.id} onClick={() => update({ lang: l.id })}>{l.label}</button>
+              ))}
+            </div>
+          </div>
+          <div className="field">
+            <span className="section-label" id="look-label" style={{ padding: 0 }}>{t.appearance}</span>
+            <div className="seg" role="radiogroup" aria-labelledby="look-label">
+              {looks.map((l) => (
+                <button key={l} role="radio" aria-checked={settings.look === l} onClick={() => update({ look: l })}>{t.looks[l]}</button>
+              ))}
+            </div>
+          </div>
+          <div className="field">
+            <span className="section-label" id="layout-label" style={{ padding: 0 }}>{t.layoutTitle}</span>
+            <div className="seg wrap" role="radiogroup" aria-labelledby="layout-label">
+              {layouts.map((l) => (
+                <button key={l} role="radio" aria-checked={settings.layout === l} onClick={() => update({ layout: l })}>{t.layoutChoices[l]}</button>
+              ))}
+            </div>
+            <span className="sub">{t.layoutNow(t.layoutNames[detected], width)}. {t.layoutHint}</span>
+          </div>
+        </section>
+      </Group>
+
+      <Group id="access" title={t.accessibility} hint={t.howYouUse} openNow={at.open === 'access'}>
         <section className="card flush">
           {toggles.map((id) => {
             const [label, hint] = t.toggles[id];
@@ -192,21 +230,19 @@ export function SettingsScreen() {
 
       </Group>
 
-      <Group id="voice" title={t.dictationTitle}>
+      <Group id="voice" title={t.dictationTitle} openNow={at.open === 'voice'}>
         <VoiceSettings />
       </Group>
 
-      <section className="card">
-        <div className="row wrap">
-          <a href="#/admin" className="btn secondary grow" style={{ textDecoration: 'none' }}>{t.adminPortal}</a>
-          {status?.auth && status.auth !== 'none' && (
-            <>
-              <button className="btn danger" onClick={() => { forgetFeeds(); void api.logout().finally(() => window.location.reload()); }}>{t.signOut}</button>
-              <button className="btn ghost" onClick={() => { if (!window.confirm(t.signOutEverywhereConfirm)) return; forgetFeeds(); void api.logout(true).finally(() => window.location.reload()); }}>{t.signOutEverywhere}</button>
-            </>
-          )}
-        </div>
-      </section>
+      <a className="card link-row" href="#/profile">
+        <span>
+          <strong>{t.profileTitle}</strong>
+          <span className="sub" style={{ display: 'block' }}>{known === null ? t.profileRowHint : `${t.profileRow(known)} · ${t.profileRowHint}`}</span>
+        </span>
+        <Chevron size={20} />
+      </a>
+        </>
+      )}
     </div>
   );
 }

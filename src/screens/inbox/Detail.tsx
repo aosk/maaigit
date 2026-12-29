@@ -1,3 +1,4 @@
+import { openQuickAdd } from '../../quickAdd';
 import { useState, type FormEvent } from 'react';
 import type { FeedItem, InboxMessage, Proposal } from '../../../shared/types';
 import { api } from '../../api';
@@ -70,6 +71,7 @@ export function Detail({ item, clash, unread, onBack, onReply, onRead, onLabel, 
         <div style={{ minWidth: 0 }}>
           <h2 className="h2"><bdi>{stripBidi(item.from)}</bdi></h2>
           {phone && <div className="sub" aria-label={t.senderNumber}><Phone phone={phone} /></div>}
+          {phone && !email && <button type="button" className="link-btn add-person" onClick={() => openQuickAdd({ name: item.unsaved ? '' : stripBidi(item.from), phone })}>+ {t.cc.inboxAdd}</button>}
           {clash && phone && <div className="error" role="alert">{t.sameNameOtherNumber}</div>}
           <div className="sub">
             {email ? t.tagEmail : t.tagWhatsApp}{item.address ? <> · <span dir="ltr">{item.address}</span></> : null} · {t.receivedOn(`${dayHeading(item.at, lang)} ${time(item.at, lang)}`)}

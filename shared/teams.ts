@@ -62,3 +62,24 @@ export interface TeamsView {
   duties: Duty[];
   settings: TeamSettings;
 }
+
+/** One number MAAI treats in a special way, with everything it is used for: the row of «People & numbers». */
+export interface Person {
+  /** International form, digits only. */
+  phone: string;
+  /** From the team list, else from the contacts; missing when the number is not known by name. */
+  name?: string;
+  /** The teams they follow (empty: in no team). */
+  teamIds: string[];
+  /** The language a team member is written to. */
+  lang?: string;
+  /** Never answered automatically. */
+  quiet: boolean;
+  /** The user's own numbers: the one whose messages are orders, and the one that is told about the teams. */
+  mine: ('orders' | 'alerts')[];
+}
+
+export interface PeopleView {
+  people: Person[];
+  teams: Team[];
+}

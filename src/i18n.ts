@@ -1,6 +1,9 @@
 import type { Lang } from '../shared/types';
 
+import { ccAr, ccEn } from './i18nControl';
+
 const en = {
+  cc: ccEn,
   appName: 'maai',
   tabsLabel: 'Main sections',
   dictationTitle: 'Talking to MAAI',
@@ -1072,6 +1075,7 @@ const n = (x: number) => x.toLocaleString('ar-SA');
 const contactsAr = (count: number) => (count === 1 ? 'جهة اتصال واحدة' : count === 2 ? 'جهتي اتصال' : `${n(count)} ${count >= 3 && count <= 10 ? 'جهات اتصال' : 'جهة اتصال'}`);
 
 const ar: Strings = {
+  cc: ccAr,
   tabsLabel: 'الأقسام الرئيسية',
   dictationTitle: 'تحدّث معي',
   storageName: 'البيانات المحفوظة',

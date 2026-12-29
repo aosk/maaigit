@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { findContacts } from '../contacts.js';
+import { peopleView } from '../people.js';
 import { state } from '../store.js';
 import { TeamError, addTeam, createDuty, removeMember, removeTeam, saveCourier, saveMember, saveTeamSettings, teamsView, updateDuty, updateTeam } from '../teams.js';
 import { HttpError, wrap } from './http.js';
@@ -18,6 +19,8 @@ const run = <T>(fn: () => T): T => {
 };
 
 teams.get('/teams', (_req, res) => res.json(teamsView()));
+/** Every number MAAI treats in a special way, once, with all it is used for. */
+teams.get('/people', (_req, res) => res.json(peopleView()));
 teams.post('/teams', (req, res) => res.status(201).json(run(() => addTeam(req.body?.name))));
 teams.patch('/teams/:id', (req, res) => res.json(run(() => updateTeam(req.params.id, req.body ?? {}))));
 teams.delete('/teams/:id', (req, res) => {

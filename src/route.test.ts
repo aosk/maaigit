@@ -2,6 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { routeFromHash } from './route';
 
 describe('routeFromHash', () => {
+  it('keeps the doors of the control centre on the Settings screen', () => {
+    for (const hash of ['#/settings', '#/settings/people', '#/settings/whatsapp/courier', '#/settings/nowhere']) expect(routeFromHash(hash)).toBe('settings');
+  });
+
   it('opens the admin portal for every current section, by bare hash and by #/admin/<section>', () => {
     for (const section of ['usage', 'bots', 'platform', 'agents', 'audit']) {
       expect(routeFromHash(`#${section}`)).toBe('admin'); // the bare-hash form its sibling sections use

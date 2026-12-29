@@ -10,5 +10,7 @@ const ADMIN_SECTIONS = ['usage', 'bots', 'platform', 'agents', 'audit'] as const
 export function routeFromHash(hash: string): Route {
   const name = hash.replace(/^#\/?/, '');
   if (name.startsWith('admin/') || (ADMIN_SECTIONS as readonly string[]).includes(name)) return 'admin';
+  // The doors of the control centre (#/settings/people) are parts of the Settings screen.
+  if (name.startsWith('settings/')) return 'settings';
   return ROUTES.includes(name as Route) ? (name as Route) : 'today';
 }

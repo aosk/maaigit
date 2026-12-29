@@ -51,6 +51,7 @@ import type {
   TeamMember,
   TeamSettings,
   TeamsView,
+  PeopleView,
   WhatsAppBudget,
 } from '../shared/types';
 
@@ -269,6 +270,7 @@ export const api = {
   clearContacts: () => call<ContactCount>('DELETE', '/contacts'),
   // Teams and follow-ups
   teams: () => call<TeamsView>('GET', '/teams'),
+  people: () => call<PeopleView>('GET', '/people'),
   addTeam: (name: string) => call<Team>('POST', '/teams', { name }),
   updateTeam: (id: string, patch: { name?: string; offDays?: number[] }) => call<Team>('PATCH', `/teams/${encodeURIComponent(id)}`, patch),
   deleteTeam: (id: string) => call<void>('DELETE', `/teams/${encodeURIComponent(id)}`),

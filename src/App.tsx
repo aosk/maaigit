@@ -20,6 +20,7 @@ import { worker } from './push';
 import { readRoute, retap, type Route } from './nav';
 import { useMailCount } from './useMailCount';
 import { PullToRefresh } from './components/PullToRefresh';
+import { QuickAdd } from './components/QuickAdd';
 import { refreshAll } from './refresh';
 import { playChime } from './chime';
 
@@ -184,6 +185,7 @@ export function App() {
   return (
     <div className="shell">
       <AlertBanner />
+      <QuickAdd />
       <PullToRefresh onRefresh={refreshAll} disabled={route === 'assistant'} />
       <main>
         <ErrorBoundary resetKey={route}>
