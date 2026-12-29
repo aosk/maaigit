@@ -106,7 +106,7 @@ async function pinMatches(pin: string): Promise<boolean> {
  * wrong tries, or how many tries are left). Three wrong PINs in an hour lock the PIN for an hour.
  */
 async function checkPin(pin: string | undefined, ar: boolean, now: number, what: string): Promise<string | null> {
-  if (!state.bot.orderPin) return ar ? 'يحتاج رمز PIN: عيّنه في MAAI ← الإدارة ← بوت الجهاز.' : 'This needs a PIN: set it in MAAI → Admin → Device bot.';
+  if (!state.bot.orderPin) return ar ? 'يحتاج رمز PIN: عيّنه في MAAI ← التحكم ← الواتساب والردود ← رمز الموافقة.' : 'This needs a PIN: set it in MAAI → Control → WhatsApp & replies → Approval PIN.';
   const fails = state.bot.pinFails;
   if (fails && fails.count >= MAX_WRONG && now - Date.parse(fails.since) < LOCK_MS) {
     return ar ? 'الرمز مقفل ساعة بسبب محاولات خاطئة. استخدم التطبيق.' : 'The PIN is locked for an hour after wrong tries. Use the app.';
@@ -374,7 +374,7 @@ async function askAssistant(order: Order, text: string, phone: string, lang: Lan
     const cards = number(answer.proposals, lang, now);
     const how = state.bot.orderPin
       ? ar ? 'للموافقة أرسل: موافق <الرقم> <رمزك> · للإلغاء: الغ <الرقم> · أو من التطبيق.' : 'To approve, send: approve <number> <your PIN> · to cancel: cancel <number> · or use the app.'
-      : ar ? 'وافق من تطبيق MAAI (أو عيّن رمز PIN في الإدارة لتوافق من هنا).' : 'Approve in the MAAI app (or set a PIN in Admin to approve from here).';
+      : ar ? 'وافق من تطبيق MAAI (أو عيّن رمز PIN في التحكم ← الواتساب والردود لتوافق من هنا).' : 'Approve in the MAAI app (or set a PIN in Control → WhatsApp & replies to approve from here).';
     const waiting = cards.length ? `\n\n📝 ${ar ? 'بانتظار موافقتك:' : 'Waiting for your approval:'}\n${cards.join('\n\n')}\n\n${how}` : '';
     reply(`${answer.text}${waiting}`);
     if (cards.length) await alertOrderCards(cards.length);

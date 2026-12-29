@@ -37,4 +37,3 @@ export const Mail = (p: P) => <Icon {...p}><rect x="3" y="5" width="18" height="
 export const ChartUp = (p: P) => <Icon {...p}><path d="M3 3v18h18" /><path d="m7 15 4-4 3 3 6-7" /></Icon>;
 export const Stop = (p: P) => <Icon {...p}><rect x="6" y="6" width="12" height="12" rx="2" /></Icon>;
 export const Grid = (p: P) => <Icon {...p}><rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="3" width="7" height="7" rx="1.5" /><rect x="3" y="14" width="7" height="7" rx="1.5" /><rect x="14" y="14" width="7" height="7" rx="1.5" /></Icon>;
-export const Key = (p: P) => <Icon {...p}><circle cx="7.5" cy="15.5" r="5" /><path d="m11 12 9-9M16 7l3 3M14 9l2 2" /></Icon>;

@@ -14,8 +14,8 @@ npm install
 npm run dev
 ```
 
-Open **http://localhost:5173**. The admin portal is at
-**http://localhost:5173/#/admin**.
+Open **http://localhost:5173**. Everything is managed from the **Control** tab
+(**http://localhost:5173/#/settings**): people, WhatsApp, links, platforms, monitoring and cost.
 
 ### Use it on your phone
 
@@ -191,7 +191,7 @@ personal WhatsApp chats, and it never sends anything by itself: you edit the dra
 People you choose can open «منصة استراتيجية المرفق العدلي» at `https://YOUR-APP.onrender.com/justice/`, with a mobile
 number and a code sent to them on WhatsApp. Their session opens that path only, never MAAI itself.
 
-1. **Admin → Platform access → Upload files (zip)**: the platform's own zip. The files are kept on the server's disk
+1. **Control → My platforms → Justice platform → Files → Upload files (zip)**: the platform's own zip. The files are kept on the server's disk
    (`MAAI_DATA_DIR/platform`), never in Git, and nobody gets any of them, JSON included, without signing in.
 2. Add each person: name, organization, mobile, and a last day if you want one. Only these numbers ever get a code.
    Everyone else sees the same answer and nothing is sent. Save the numbers in your phone too.
@@ -240,9 +240,9 @@ meetings ahead and back-to-back ones (25), tasks (25: overdue count most), email
 WhatsApp people waiting (15), reminders due today (10) and something starting within the hour (5). Every section on Today
 and every Inbox tab also has a coloured count badge.
 
-### Anthropic account usage (Admin → Anthropic account)
+### Anthropic account usage (Control → Monitoring & cost → Anthropic account)
 
-The admin portal shows what **Anthropic itself** reports for the key MAAI uses:
+The control centre shows what **Anthropic itself** reports for the key MAAI uses:
 - **Rate limits, live:** how much of the key's request and token allowance is left, taken from the headers Anthropic sends with every answer. No extra setup.
 - **Tokens and cost, last 30 days:** needs an **Admin API key** (Claude Console → Settings → Admin keys; organization accounts only, not individual ones). Add it on Render as `ANTHROPIC_ADMIN_KEY`. MAAI finds which key in your organization is its own by how it starts and ends, and shows that key's tokens per day next to what MAAI itself counted. Anthropic reports **cost** only for the whole organization, so that number is the organization's. An Admin key can manage the organization: add one only if you are comfortable, and delete it in the Console to cut MAAI off.
 - Your **remaining prepaid credit** is not available through any API. See it in the Claude Console under Usage and Cost.
@@ -291,7 +291,7 @@ MAAI lists the tasks assigned to you (overdue first) on Today and includes them 
 - **Buttons on Today:** tap the circle to mark a task done (with **Undo** for 10 seconds). Tap a task's
   name to change its **status** (its column on the project's board, such as To do / In progress / Done,
   and any dropdown field such as Priority) or its **due date**. **New task** adds one, with an optional
-  project and date. These are your own taps, so they apply straight away and are logged in the admin
+  project and date. These are your own taps, so they apply straight away and are logged in the
   audit log.
 - **Ask the assistant:** *"What's overdue in Asana?"*, *"Read the Q4 report task"*, *"Comment on the Q4
   report task that I'll send it Thursday"*, *"Add a task to book the venue in Ops, due next Sunday"*. The
@@ -352,7 +352,7 @@ Your data online starts fresh; it is separate from the copy on your computer.
 | **Assistant** | Chat by typing or by voice (Chrome / Edge). Ask it to book a meeting or set a reminder; it replies with an approval card. Nothing happens until you tap Approve. Meeting times that clash with a prayer are rejected. |
 | **Inbox** | Paste a message from WhatsApp or email; MAAI drafts a reply in the tone you pick (short, friendly, formal, Arabic) using your real calendar, then opens it in WhatsApp for you to send. |
 | **Settings** | Language (English / العربية, right-to-left), light / dark / system, and accessibility: simple mode, captions, read replies aloud, slower speech, larger text, high contrast, reduced motion. |
-| **Admin** (`#/admin`) | Live counts, approval rate, Claude token usage, switches to pause each agent, integration status and the audit log of every proposal and approval. |
+| **Control** (`#/settings`) | The control centre: people and numbers, WhatsApp and its bot, links and keys, alerts and the audit log, My platforms, and Monitoring & cost (health, live counts, approval rate, Claude token usage, hosting, switches to pause each agent). Old `#/admin…` addresses open their new place. |
 
 ## How it fits together
 
@@ -384,7 +384,6 @@ shared/           Types, prayer times (Umm al-Qura) and schedule rules, used by 
 src/              React app
   screens/        Today, Assistant, Inbox, Settings
   components/     Cards, progress bubble, icons
-  admin/          Admin portal
   api.ts          Calls to the server
   nav.ts          Moving between screens
 ```

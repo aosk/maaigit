@@ -282,12 +282,12 @@ export async function alertMessage(key: string, text: (lang: Lang) => Text): Pro
 /** Tells the user's phones that a part of MAAI stopped working, or works again (when they chose to be told). */
 export async function alertHealth(key: string, text: (lang: Lang) => Text): Promise<void> {
   if (!state.notifyPrefs.health) return;
-  await deliver({ key, kind: 'health', text }, '/#/admin');
+  await deliver({ key, kind: 'health', text }, '/#/settings/monitor');
 }
 
-/** The WhatsApp AI limit: always told, opening Admin → Usage where the higher limit is approved. */
+/** The WhatsApp AI limit: always told, opening Control → WhatsApp → its AI budget, where the higher limit is approved. */
 export async function alertBudget(key: string, text: (lang: Lang) => Text): Promise<void> {
-  await deliver({ key, kind: 'health', text }, '/#/admin/usage');
+  await deliver({ key, kind: 'health', text }, '/#/settings/whatsapp/wa-budget');
 }
 
 /** A platform the user follows stopped answering, or answers again (its own switch decides): opens its page in «منصاتي». */
@@ -333,7 +333,7 @@ export async function alertWhatsAppApproval(what: string, title: { ar: string; e
     key: `wa-approval:${Date.now()}`,
     kind: 'message',
     text: (lang) => ({ title: title[lang], body: what }),
-  }, '/#/admin/audit');
+  }, '/#/settings/alerts/audit');
 }
 
 /** WhatsApp on the device needs linking: always told (the bot stops delivering until it is), opening the Inbox, which shows the code. */

@@ -30,7 +30,7 @@ export function WaBudget({ open }: { open?: string }) {
   const state = !b ? '' : { needsApproval: w.needsApproval(usd2(b.stop)), top: w.top(usd2(b.max)), approved: w.approved(usd2(b.max)), running: w.running(usd2(b.first), usd2(b.second), usd2(b.stop)) }[budgetState(b)];
 
   return (
-    <Group id="wa-budget" title={w.title} hint={b ? w.hint(b.month, usd2(b.spent), usd2(b.cap)) : undefined} defaultOpen openNow={open === 'wa-budget'}>
+    <Group id="wa-budget" title={w.title} hint={b ? w.hint(b.month, usd2(b.spent), usd2(b.cap)) : undefined} openNow={open === 'wa-budget'}>
       <section className="card">
         {loadError && <div className="error" role="alert"><bdi dir="auto">{loadError}</bdi></div>}
         {!b && !loadError && <div className="skeleton"><span /><span /></div>}

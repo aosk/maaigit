@@ -2,8 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { HealthCheck, HealthReport, StatusInfo } from '../../../shared/types';
 import { strings } from '../../i18n';
 import { connStates, headline, healthCount, linksCount, needsOf } from './attention';
-import { SECTIONS } from '../../admin/sections';
-import { DOORS, ITEMS, findItems, hrefOf, inAdmin, itemAt, pushRecent, readDoor } from './doors';
+import { DOORS, ITEMS, findItems, hrefOf, itemAt, pushRecent, readDoor } from './doors';
 
 const { cc } = strings.en;
 const ar = strings.ar.cc;
@@ -66,29 +65,17 @@ describe('control centre: the doors and their search', () => {
     expect(hrefOf(by('justice'))).toBe('#/settings/platforms/justice');
     expect(hrefOf(by('site'))).toBe('#/settings/platforms/site');
     expect(hrefOf(by('courier'))).toBe('#/settings/whatsapp/courier');
-    expect(hrefOf(by('admin'))).toBe('#/admin');
     expect(hrefOf(by('profile'))).toBe('#/profile');
   });
 
-  it('keeps every section of the old admin page one tap from the door it belongs to', () => {
-    // The admin tab is gone from the bar: each section must be reachable from a door, and found by search.
-    for (const section of SECTIONS) {
-      const href = section.id ? `#/admin/${section.id}` : '#/admin';
-      expect(DOORS.some((door) => inAdmin(door).some((i) => i.href === href)), href).toBe(true);
-    }
-    expect(inAdmin('whatsapp').map((i) => i.id)).toEqual(['waBudget']);
-    // The bots and the keys moved in beside the rest: nothing of theirs is left in the admin page.
-    expect(inAdmin('links')).toEqual([]);
-    expect(SECTIONS.some((x) => x.id === 'bots')).toBe(false);
+  it('keeps everything the old admin page had inside the doors: nothing points outside the control centre', () => {
+    for (const item of ITEMS) expect(hrefOf(item).startsWith('#/settings/') || hrefOf(item) === '#/profile', item.id).toBe(true);
     const at = (id: string) => hrefOf(ITEMS.find((i) => i.id === id)!);
-    expect(['botSetup', 'botLink', 'botKey', 'botOrder', 'botPin'].map(at)).toEqual(['bot-status', 'bot-link', 'bot-key', 'bot-order', 'bot-pin'].map((g) => `#/settings/whatsapp/${g}`));
+    // The WhatsApp bot and its budget, the keys and the trading bot, the audit log, usage and the agents.
+    expect(['botSetup', 'botLink', 'botKey', 'botOrder', 'botPin', 'waBudget'].map(at)).toEqual(['bot-status', 'bot-link', 'bot-key', 'bot-order', 'bot-pin', 'wa-budget'].map((g) => `#/settings/whatsapp/${g}`));
     expect([at('keys'), at('tradingBot')]).toEqual(['#/settings/links/keys', '#/settings/links/trading-bot']);
-    expect(inAdmin('alerts').map((i) => i.id)).toEqual(['audit']);
-    expect(inAdmin('monitor').map((i) => i.id)).toEqual(['usage', 'agents', 'admin']);
-    // The platform page is not one of them any more: it lives in «منصاتي».
-    expect(SECTIONS.some((x) => x.id === 'platform')).toBe(false);
-    expect(inAdmin('platforms')).toEqual([]);
-    expect(inAdmin('look')).toEqual([]); // the profile link is not an admin page
+    expect(at('audit')).toBe('#/settings/alerts/audit');
+    expect(['parts', 'usage', 'activity', 'tokens', 'claudeUsage', 'agents', 'stockAgents'].map(at)).toEqual(['mo-parts', 'usage-hosting', 'usage-activity', 'usage-tokens', 'usage-claude', 'agents', 'stock-agents'].map((g) => `#/settings/monitor/${g}`));
   });
 
   it('reads the door and the section from the address, and the home from anything else', () => {

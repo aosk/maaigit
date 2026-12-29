@@ -100,7 +100,7 @@ export interface ApiKeyEntry {
   renewedAt?: string;
 }
 
-/** A key as the admin portal shows it. */
+/** A key as the control centre shows it. */
 export interface ApiKeyView extends ApiKeyEntry {
   daysLeft?: number;
   /** Green beyond 14 days, amber within 14, red within 3 or expired; none without a date. */
@@ -110,7 +110,7 @@ export interface ApiKeyView extends ApiKeyEntry {
   renewUrl?: string;
 }
 
-/** How heavy a use is: green, amber or red in the admin portal. */
+/** How heavy a use is: green, amber or red in the control centre. */
 export type UsageLevel = 'low' | 'medium' | 'high';
 
 /** One measure of use against its limit. */

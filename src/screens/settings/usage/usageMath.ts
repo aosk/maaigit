@@ -1,4 +1,4 @@
-import type { UsageDesk, UsageLevel, UsagePurpose, UsageRow } from '../../shared/types';
+import type { UsageDesk, UsageLevel, UsagePurpose, UsageRow } from '../../../../shared/types';
 import { levelOf } from './levels';
 
 /** The sums behind the admin's usage screens, kept apart from the screens so they can be checked on their own. */
@@ -11,6 +11,8 @@ export const ago = (ms: number) => {
   const m = Math.round(ms / 60_000);
   return m < 60 ? `${m} min` : m < 1440 ? `${Math.round(m / 60)} h` : `${Math.round(m / 1440)} d`;
 };
+/** A count in short: 1.2k, 2.50M. */
+export const compact = (n: number) => (n >= 1_000_000 ? `${(n / 1_000_000).toFixed(2)}M` : n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n));
 export const compactRounded = (n: number) => (n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)}M` : n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(Math.round(n)));
 
 /** Claude's tokens per day (oldest first) for the last 14 days, and today's level against the days before. */

@@ -83,7 +83,7 @@ export async function digestWhatsApp(lang: Lang): Promise<WhatsAppDigest> {
     return { ...base, source: client ? 'claude' : 'demo', summary: ar ? `لا رسائل واتساب خلال آخر ${keepDays} أيام.` : `No WhatsApp messages in the last ${keepDays} days.`, threads: [] };
   }
   if (client && !whatsappAiAllowed()) {
-    return { ...base, source: 'demo', summary: ar ? `${list.length} محادثات. التلخيص موقوف: وصل استخدام الذكاء الاصطناعي لواتساب حد هذا الشهر (الإدارة ← الاستخدام).` : `${list.length} conversations. Summaries are paused: WhatsApp AI reached this month's limit (Admin → Usage).`, threads: list };
+    return { ...base, source: 'demo', summary: ar ? `${list.length} محادثات. التلخيص موقوف: وصل استخدام الذكاء الاصطناعي لواتساب حد هذا الشهر (التحكم ← الواتساب والردود ← ميزانية ذكاء الواتساب).` : `${list.length} conversations. Summaries are paused: WhatsApp AI reached this month's limit (Control → WhatsApp & replies → WhatsApp AI budget).`, threads: list };
   }
   if (!client) {
     return { ...base, source: 'demo', summary: ar ? `${list.length} محادثات. أضف مفتاح Claude لتلخيصها وترتيبها.` : `${list.length} conversations. Add a Claude API key to have them summarised and ranked.`, threads: list };

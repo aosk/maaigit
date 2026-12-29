@@ -11,7 +11,7 @@ Your device (Grok bot) ──HTTPS──▶  MAAI  /bot/v1
 
 ## 1. Connect
 
-1. Open MAAI → Settings → Admin portal → **Device bot** → **Make a device key**.
+1. Open MAAI → **Control** → WhatsApp & replies → **The bot's key** → **Make a key**.
 2. Copy the key (`maai_…`). It is shown once. MAAI keeps only a hash of it.
 3. Put it in the bot as a secret (environment variable `MAAI_BOT_KEY`, never in code or chat).
 4. Every request sends `Authorization: Bearer maai_…`.

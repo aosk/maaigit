@@ -8,7 +8,6 @@ import { Inbox } from './screens/Inbox';
 import { News } from './screens/News';
 import { StockSmart } from './screens/StockSmart';
 import { SettingsScreen } from './screens/Settings';
-import { Admin } from './admin/Admin';
 import { ProfileScreen } from './screens/Profile';
 import { Unlock } from './screens/Unlock';
 import { LOCKED_EVENT, api } from './api';
@@ -122,16 +121,7 @@ export function App() {
       // An old address (a saved link, an old notification): put the new one in its place, which comes back here.
       const moved = movedHash(window.location.hash);
       if (moved) return window.location.replace(moved);
-      const next = readRoute();
-      // Where to go back to from the admin portal: the screen it was opened from.
-      if (next === 'admin' && route !== 'admin') {
-        try {
-          sessionStorage.setItem('maai.beforeAdmin', route);
-        } catch {
-          // private mode: the portal goes back to «يومك»
-        }
-      }
-      setRoute(next);
+      setRoute(readRoute());
     };
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
@@ -174,11 +164,10 @@ export function App() {
   }, [route]);
 
   useEffect(() => {
-    document.title = route === 'admin' ? 'MAAI Admin' : `${t.appName} · ${t[route]}`;
+    document.title = `${t.appName} · ${t[route]}`;
   }, [route, t]);
 
   if (locked) return <Unlock kind={locked.kind} idle={locked.face} />;
-  if (route === 'admin') return <ErrorBoundary resetKey="admin"><Admin /></ErrorBoundary>;
 
   const tabs: { route: Route; label: string; icon: JSX.Element }[] = [
     { route: 'today', label: t.today, icon: <Calendar size={26} /> },
@@ -186,7 +175,7 @@ export function App() {
     { route: 'inbox', label: t.inbox, icon: <InboxIcon size={26} /> },
     // StockSmart takes the news's place in the bar; the news opens from «يومك».
     { route: 'stocks', label: t.stocks, icon: <ChartUp size={26} /> },
-    // The control centre; the admin portal's detail opens from inside it (Monitoring & cost).
+    // The control centre: settings, people, platforms, monitoring and cost.
     { route: 'settings', label: t.settings, icon: <Gear size={26} /> },
   ];
 

@@ -2,11 +2,15 @@ import type { HealthCheck, HealthLevel, HealthReport } from '../../../../shared/
 
 /** How the monitoring page reads the server's health: what needs the user, every part by area, and where each is fixed. No React here. */
 
-/**
- * Addresses still in the old admin page. Every link the monitoring page makes to it goes through here, so they are
- * changed in one place when those parts move into the control centre.
- */
-export const ADMIN_LINKS = { usage: '#/admin/usage', audit: '#/admin/audit', bots: '#/admin/bots' } as const;
+/** Where the monitoring page sends the user for the detail or the fix: each a section of the control centre. */
+export const LINKS = {
+  hosting: '#/settings/monitor/usage-hosting',
+  tokens: '#/settings/monitor/usage-tokens',
+  log: '#/settings/alerts/audit',
+  keys: '#/settings/links/keys',
+  bot: '#/settings/whatsapp/bot-status',
+  replies: '#/settings/whatsapp/whatsapp',
+} as const;
 
 const RANK: Record<HealthLevel, number> = { fail: 0, warn: 1, ok: 2, off: 3 };
 
@@ -15,7 +19,7 @@ export type AreaId = 'core' | 'messages' | 'calendar' | 'stocks';
 /** The areas the parts are shown under, and where each area is managed. */
 export const AREAS: { id: AreaId; ids: string[]; link?: string }[] = [
   { id: 'core', ids: ['server', 'storage', 'render', 'keys', 'claude', 'platform-ai', 'push', 'news'] },
-  { id: 'messages', ids: ['bot', 'replies', 'gmail', 'whatsapp'], link: ADMIN_LINKS.bots },
+  { id: 'messages', ids: ['bot', 'replies', 'gmail', 'whatsapp'], link: LINKS.bot },
   { id: 'calendar', ids: ['calendar', 'asana'], link: '#/settings/links' },
   { id: 'stocks', ids: ['stocksmart', 'stocksmart-prices', 'stocksmart-agents', 'snb-bot'], link: '#/stocks' },
 ];
@@ -26,10 +30,11 @@ export const areaOf = (c: Pick<HealthCheck, 'id'>) => AREAS.find((a) => a.ids.in
 /** Where a check is fixed: its own page for some, otherwise its area's. None for the core parts that have no page. */
 export function fixLink(c: Pick<HealthCheck, 'id'>): string | undefined {
   if (c.id === 'news') return '#/news';
-  if (c.id === 'render' || c.id === 'server') return ADMIN_LINKS.usage;
-  if (c.id === 'keys') return ADMIN_LINKS.audit;
+  if (c.id === 'render' || c.id === 'server') return LINKS.hosting;
+  if (c.id === 'keys') return LINKS.keys;
   if (c.id === 'platform-ai') return '#/settings/platforms/justice';
-  if (c.id === 'bot' || c.id === 'replies') return ADMIN_LINKS.bots;
+  if (c.id === 'bot') return LINKS.bot;
+  if (c.id === 'replies') return LINKS.replies;
   return areaOf(c).link;
 }
 

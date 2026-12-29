@@ -87,7 +87,7 @@ export function watchOtpFailures(fn: (why: string) => void): void {
 export const botOnline = (now = Date.now()): boolean => botConnected() && now - Date.parse(state.bot.lastSeen ?? '') < 2 * 60_000;
 
 export function queueCommand(command: Pick<BotCommand, 'kind' | 'text' | 'phone' | 'toName' | 'automatic' | 'action' | 'attachment' | 'tag'>, now = Date.now(), secretText?: string): BotCommand {
-  if (!botConnected()) throw new BotInputError('The device bot is not connected. Make a device key in the admin page first.');
+  if (!botConnected()) throw new BotInputError('The device bot is not connected. Make a device key first: Control → WhatsApp & replies → the bot key.');
   if (command.attachment !== undefined && !validAttachment(command.attachment)) throw new BotInputError('The attachment must be a plain picture path (jpg, jpeg, png or webp, no "..").');
   const queued: BotCommand = { id: id(), ...command, status: 'queued', createdAt: new Date(now).toISOString() };
   if (secretText !== undefined) secretTexts.set(queued.id, secretText);

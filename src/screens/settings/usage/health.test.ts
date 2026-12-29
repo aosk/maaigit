@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { HealthCheck, HealthLevel, HealthReport } from '../../../../shared/types';
-import { ADMIN_LINKS, AREAS, areaOf, areaView, dayPart, fixLink, headline, healthParts, lastSeen, lastSeenFrom, markSeen } from './health';
+import { AREAS, LINKS, areaOf, areaView, dayPart, fixLink, headline, healthParts, lastSeen, lastSeenFrom, markSeen } from './health';
 
 const check = (id: string, status: HealthLevel, more: Partial<HealthCheck> = {}): HealthCheck => ({ id, name: id, status, detail: 'Sample detail.', ...more });
 const report = (checks: HealthCheck[], status: HealthReport['status'] = 'ok'): HealthReport => ({ status, checkedAt: '2026-11-02T10:00:00Z', startedAt: '2026-11-01T10:00:00Z', checks });
@@ -73,11 +73,11 @@ describe('monitoring: every part by area', () => {
 
 describe('monitoring: where each check is fixed', () => {
   it('sends the hosting and the server to usage, the keys to their list, and the bot and its replies to the bots', () => {
-    expect(fixLink(check('render', 'warn'))).toBe(ADMIN_LINKS.usage);
-    expect(fixLink(check('server', 'fail'))).toBe(ADMIN_LINKS.usage);
-    expect(fixLink(check('keys', 'warn'))).toBe(ADMIN_LINKS.audit);
-    expect(fixLink(check('bot', 'fail'))).toBe(ADMIN_LINKS.bots);
-    expect(fixLink(check('replies', 'warn'))).toBe(ADMIN_LINKS.bots);
+    expect(fixLink(check('render', 'warn'))).toBe('#/settings/monitor/usage-hosting');
+    expect(fixLink(check('server', 'fail'))).toBe('#/settings/monitor/usage-hosting');
+    expect(fixLink(check('keys', 'warn'))).toBe('#/settings/links/keys');
+    expect(fixLink(check('bot', 'fail'))).toBe('#/settings/whatsapp/bot-status');
+    expect(fixLink(check('replies', 'warn'))).toBe('#/settings/whatsapp/whatsapp');
   });
 
   it('sends the news to the news and the platform’s AI to the justice platform', () => {
@@ -86,8 +86,8 @@ describe('monitoring: where each check is fixed', () => {
   });
 
   it('sends the rest to where their area is managed, and the core parts with no page nowhere', () => {
-    expect(fixLink(check('gmail', 'warn'))).toBe(ADMIN_LINKS.bots);
-    expect(fixLink(check('whatsapp', 'warn'))).toBe(ADMIN_LINKS.bots);
+    expect(fixLink(check('gmail', 'warn'))).toBe(LINKS.bot);
+    expect(fixLink(check('whatsapp', 'warn'))).toBe(LINKS.bot);
     expect(fixLink(check('calendar', 'warn'))).toBe('#/settings/links');
     expect(fixLink(check('asana', 'warn'))).toBe('#/settings/links');
     expect(fixLink(check('stocksmart-prices', 'warn'))).toBe('#/stocks');

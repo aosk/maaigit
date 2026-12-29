@@ -143,7 +143,7 @@ if (config.production) {
   local.use(app);
   local.listen(config.port, '127.0.0.1', () => {
     console.log(`\n  MAAI is running: http://localhost:${config.port}   [${ai}]`);
-    console.log(`  Admin portal:    http://localhost:${config.port}/#/admin\n`);
+    console.log(`  Control centre:  http://localhost:${config.port}/#/settings\n`);
   });
 }
 

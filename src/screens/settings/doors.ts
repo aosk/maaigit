@@ -35,7 +35,7 @@ export const ITEMS: Item[] = [
   { id: 'botKey', door: 'whatsapp', group: 'bot-key', words: 'مفتاح البوت مفتاح الجهاز فصل البوت bot key device key disconnect' },
   { id: 'botOrder', door: 'whatsapp', group: 'bot-order', words: 'رقم الطلب رقم الاوامر اوامر من الواتساب order number orders from whatsapp' },
   { id: 'botPin', door: 'whatsapp', group: 'bot-pin', words: 'رمز الموافقة رقم سري قفل الاوامر approval pin lock orders' },
-  { id: 'waBudget', door: 'whatsapp', href: '#/admin/usage', words: 'ميزانية حد الواتساب ذكاء رفع الحد budget limit whatsapp ai raise' },
+  { id: 'waBudget', door: 'whatsapp', group: 'wa-budget', words: 'ميزانية حد الواتساب ذكاء رفع الحد budget limit whatsapp ai raise' },
   { id: 'connections', door: 'links', group: 'connections', words: 'ربط اتصال claude grok gmail ايميل تقويم asana بوت تخزين واتساب connection connected email calendar bot storage whatsapp' },
   { id: 'calendar', door: 'links', group: 'calendar', words: 'تقويم اشتراك رابط ical calendar feed subscribe' },
   { id: 'keys', door: 'links', group: 'keys', words: 'مفتاح مفاتيح تجديد انتهاء صلاحية key keys api renew expiry' },
@@ -43,22 +43,23 @@ export const ITEMS: Item[] = [
   { id: 'place', door: 'links', group: 'place', words: 'موقع مدينة مكان صلاة مواقيت المنطقة الزمنية location city place prayer time zone' },
   { id: 'notifications', door: 'alerts', group: 'notifications', words: 'اشعار اشعارات تنبيه تنبيهات موجز صلاة تذكير notification notifications alert briefing prayer reminder push' },
   { id: 'security', door: 'alerts', group: 'security', words: 'face id بصمة وجه قفل امان رمز passkey lock security pin' },
-  { id: 'audit', door: 'alerts', href: '#/admin/audit', words: 'سجل العمليات تدقيق موافقات من سوى وش audit log safety approvals history' },
+  { id: 'audit', door: 'alerts', group: 'audit', words: 'سجل العمليات تدقيق موافقات من سوى وش audit log safety approvals history' },
   { id: 'signOut', door: 'alerts', group: 'session', words: 'خروج تسجيل الخروج جلسة sign out log out session' },
   { id: 'health', door: 'monitor', words: 'صحة حالة فحص يشتغل عطل health status check working' },
   { id: 'cost', door: 'monitor', group: 'cost', words: 'تكلفة فلوس دولار توكنز استخدام cost money dollars tokens usage' },
   { id: 'server', door: 'monitor', group: 'server', words: 'خادم سيرفر ذاكرة معالج قرص استضافة render server memory cpu disk hosting' },
-  { id: 'usage', door: 'monitor', href: '#/admin/usage', words: 'استخدام يوم بيوم توكنز تكلفة استضافة render claude usage day by day tokens cost hosting' },
-  { id: 'agents', door: 'monitor', href: '#/admin/agents', words: 'وكيل وكلاء ايقاف تشغيل وكلاء الاسهم agent agents pause enable stocks agents' },
-  { id: 'admin', door: 'monitor', href: '#/admin', words: 'ادارة مشرف بوابة نظرة عامة admin portal overview' },
+  { id: 'parts', door: 'monitor', group: 'mo-parts', words: 'كل الاجزاء اجزاء النظام ادارة مشرف نظرة عامة all parts system admin portal overview' },
+  { id: 'usage', door: 'monitor', group: 'usage-hosting', words: 'استضافة فاتورة render ذاكرة معالج قرص خدمات hosting bill memory cpu disk services' },
+  { id: 'activity', door: 'monitor', group: 'usage-activity', words: 'وش سوى معي طلبات مقترحات نسبة الموافقة what maai did requests proposals approval rate' },
+  { id: 'tokens', door: 'monitor', group: 'usage-tokens', words: 'استخدام يوم بيوم توكنز حسب الميزة tokens usage day by day by feature' },
+  { id: 'claudeUsage', door: 'monitor', group: 'usage-claude', words: 'claude anthropic حدود الاستخدام تكلفة ٣٠ يوم rate limits cost 30 days' },
+  { id: 'agents', door: 'monitor', group: 'agents', words: 'وكيل وكلاء ايقاف تشغيل agent agents pause enable run' },
+  { id: 'stockAgents', door: 'monitor', group: 'stock-agents', words: 'وكلاء الاسهم السوق تداول stocks agents market trading' },
   { id: 'look', door: 'look', group: 'look', words: 'لغة عربي انجليزي مظهر داكن فاتح تخطيط جوال language arabic english theme dark light layout' },
   { id: 'access', door: 'look', group: 'access', words: 'سهولة خط كبير تباين حركة بسيط accessibility large text contrast motion simple' },
   { id: 'voice', door: 'look', group: 'voice', words: 'صوت املاء مايك تحدث نطق voice dictation microphone speak' },
   { id: 'profile', door: 'look', href: '#/profile', words: 'ملف يعرف عني ذاكرة حقائق profile knows memory facts' },
 ];
-
-/** What a door still keeps in the old admin page, until it moves in beside the rest. */
-export const inAdmin = (door: DoorId): Item[] => ITEMS.filter((i) => i.door === door && i.href?.startsWith('#/admin'));
 
 /** Where an item lives: its own address, or its door's page with its section named. */
 export const hrefOf = (item: Item): string => item.href ?? `#/settings/${item.door}${item.group ? `/${item.group}` : ''}`;

@@ -508,7 +508,7 @@ const propose_device_task: ToolSpec<{ title: string; task: string }> = {
   },
   run(input, created) {
     requireAgent('device', 'Tasks on the device are switched off by the admin.');
-    if (!botConnected()) throw new ToolError('The device bot is not connected yet (the user makes a device key in the admin page). Tell the user.');
+    if (!botConnected()) throw new ToolError('The device bot is not connected yet (the user makes a device key in the app: Control → WhatsApp & replies → the bot key). Tell the user.');
     const task = input.task.trim();
     if (!task) throw new ToolError('The task is empty.');
     if (task.length > MAX_TASK) throw new ToolError(`Keep the task under ${MAX_TASK} characters.`);
@@ -535,7 +535,7 @@ const propose_device_action: ToolSpec<{ title: string; action: DeviceAction; tar
   },
   run(input, created) {
     requireAgent('device', 'Tasks on the device are switched off by the admin.');
-    if (!botConnected()) throw new ToolError('The device bot is not connected yet (the user makes a device key in the admin page). Tell the user.');
+    if (!botConnected()) throw new ToolError('The device bot is not connected yet (the user makes a device key in the app: Control → WhatsApp & replies → the bot key). Tell the user.');
     if (!DEVICE_ACTIONS.includes(input.action)) throw new ToolError(`action must be one of ${DEVICE_ACTIONS.join(', ')}.`);
     let target: string;
     try {

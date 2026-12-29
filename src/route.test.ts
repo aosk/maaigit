@@ -11,14 +11,19 @@ describe('routeFromHash', () => {
       expect(movedHash(hash)).toBe('#/settings/platforms/justice');
       expect(routeFromHash(hash)).toBe('settings');
     }
-    for (const hash of ['#/admin', '#/admin/usage', '#/settings/platforms', '#/today', '']) expect(movedHash(hash)).toBeUndefined();
+    for (const hash of ['#/settings', '#/settings/platforms', '#/today', '#/stocks', '#nonsense', '']) expect(movedHash(hash)).toBeUndefined();
   });
 
-  it('opens the admin portal for every current section, by bare hash and by #/admin/<section>', () => {
-    for (const section of ['usage', 'agents', 'audit']) {
-      expect(routeFromHash(`#${section}`)).toBe('admin'); // the bare-hash form its sibling sections use
-      expect(routeFromHash(`#/admin/${section}`)).toBe('admin');
+  it('sends every address of the old admin portal to its place in the control centre', () => {
+    const now: Record<string, string> = { usage: '#/settings/monitor/usage-hosting', agents: '#/settings/monitor/agents', audit: '#/settings/alerts/audit' };
+    for (const [section, place] of Object.entries(now)) {
+      for (const hash of [`#${section}`, `#/${section}`, `#/admin/${section}`]) {
+        expect(movedHash(hash), hash).toBe(place);
+        expect(routeFromHash(hash), hash).toBe('settings');
+      }
     }
+    for (const hash of ['#/admin', '#admin', '#/admin/', '#/admin/health', '#/admin/integrations', '#/admin/anything-else']) expect(movedHash(hash), hash).toBe('#/settings/monitor');
+    expect(movedHash('#/admin/cloud')).toBe('#/settings/monitor/usage-claude');
   });
 
   it('sends the old bots section, by every address it had, to the WhatsApp bot in the control centre', () => {
@@ -37,7 +42,7 @@ describe('routeFromHash', () => {
   it('keeps the top-level routes working', () => {
     expect(routeFromHash('#/inbox')).toBe('inbox');
     expect(routeFromHash('#stocks')).toBe('stocks');
-    expect(routeFromHash('#/admin')).toBe('admin');
+    expect(routeFromHash('#/admin')).toBe('settings');
     expect(routeFromHash('')).toBe('today');
   });
 });

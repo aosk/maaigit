@@ -29,7 +29,7 @@ export function Agents({ open }: { open?: string }) {
     <>
       {error && <div className="error" role="alert"><bdi dir="auto">{error}</bdi></div>}
 
-      <Group id="agents" title={ag.title} defaultOpen openNow={open === 'agents'}>
+      <Group id="agents" title={ag.title} openNow={open === 'agents'}>
         <section className="card">
           {!data && !error && <div className="skeleton"><span /><span /></div>}
           {data && <span className="sub">{ag.model}: {data.status.aiConfigured ? <bdi dir="ltr">{data.status.model}</bdi> : ag.demo}</span>}

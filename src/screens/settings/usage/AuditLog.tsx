@@ -25,7 +25,7 @@ export function AuditLog({ open }: { open?: string }) {
   const shown = filterAudit(all, query, outcome);
 
   return (
-    <Group id="audit" title={au.title} hint={au.hint} defaultOpen openNow={open === 'audit'}>
+    <Group id="audit" title={au.title} hint={au.hint} openNow={open === 'audit'}>
       <section className="card">
         {error && <div className="error" role="alert"><bdi dir="auto">{error}</bdi></div>}
         <label className="cc-search">

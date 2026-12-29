@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import type { AdminOverview, CloudUsage, Gauge, RateLimitInfo, RenderUsage, UsageRow } from '../../../../shared/types';
-import { compact } from '../../../admin/format';
-import { tokenBreakdown, total } from '../../../admin/usageMath';
+import { compact, tokenBreakdown, total } from './usageMath';
 import { api } from '../../../api';
 import { Group } from '../../../components/Group';
 import { useOnRefresh } from '../../../refresh';
@@ -46,7 +45,7 @@ export function UsageDetail({ open }: { open?: string }) {
     <>
       {error && <div className="error" role="alert"><bdi dir="auto">{error}</bdi></div>}
 
-      <Group id="usage-hosting" title={u.h.title} hint={`${u.h.where} · ${render?.reports === 'ok' ? u.h.live : u.h.localOnly}`} defaultOpen openNow={open === 'usage-hosting'}>
+      <Group id="usage-hosting" title={u.h.title} hint={`${u.h.where} · ${render?.reports === 'ok' ? u.h.live : u.h.localOnly}`} openNow={open === 'usage-hosting'}>
         <Hosting data={render} error={renderError} busy={renderBusy} reload={refreshRender} />
       </Group>
 

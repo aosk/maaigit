@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import type { UsageRow } from '../../shared/types';
-import { levelOf, mb, usd, worstLevel } from './levels';
-import { ago, claudeLoad, compactRounded, dayKey, greeting, hourIn, sum, tokenBreakdown, total } from './usageMath';
+import type { UsageRow } from '../../../../shared/types';
+import { levelOf, worstLevel } from './levels';
+import { mb, usd } from './numbers';
+import { ago, claudeLoad, compact, compactRounded, dayKey, greeting, hourIn, sum, tokenBreakdown, total } from './usageMath';
 
 const ZONE = 'Asia/Riyadh';
 const NOW = new Date('2026-03-15T09:00:00Z'); // noon in Riyadh
@@ -111,5 +112,11 @@ describe('admin token use', () => {
 
   it('never divides by nothing when there is no use at all', () => {
     expect(tokenBreakdown([], ZONE, () => true, NOW)).toMatchObject({ monthTotal: 1, peak: 1, byPurpose: [] });
+  });
+});
+
+describe('compact', () => {
+  it('leaves numbers under a thousand as they are, then thousands with one decimal and millions with two', () => {
+    expect([0, 999, 1234, 2_500_000].map(compact)).toEqual(['0', '999', '1.2k', '2.50M']);
   });
 });

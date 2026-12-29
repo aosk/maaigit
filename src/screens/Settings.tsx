@@ -25,7 +25,11 @@ import { BotSetup } from './settings/bots/BotSetup';
 import { KeysList } from './settings/bots/KeysList';
 import { TradingBot } from './settings/bots/TradingBot';
 import { Platforms, platformAt } from './settings/platforms/Platforms';
-import { hrefOf, inAdmin, itemAt, readDoor } from './settings/doors';
+import { Agents } from './settings/usage/Agents';
+import { AuditLog } from './settings/usage/AuditLog';
+import { UsageDetail } from './settings/usage/UsageDetail';
+import { WaBudget } from './settings/usage/WaBudget';
+import { itemAt, readDoor } from './settings/doors';
 import { noteRecent } from './settings/recent';
 
 export function SettingsScreen() {
@@ -99,6 +103,8 @@ export function SettingsScreen() {
       </Group>
 
       <BotSetup open={at.open} />
+
+      <WaBudget open={at.open} />
         </>
       )}
 
@@ -181,6 +187,8 @@ export function SettingsScreen() {
         <FaceId />
       </Group>
 
+      <AuditLog open={at.open} />
+
           <Group id="session" title={t.cc.items.signOut} openNow={at.open === 'session'}>
       <section className="card">
           <div className="row wrap">
@@ -196,7 +204,13 @@ export function SettingsScreen() {
         </>
       )}
 
-      {at.door === 'monitor' && <MonitorDoor open={at.open} />}
+      {at.door === 'monitor' && (
+        <>
+          <MonitorDoor open={at.open} />
+          <UsageDetail open={at.open} />
+          <Agents open={at.open} />
+        </>
+      )}
 
       {at.door === 'look' && (
         <>
@@ -263,17 +277,6 @@ export function SettingsScreen() {
         <Chevron size={20} />
       </a>
         </>
-      )}
-      {!inPlatform && inAdmin(at.door).length > 0 && (
-        <section className="cc-old" aria-label={t.cc.mo.details}>
-          <span className="sub">{t.cc.mo.details}</span>
-          {inAdmin(at.door).map((item) => (
-            <a key={item.id} className="card link-row" href={hrefOf(item)}>
-              <span>{t.cc.items[item.id]}</span>
-              <Chevron size={18} />
-            </a>
-          ))}
-        </section>
       )}
     </div>
   );

@@ -12,7 +12,7 @@ import { id, save, state } from './store.js';
  *
  * Entries come from three places:
  * - the keys MAAI itself is set up with (read from the environment: their names only), listed so a date can be added;
- * - the user, in Admin → Keys & audit;
+ * - the user, in Control → Links & services → Keys;
  * - expiry notices in the user's Gmail inbox (Anthropic's "API key expiring soon", and similar notices from the
  *   services MAAI knows), picked up by themselves. A notice only adds a reminder: it can never change anything else.
  *
@@ -229,7 +229,7 @@ export function keysCheck(now = new Date()): HealthCheck {
   const dated = list.filter((k) => k.expiresOn);
   const soon = dated.filter((k) => k.daysLeft! <= 14);
   const name = 'API keys';
-  if (!list.length) return { id: 'keys', name, status: 'off', detail: 'No keys listed.', fix: 'Add your keys and their expiry dates in Admin → Keys & audit.' };
+  if (!list.length) return { id: 'keys', name, status: 'off', detail: 'No keys listed.', fix: 'Add your keys and their expiry dates in Control → Links & services → Keys.' };
   if (!soon.length) {
     const next = dated[0];
     return { id: 'keys', name, status: 'ok', detail: next ? `Next to expire: ${next.name} in ${next.daysLeft} days (${next.expiresOn}).${list.length > dated.length ? ` ${list.length - dated.length} without a date.` : ''}` : `${list.length} key(s), none with an expiry date yet.` };
@@ -241,7 +241,7 @@ export function keysCheck(now = new Date()): HealthCheck {
     name,
     status: worst.daysLeft! <= 3 ? 'fail' : 'warn',
     detail: `${soon.map(when).join('; ')}.`,
-    fix: `Make a new key${worst.renewUrl ? ` (${SERVICES[worst.service].name})` : ''}, put it where the old one is used${worst.envVar ? ` (${worst.envVar} on Render)` : ''}, then mark it renewed with its new date in Admin → Keys & audit.`,
+    fix: `Make a new key${worst.renewUrl ? ` (${SERVICES[worst.service].name})` : ''}, put it where the old one is used${worst.envVar ? ` (${worst.envVar} on Render)` : ''}, then mark it renewed with its new date in Control → Links & services → Keys.`,
   };
 }
 
@@ -249,7 +249,7 @@ export function keysCheck(now = new Date()): HealthCheck {
 export function keysNote(now = new Date()): string {
   const soon = keysView(now).filter((k) => k.daysLeft !== undefined && k.daysLeft <= 30);
   if (!soon.length) return '';
-  return `API keys to renew soon (names only; the user renews them in the service's console, then in Admin → Keys & audit): ${soon.map((k) => `${neutralize(k.name)} (${SERVICES[k.service].name}${k.envVar ? `, ${k.envVar}` : ''}) ${k.daysLeft! < 0 ? `EXPIRED on ${k.expiresOn}` : `expires ${k.expiresOn}, in ${k.daysLeft} day(s)`}`).join('; ')}.`;
+  return `API keys to renew soon (names only; the user renews them in the service's console, then in the app under Control → Links & services → Keys): ${soon.map((k) => `${neutralize(k.name)} (${SERVICES[k.service].name}${k.envVar ? `, ${k.envVar}` : ''}) ${k.daysLeft! < 0 ? `EXPIRED on ${k.expiresOn}` : `expires ${k.expiresOn}, in ${k.daysLeft} day(s)`}`).join('; ')}.`;
 }
 
 /** Reads new expiry notices from the inbox and sends the reminders that are due. */
@@ -262,7 +262,7 @@ async function watchKeys(now = new Date()): Promise<void> {
     await alertKey(key, (lang) =>
       lang === 'ar'
         ? { title: left < 0 ? `انتهى مفتاح ${entry.name}` : left === 0 ? `مفتاح ${entry.name} ينتهي اليوم` : `مفتاح ${entry.name} ينتهي بعد ${left} يوم`, body: `${SERVICES[entry.service].name}${where}: سوّ مفتاح جديد وحطّه مكانه، ثم سجّل التجديد في الإدارة ← المفاتيح.` }
-        : { title: left < 0 ? `${entry.name} has expired` : left === 0 ? `${entry.name} expires today` : `${entry.name} expires in ${left} day${left === 1 ? '' : 's'}`, body: `${SERVICES[entry.service].name}${where}: make a new key, put it in place, then mark it renewed in Admin → Keys.` },
+        : { title: left < 0 ? `${entry.name} has expired` : left === 0 ? `${entry.name} expires today` : `${entry.name} expires in ${left} day${left === 1 ? '' : 's'}`, body: `${SERVICES[entry.service].name}${where}: make a new key, put it in place, then mark it renewed in Control → Links & services → Keys.` },
     ).catch(() => {});
   }
   if (state.sentAlerts.length > RETENTION.sentAlertsMax) state.sentAlerts = state.sentAlerts.slice(-RETENTION.sentAlertsKeep);

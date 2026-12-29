@@ -48,7 +48,7 @@ export interface JusticeState {
   lastFailure?: { at: string; why: string };
 }
 
-/** What Admin → Platform access shows. */
+/** What My platforms → Justice platform shows. */
 export interface JusticeView {
   open: boolean;
   sessionHours: number;

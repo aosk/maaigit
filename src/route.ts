@@ -1,28 +1,43 @@
 /** Moving between screens. Hash routes (#/assistant) so links work without any server setup. No browser globals here, so the routing can be tested on its own. */
 
-export type Route = 'today' | 'assistant' | 'inbox' | 'stocks' | 'news' | 'settings' | 'profile' | 'admin';
-const ROUTES: Route[] = ['today', 'assistant', 'inbox', 'stocks', 'news', 'settings', 'profile', 'admin'];
+export type Route = 'today' | 'assistant' | 'inbox' | 'stocks' | 'news' | 'settings' | 'profile';
+const ROUTES: Route[] = ['today', 'assistant', 'inbox', 'stocks', 'news', 'settings', 'profile'];
 
-/** Sections of the admin portal; their links (#/admin/agents, or plain #agents) open the portal there. Keep in step with Admin.tsx SECTIONS. */
-const ADMIN_SECTIONS = ['usage', 'agents', 'audit'] as const;
-
-/** Addresses that moved out of the admin portal into the control centre (old links and old notifications still open the right place). */
+/**
+ * Addresses that moved: the admin portal is gone, and each of its sections is a section of the control centre. Old
+ * links, old notifications and the desktop bot's "open the admin page" still open the right place.
+ */
+const MONITOR = '#/settings/monitor';
+const JUSTICE = '#/settings/platforms/justice';
 const BOT = '#/settings/whatsapp/bot-status';
+const USAGE = '#/settings/monitor/usage-hosting';
+const AGENTS = '#/settings/monitor/agents';
+const LOG = '#/settings/alerts/audit';
 const MOVED: Record<string, string> = {
-  'admin/platform': '#/settings/platforms/justice',
-  platform: '#/settings/platforms/justice',
+  admin: MONITOR,
+  'admin/platform': JUSTICE,
+  platform: JUSTICE,
   'admin/bots': BOT,
   bots: BOT,
   'admin/device': BOT,
   device: BOT,
+  'admin/usage': USAGE,
+  usage: USAGE,
+  'admin/cloud': '#/settings/monitor/usage-claude',
+  'admin/agents': AGENTS,
+  agents: AGENTS,
+  'admin/audit': LOG,
+  audit: LOG,
 };
-/** Where a moved address now is; nothing for an address that did not move. */
-export const movedHash = (hash: string): string | undefined => MOVED[hash.replace(/^#\/?/, '')];
+/** Where a moved address now is; nothing for an address that did not move. Anything else under the old portal opens Monitoring. */
+export const movedHash = (hash: string): string | undefined => {
+  const name = hash.replace(/^#\/?/, '').replace(/\/$/, '');
+  return MOVED[name] ?? (name.startsWith('admin/') ? MONITOR : undefined);
+};
 
 /** The route a hash names. */
 export function routeFromHash(hash: string): Route {
   const name = (movedHash(hash) ?? hash).replace(/^#\/?/, '');
-  if (name.startsWith('admin/') || (ADMIN_SECTIONS as readonly string[]).includes(name)) return 'admin';
   // The doors of the control centre (#/settings/people) are parts of the Settings screen.
   if (name.startsWith('settings/')) return 'settings';
   return ROUTES.includes(name as Route) ? (name as Route) : 'today';

@@ -2,14 +2,14 @@ import { useCallback, useEffect, useState } from 'react';
 import { OWNER_FIRST_NAME } from '../../../shared/owner';
 import type { CloudUsage, Gauge, HealthCheck, HealthLevel, HealthReport, RenderUsage, UsageLevel } from '../../../shared/types';
 import { api } from '../../api';
-import { levelOf, worstLevel } from '../../admin/levels';
-import { claudeLoad, compactRounded, hourIn } from '../../admin/usageMath';
+import { levelOf, worstLevel } from './usage/levels';
+import { claudeLoad, compactRounded, hourIn } from './usage/usageMath';
 import { Group } from '../../components/Group';
 import { ago, dayTime } from '../../format';
 import { useOnRefresh } from '../../refresh';
 import { useSettings } from '../../settings';
 import { awaySince } from './usage/audit';
-import { ADMIN_LINKS, AREAS, areaView, dayPart, fixLink, headline, healthParts, lastSeen, markSeen } from './usage/health';
+import { AREAS, LINKS, areaView, dayPart, fixLink, headline, healthParts, lastSeen, markSeen } from './usage/health';
 import { clock, mb, usd } from './usage/numbers';
 import { Legend, LevelPill, Meter, Spark, Tile } from './usage/parts';
 import { useOverview } from './usage/useOverview';
@@ -152,7 +152,7 @@ export function MonitorDoor({ open }: { open?: string }) {
                   </li>
                 ))}
               </ol>
-              {away.entries.length > 5 && <a className="us-go" href={ADMIN_LINKS.audit}>{u.allInLog(away.entries.length)}</a>}
+              {away.entries.length > 5 && <a className="us-go" href={LINKS.log}>{u.allInLog(away.entries.length)}</a>}
             </>
           )}
         </section>
@@ -232,7 +232,7 @@ export function MonitorDoor({ open }: { open?: string }) {
           {cloud === undefined && !load14 && <div className="skeleton"><span /><span /></div>}
           {cloud && !cloud.cost && <p className="sub">{m.noCost}</p>}
           {cloud === null && !load14 && <p className="sub">{m.unavailable}</p>}
-          <a className="us-go" href={ADMIN_LINKS.usage}>{u.detail}</a>
+          <a className="us-go" href={LINKS.tokens}>{u.detail}</a>
         </section>
       </Group>
 
@@ -259,7 +259,7 @@ export function MonitorDoor({ open }: { open?: string }) {
               {up && <span className="sub">{m.uptime(up.d, up.h)}</span>}
             </>
           )}
-          <a className="us-go" href={ADMIN_LINKS.usage}>{u.detail}</a>
+          <a className="us-go" href={LINKS.tokens}>{u.detail}</a>
         </section>
       </Group>
     </>
