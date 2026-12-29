@@ -1,3 +1,4 @@
+import { tidy } from './reading.js';
 import type { WeeklyReview } from '../../shared/trading.js';
 import { client, create, textOf } from '../ai/claude.js';
 import { alertTrade } from '../notify.js';
@@ -82,7 +83,6 @@ function weekLog(now: Date): string {
     .join('\n');
 }
 
-const tidy = (s: unknown, max: number) => (typeof s === 'string' ? s : '').replace(/[\p{Cc}<>`]/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
 
 /** Writes the week's review (once a week per desk). `force` writes it now, whatever the day (the user asked). */
 export async function weeklyReview(now = new Date(), force = false): Promise<WeeklyReview | undefined> {

@@ -27,7 +27,7 @@ import { shadowDecision } from './shadow.js';
  * each other directly, only through the log, so every exchange can be read afterwards.
  */
 
-export interface NewsItem {
+export interface StockNews {
   symbol: string;
   headline: string;
   tone: 'positive' | 'negative' | 'neutral';
@@ -67,7 +67,7 @@ interface AgentMemory {
   lastRead: Map<string, string>;
   /** The picture the decision agent was last asked about, and when (see unchangedSinceAsked). */
   asked?: { picture: string; settings: string; at: number };
-  news: { at: number; items: NewsItem[]; market: MarketItem[] };
+  news: { at: number; items: StockNews[]; market: MarketItem[] };
   official: { at?: string; ok: boolean; detail: string };
   decision: DecisionRecord;
 }
@@ -193,7 +193,7 @@ export const newsFetchedAt = () => (mem().news.at ? new Date(mem().news.at).toIS
 export const officialAnnouncements = () => mem().official;
 
 /** Today's announcements and news for the stocks, at most hourly (it costs searches). */
-export async function newsRound(now = new Date()): Promise<NewsItem[]> {
+export async function newsRound(now = new Date()): Promise<StockNews[]> {
   if (!enabled('news') || !client) return mem().news.items;
   if (now.getTime() - mem().news.at < newsEveryNow()) return mem().news.items;
   // Past the day's Claude ceiling the news waits for tomorrow: the last read stays, and nothing is reported as failed.
@@ -229,7 +229,7 @@ Report only items from the last 24 hours that could move the price, at most 8, t
       maxTokens: 3000,
       format: newsSchema(),
     });
-    const parsed = JSON.parse(textOf(response.content)) as { items: NewsItem[]; market?: MarketItem[] };
+    const parsed = JSON.parse(textOf(response.content)) as { items: StockNews[]; market?: MarketItem[] };
     const items = (parsed.items ?? []).filter((i) => instrument(i.symbol)).map((i) => ({ ...i, official: i.official === true, published: typeof i.published === 'string' ? i.published.slice(0, 40) : '' })).slice(0, 8);
     // A high severity needs confirmation: a rumour of escalation is at most medium here.
     const market = (parsed.market ?? []).slice(0, 3).map((m) => ({ ...m, sectors: (m.sectors ?? []).filter((x) => deskConfig().sectors.includes(x)), severity: m.severity === 'high' && !m.confirmed ? ('medium' as const) : m.severity }));
@@ -376,7 +376,7 @@ const NEAR_EXIT_PCT = 1.5;
  * trends of stocks not held, which flicker with every few ticks across a list of twenty (2026-12-16: about forty asks
  * a day on Tadawul, most for that alone). A new buy or sell signal or a breakout on any stock is still a change.
  */
-function pictureOf(reads: TechRead[], news: NewsItem[], held: { symbol: string; qty: number; pnlPct: number }[], minutesToClose: number, now: Date): string {
+function pictureOf(reads: TechRead[], news: StockNews[], held: { symbol: string; qty: number; pnlPct: number }[], minutesToClose: number, now: Date): string {
   const { stopPct } = deskConfig();
   const take = takePctNow();
   const zone = (pnl: number) => (pnl <= stopPct + NEAR_EXIT_PCT ? 'near-stop' : pnl >= take - NEAR_EXIT_PCT ? 'near-target' : 'between');
@@ -418,7 +418,7 @@ function cryptoWaits(now: Date): boolean {
 }
 
 /** The portfolio manager: weighs the technical reads and the news against what is held and the user's instructions. */
-export async function decisionRound(reads: TechRead[], news: NewsItem[], minutesToClose: number, now = new Date(), pulse?: MarketPulse): Promise<Decision[]> {
+export async function decisionRound(reads: TechRead[], news: StockNews[], minutesToClose: number, now = new Date(), pulse?: MarketPulse): Promise<Decision[]> {
   mem().decision = { source: 'none', decisions: [] };
   // With the decision agent off, or nothing read this round, nothing is decided: only the stop below still acts.
   const stopsOnly = !enabled('decision') || !reads.length;

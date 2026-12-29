@@ -1,10 +1,10 @@
 import { randomBytes } from 'node:crypto';
-import type { CalendarEvent } from '../../shared/trading.js';
+import type { MarketDate } from '../../shared/trading.js';
 import type { ServerTool } from '../ai/claude.js';
 import { config } from '../config.js';
 import { deskConfig, deskId } from './desk.js';
 import { CALENDAR_EVERY_DAYS } from './pace.js';
-import { readingStarts, runReadingAgent } from './reading.js';
+import { readingStarts, runReadingAgent, tidy } from './reading.js';
 import { emit, saveTrading, trading } from './store.js';
 import { instrument, tradingDay, UNIVERSE } from './tadawul.js';
 
@@ -58,7 +58,6 @@ const SCHEMA = {
 };
 
 const data = () => (trading.calendar ??= { events: [] });
-const tidy = (s: unknown, max = 100) => (typeof s === 'string' ? s : '').replace(/[\p{Cc}<>`]/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
 const addDays = (day: string, n: number) => new Date(Date.parse(`${day}T00:00:00Z`) + n * DAY).toISOString().slice(0, 10);
 
 /** What each market's calendar should hold. */
@@ -72,11 +71,11 @@ function brief(): string {
 }
 
 /** Keeps what holds together: a day within the window, a known kind, followed symbols only. */
-export function checkEvents(raw: unknown[], today: string): CalendarEvent[] {
+export function checkEvents(raw: unknown[], today: string): MarketDate[] {
   const last = addDays(today, AHEAD_DAYS);
   const seen = new Set<string>();
-  const out: CalendarEvent[] = [];
-  for (const r of raw as Partial<CalendarEvent>[]) {
+  const out: MarketDate[] = [];
+  for (const r of raw as Partial<MarketDate>[]) {
     const date = typeof r.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(r.date) ? r.date : '';
     if (!date || date < today || date > last) continue;
     if (!['earnings', 'dividend', 'rates', 'inflation', 'jobs', 'other'].includes(r.kind ?? '')) continue;
@@ -89,7 +88,7 @@ export function checkEvents(raw: unknown[], today: string): CalendarEvent[] {
     if (seen.has(key)) continue;
     seen.add(key);
     const time = typeof r.timeRiyadh === 'string' && /^\d{2}:\d{2}$/.test(r.timeRiyadh) ? r.timeRiyadh : '';
-    const event: CalendarEvent = { id: randomBytes(5).toString('hex'), date, timeRiyadh: time, kind: r.kind as CalendarEvent['kind'], symbols, title, source: tidy(r.source, 60) || 'web', confirmed: r.confirmed === true };
+    const event: MarketDate = { id: randomBytes(5).toString('hex'), date, timeRiyadh: time, kind: r.kind as MarketDate['kind'], symbols, title, source: tidy(r.source, 60) || 'web', confirmed: r.confirmed === true };
     if (r.kind === 'dividend') {
       if (typeof r.perShare === 'number' && r.perShare > 0 && r.perShare < 1000) event.perShare = Math.round(r.perShare * 10_000) / 10_000;
       if (typeof r.payDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(r.payDate) && r.payDate >= date) event.payDate = r.payDate;
@@ -126,7 +125,7 @@ For each event: the date (YYYY-MM-DD, the market's own day; for a dividend, its 
 }
 
 /** The events from today on, for the screen and the decision agent. */
-export function upcoming(now = new Date()): CalendarEvent[] {
+export function upcoming(now = new Date()): MarketDate[] {
   const today = tradingDay(now);
   return data().events.filter((e) => e.date >= today);
 }

@@ -4,6 +4,9 @@
  * they do. Machines can stop trading; only the user can start it again, switch to real money or widen the limits.
  */
 
+/** The «أسهمي» desks: Tadawul, the US, and crypto. */
+export type DeskId = 'sa' | 'us' | 'crypto';
+
 /** Paper fills at the delayed market price inside the server; live sends signed commands to the desktop bot. */
 export type TradeMode = 'paper' | 'live';
 export type Side = 'buy' | 'sell';
@@ -201,7 +204,7 @@ export interface HoldersView {
 }
 
 /** An event ahead that can move a stock or the market: results, a rates decision, an inflation or jobs report. */
-export interface CalendarEvent {
+export interface MarketDate {
   id: string;
   /** The day it happens (YYYY-MM-DD, the market's own day). */
   date: string;
@@ -417,7 +420,7 @@ export interface TradingState {
   /** Substantial shareholders of the followed stocks and their changes. */
   holders: HoldersView;
   /** Which desk this is: Tadawul or the US. */
-  market: 'sa' | 'us' | 'crypto';
+  market: DeskId;
   currency: 'SAR' | 'USD';
   /** Fractions of a unit can be bought (crypto). */
   fractional: boolean;
@@ -430,7 +433,7 @@ export interface TradingState {
   /** Trading hours in Riyadh time (HH:MM); null when it never closes (crypto). */
   hoursRiyadh: { open: string; close: string } | null;
   /** Events in the next two weeks, soonest first. */
-  calendar: CalendarEvent[];
+  calendar: MarketDate[];
   /** Watched for comparison only: never traded here. */
   watch: WatchItem[];
   /** The latest weekly review, if any. */

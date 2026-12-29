@@ -73,3 +73,6 @@ export async function runReadingAgent<T, R>(agent: Reading<T, R>): Promise<R | u
     return undefined;
   }
 }
+
+/** Text from an answer or a web page, made safe to keep and show: one line, no control characters or tag marks, cut short. */
+export const tidy = (s: unknown, max = 100): string => (typeof s === 'string' ? s : '').replace(/[\p{Cc}<>`]/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, max);

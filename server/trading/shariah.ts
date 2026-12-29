@@ -3,7 +3,7 @@ import { client, type ServerTool } from '../ai/claude.js';
 import { alertTrade } from '../notify.js';
 import { deskId } from './desk.js';
 import { readingPaused } from '../usage.js';
-import { runReadingAgent } from './reading.js';
+import { runReadingAgent, tidy } from './reading.js';
 import { emit, saveTrading, trading } from './store.js';
 import { UNIVERSE } from './tadawul.js';
 
@@ -45,7 +45,6 @@ const SCHEMA = {
 /** The stocks to check: everything on the US list except the Shariah ETFs themselves. */
 const stocks = () => UNIVERSE.filter((i) => !['halal-etf', 'sukuk', 'real-estate'].includes(i.sector)).map((i) => i.symbol);
 
-const tidy = (s: unknown, max: number) => (typeof s === 'string' ? s : '').replace(/[\p{Cc}<>`]/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
 
 /** Applies a reading: records it, and excludes (and reports) any stock no longer held. */
 export function applyShariah(parsed: { asOf?: string; source?: string; results?: { symbol: string; held: boolean | null; note: string }[] }, now = new Date()): ShariahCheck {

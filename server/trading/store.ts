@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import type { AgentId, CalendarEvent, Caution, Decider, Holder, HolderChange, Position, ShariahCheck, WeeklyReview, TradeEvent, TradeEventType, TradeLimits, TradeMode, TradeOrder, Fundamentals, ReplayResult, ScoredDecision } from '../../shared/trading.js';
+import type { AgentId, MarketDate, Caution, Decider, Holder, HolderChange, Position, ShariahCheck, WeeklyReview, TradeEvent, TradeEventType, TradeLimits, TradeMode, TradeOrder, Fundamentals, ReplayResult, ScoredDecision } from '../../shared/trading.js';
 import { config } from '../config.js';
 import { writePrivate } from '../secure-fs.js';
 import { tradingDay } from './tadawul.js';
@@ -52,7 +52,7 @@ export interface TradingData {
   /** Substantial shareholders (5% or more): each stock's latest listing, and the changes seen (see holders.ts). */
   holders?: { listings: Record<string, { holders: Holder[]; asOf: string; source: string; readAt: string }>; changes: HolderChange[]; lastDay?: string; lastRunAt?: string };
   /** Events ahead (see calendar.ts), read once a day. */
-  calendar?: { events: CalendarEvent[]; lastDay?: string; lastRunAt?: string };
+  calendar?: { events: MarketDate[]; lastDay?: string; lastRunAt?: string };
   /** What is only watched on this desk, as last read (once a trading day). */
   watch?: { items: import('../../shared/trading.js').WatchItem[]; lastDay?: string };
   /** Weekly reviews, newest first (see review.ts). */

@@ -1,6 +1,6 @@
 import type { MarketPulse } from '../../shared/trading.js';
 import { client, create, textOf } from '../ai/claude.js';
-import type { Decision, NewsItem } from './agents.js';
+import type { Decision, StockNews } from './agents.js';
 import { upcoming } from './calendar.js';
 import { deskConfig, deskId, unitAr } from './desk.js';
 import { fundamentalsForDecision } from './fundamentals.js';
@@ -33,7 +33,7 @@ const SCHEMA = {
 
 const label = (symbol: string) => instrument(symbol)?.nameAr ?? symbol;
 
-export async function challengeBuys(decisions: Decision[], ctx: { reads: TechRead[]; news: NewsItem[]; pulse?: MarketPulse }, now = new Date()): Promise<Decision[]> {
+export async function challengeBuys(decisions: Decision[], ctx: { reads: TechRead[]; news: StockNews[]; pulse?: MarketPulse }, now = new Date()): Promise<Decision[]> {
   const large = decisions.filter((d) => d.side === 'buy' && d.qty * d.limitPrice >= trading.limits.maxOrder * LARGE);
   const mode = styleRules().secondOpinion;
   // An aggressive desk does not ask for the second opinion at all.

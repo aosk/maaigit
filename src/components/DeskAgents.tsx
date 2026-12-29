@@ -1,9 +1,9 @@
 import { Fragment, useState } from 'react';
-import type { CalendarEvent, TradingState } from '../../shared/trading';
+import type { MarketDate, TradingState } from '../../shared/trading';
 import { api } from '../api';
 import { useSettings } from '../settings';
 
-const KIND_ICON: Record<CalendarEvent['kind'], string> = { earnings: '📊', dividend: '💰', rates: '🏦', inflation: '📈', jobs: '👷', other: '📌' };
+const KIND_ICON: Record<MarketDate['kind'], string> = { earnings: '📊', dividend: '💰', rates: '🏦', inflation: '📈', jobs: '👷', other: '📌' };
 
 /** "2026-11-12" as "الخميس 12 نوفمبر" (or "Thu 12 Nov"). */
 function dayLabel(day: string, lang: string): string {

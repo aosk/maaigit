@@ -1,3 +1,4 @@
+import { round2 } from './portfolio.js';
 import type { ScoredDecision, Scorecard, TradeOrder } from '../../shared/trading.js';
 import { client, create, textOf } from '../ai/claude.js';
 import { deskConfig, deskId } from './desk.js';
@@ -27,7 +28,6 @@ const evenBand = () => (deskId() === 'crypto' ? 1 : 0.5);
 /** A price older than this cannot settle a trade (the market has been shut, or the feed is stale). */
 const FRESH_MS = 6 * 3_600_000;
 
-const round2 = (n: number) => Math.round(n * 100) / 100;
 const scores = () => (trading.scores ??= []);
 
 /** The order's own reason, as the decision agent wrote it. */

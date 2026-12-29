@@ -1,5 +1,6 @@
 // ---------- Admin: what MAAI costs and uses, and the keys it holds ----------
 
+import type { DeskId } from './trading.js';
 import type { AgentSetting, AuditEntry, StatusInfo } from './types.js';
 
 /** What a Claude request was for, so token use can be split by feature. */
@@ -33,7 +34,7 @@ export type UsagePurpose =
   | 'trading-shadow';
 
 /** The trading desk a request was made for. */
-export type UsageDesk = 'sa' | 'us' | 'crypto';
+export type UsageDesk = DeskId;
 
 /** One day's Claude use for one feature. `input` excludes tokens read from the cache, which are in `cached`. */
 export interface UsageRow {

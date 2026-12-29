@@ -1,7 +1,7 @@
 import { confirmSession } from './inboxCache';
 import { acting } from './update';
 import type { AddressCard } from '../shared/vcard';
-import type { AgentId, Decider, TradeLimits, TradeMode, TradeStyle, TradingState } from '../shared/trading';
+import type { AgentId, Decider, DeskId, TradeLimits, TradeMode, TradeStyle, TradingState } from '../shared/trading';
 import type { AuthenticationResponseJSON, PublicKeyCredentialCreationOptionsJSON, PublicKeyCredentialRequestOptionsJSON, RegistrationResponseJSON } from '@simplewebauthn/browser';
 import type {
   AdminOverview,
@@ -124,7 +124,7 @@ async function rawFailure(res: Response, fallback: string): Promise<never> {
 }
 
 /** Which «أسهمي» desk the trading calls work on: Tadawul, or the US (chosen on the screen). */
-export type TradingMarket = 'sa' | 'us' | 'crypto';
+export type TradingMarket = DeskId;
 let tradingMarket: TradingMarket = 'sa';
 export const setTradingMarket = (m: TradingMarket) => {
   tradingMarket = m;

@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
+import type { DeskId } from '../../shared/trading.js';
 
 /**
  * «أسهمي» runs one trading desk per market: Tadawul (sa) and the US (us). Each desk has its own book, orders, log,
@@ -10,7 +11,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
  * desk's data. Code run outside any desk works on Tadawul, as it always did.
  */
 
-export type DeskId = 'sa' | 'us' | 'crypto';
+export type { DeskId };
 export const DESKS: DeskId[] = ['sa', 'us', 'crypto'];
 
 const als = new AsyncLocalStorage<DeskId>();

@@ -5,7 +5,8 @@ import type { ServerTool } from '../ai/claude.js';
 import { config } from '../config.js';
 import { deskConfig } from './desk.js';
 import { HOLDERS_EVERY_DAYS } from './pace.js';
-import { readingStarts, runReadingAgent } from './reading.js';
+import { round2 } from './portfolio.js';
+import { readingStarts, runReadingAgent, tidy as tidyText } from './reading.js';
 import { emit, saveTrading, trading } from './store.js';
 import { instrument, UNIVERSE } from './tadawul.js';
 
@@ -90,8 +91,7 @@ interface Announcement {
 const data = () => (trading.holders ??= { listings: {}, changes: [] });
 
 /** Text from a web page, made safe to show and to pass on: no control or markup characters, and short. */
-const tidy = (s: unknown, max = 80) => (typeof s === 'string' ? s : typeof s === 'number' ? String(s) : '').replace(/[\p{Cc}<>`]/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
-const round2 = (n: number) => Math.round(n * 100) / 100;
+const tidy = (s: unknown, max = 80) => tidyText(typeof s === 'number' ? String(s) : s, max);
 const isDay = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s);
 
 /** A holder's name in a form that matches across listings: no diacritics, the Arabic article, punctuation or case. */

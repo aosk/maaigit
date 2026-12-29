@@ -1,4 +1,4 @@
-import type { NewsItem } from './agents.js';
+import type { StockNews } from './agents.js';
 import { deskId } from './desk.js';
 import { simulated } from './market.js';
 import { emit, saveTrading, trading } from './store.js';
@@ -127,7 +127,7 @@ export async function filingsRound(now = new Date(), fetcher: typeof fetch = fet
 }
 
 /** The last three days' filings as official news items, newest first, for the decision agent. */
-export function filingItems(now = new Date()): NewsItem[] {
+export function filingItems(now = new Date()): StockNews[] {
   if (deskId() !== 'us') return [];
   const oldest = now.getTime() - KEEP_DAYS * 86_400_000;
   return (trading.edgar?.filings ?? [])
