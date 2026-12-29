@@ -1,7 +1,10 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import type { TradeEvent, TradingState } from '../../shared/trading';
 import { time } from '../format';
 import { useSettings } from '../settings';
+import { Glyph } from './agentOrbit/Glyph';
+import { ICON } from './agentOrbit/icons';
+import { CX, CY, EXIT, MAIN, READ_PATH, RI, RING_AT, RO, ROUTE, ROUTE_2, STAGE, STAGE_GROUP, SVG_NS, at, ink, reducedMotion, riyadhDay, soft, stopOf, type Group, type Stop } from './agentOrbit/orbit';
 
 /**
  * «وكلاء أسهمي» as an orbit: the order's trip from the market (the start, at the top) through the agents to the
@@ -10,80 +13,6 @@ import { useSettings } from '../settings';
  * underneath, so the picture follows what the agents are really doing; with nothing new it rests on the last thing
  * that happened. Tapping anyone shows the last thing they did.
  */
-
-type Group = 'read' | 'decide' | 'guard' | 'exec' | 'learn';
-/** The app's own colours, one per kind of work. */
-const COLOR: Record<Group, string> = { read: 'tech', decide: 'task', guard: 'mail', exec: 'chat', learn: 'reminder' };
-const ink = (g: Group) => `var(--c-${COLOR[g]})`;
-const soft = (g: Group) => `var(--c-${COLOR[g]}-soft)`;
-
-const ICON: Record<string, ReactNode> = {
-  technical: <><path d="M3 3v18h18" /><path d="m7 15 4-4 3 3 6-7" /></>,
-  news: <><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M7 9h6M7 13h10M7 16h7" /></>,
-  decision: <><circle cx="12" cy="12" r="8.5" /><circle cx="12" cy="12" r="4" /><circle cx="12" cy="12" r=".6" /></>,
-  risk: <><path d="M12 3 4.5 6v6c0 4.5 3.2 8 7.5 9 4.3-1 7.5-4.5 7.5-9V6z" /><path d="m9 12 2.2 2.2L15.5 10" /></>,
-  executor: <path d="M13 3 5 14h6l-1 7 8-11h-6z" />,
-  fundamentals: <path d="M5 20V11M12 20V5M19 20v-6" />,
-  calendar: <><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M3 10h18M8 3v4M16 3v4" /></>,
-  second: <><path d="M4 5h11v8H9l-3 3v-3H4z" /><path d="M15 9h5v8h-2v3l-3-3h-4" /></>,
-  holders: <><circle cx="9" cy="8" r="3.2" /><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6" /><path d="M16 5.5a3 3 0 0 1 0 5.6M18 14.5c1.9.7 3 2.6 3 5" /></>,
-  scoring: <><circle cx="12" cy="12" r="8.5" /><path d="m8.5 12.5 2.5 2.5 4.5-5" /></>,
-  review: <><rect x="5" y="4" width="14" height="17" rx="2" /><path d="M9 4h6v3H9zM9 12h6M9 16h4" /></>,
-  shariah: <path d="M19 14.5A8 8 0 1 1 10 4a6.5 6.5 0 0 0 9 10.5z" />,
-  market: <><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3c3 3.2 3 14.8 0 18M12 3c-3 3.2-3 14.8 0 18" /></>,
-  broker: <path d="M3 10 12 4l9 6M5 10v8M9.7 10v8M14.3 10v8M19 10v8M3 20.5h18" />,
-};
-
-const CX = 178;
-const CY = 270;
-const RI = 82;
-const RO = 140;
-const at = (deg: number, r: number) => ({ x: CX + r * Math.cos((deg * Math.PI) / 180), y: CY + r * Math.sin((deg * Math.PI) / 180) });
-
-/** The stops of the route, in order; `start` and `end` are the two capsules. */
-type Stop = 'start' | 'technical' | 'news' | 'decision' | 'risk' | 'executor' | 'end';
-const STAGE: Record<Stop, number> = { start: 0, technical: 1, news: 1, decision: 2, risk: 3, executor: 4, end: 5 };
-const STAGE_GROUP: Group[] = ['read', 'read', 'decide', 'guard', 'exec', 'exec'];
-const MAIN: { id: Exclude<Stop, 'start' | 'end'>; group: Group; x: number; y: number }[] = [
-  { id: 'technical', group: 'read', ...at(-135, RI) },
-  { id: 'news', group: 'read', ...at(-45, RI) },
-  { id: 'decision', group: 'decide', ...at(45, RI) },
-  { id: 'risk', group: 'guard', ...at(135, RI) },
-  { id: 'executor', group: 'exec', x: CX, y: CY + RO },
-];
-const P = (id: string) => {
-  const m = MAIN.find((n) => n.id === id)!;
-  return `${m.x.toFixed(1)} ${m.y.toFixed(1)}`;
-};
-const ROUTE = `M${CX} 56L${P('news')}L${CX} ${CY}L${P('decision')}A${RI} ${RI} 0 0 1 ${P('risk')}L${P('executor')}L${CX} 474`;
-const ROUTE_2 = `M${CX} 56L${P('technical')}L${CX} ${CY}`;
-/** Where an order's light leaves the ring: from the risk gate down to the executor and on to the broker. */
-const EXIT = `M${P('risk')}L${P('executor')}L${CX} 474`;
-/** Where the order's light waits on the inner ring (degrees, clockwise): at the decision and the risk gate; elsewhere it circles. */
-const RING_AT: Partial<Record<Stop, number>> = { decision: 45, risk: 135 };
-/** The reading agents' lights: from the market through the agent and «معي» to the decision, where what they read meets. */
-const READ_PATH = { technical: `M${CX} 56L${P('technical')}L${CX} ${CY}L${P('decision')}`, news: `M${CX} 56L${P('news')}L${CX} ${CY}L${P('decision')}` } as const;
-const SVG_NS = 'http://www.w3.org/2000/svg';
-
-/** Where an event shows on the route. */
-function stopOf(e: TradeEvent): Stop | undefined {
-  if (e.actor === 'executor') return e.type === 'order.filled' ? 'end' : e.type === 'executor.heartbeat' ? undefined : 'executor';
-  if (e.actor === 'technical' || e.actor === 'news' || e.actor === 'decision' || e.actor === 'risk') return e.actor;
-  return undefined;
-}
-
-/** YYYY-MM-DD in Riyadh, the day the desks count "today" by. */
-const riyadhDay = (d: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Riyadh', year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
-
-const reducedMotion = () => document.documentElement.dataset.motion === 'reduce' || window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-function Glyph({ k, x, y, size, color }: { k: string; x: number; y: number; size: number; color: string }) {
-  return (
-    <svg x={x - size / 2} y={y - size / 2} width={size} height={size} viewBox="0 0 24 24" fill="none" style={{ stroke: color }} strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      {ICON[k]}
-    </svg>
-  );
-}
 
 export function AgentOrbit({ st, status }: { st: TradingState; status: string }) {
   const { t, settings } = useSettings();
