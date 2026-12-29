@@ -1,3 +1,4 @@
+import { sniffBytes } from './sniff.js';
 import { randomBytes } from 'node:crypto';
 import type { UploadInfo } from '../shared/types.js';
 import { HttpError } from './routes/http.js';
@@ -25,13 +26,8 @@ const held = new Map<string, Upload>();
 
 /** What a file really is, from its first bytes (the name and the type the browser claims prove nothing). */
 export function sniff(data: Buffer): { kind: 'image' | 'pdf'; mime: Upload['mime'] } | null {
-  if (data.length < 12) return null;
-  if (data[0] === 0xff && data[1] === 0xd8 && data[2] === 0xff) return { kind: 'image', mime: 'image/jpeg' };
-  if (data.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return { kind: 'image', mime: 'image/png' };
-  if (data.subarray(0, 4).toString('latin1') === 'GIF8') return { kind: 'image', mime: 'image/gif' };
-  if (data.subarray(0, 4).toString('latin1') === 'RIFF' && data.subarray(8, 12).toString('latin1') === 'WEBP') return { kind: 'image', mime: 'image/webp' };
-  if (data.subarray(0, 5).toString('latin1') === '%PDF-') return { kind: 'pdf', mime: 'application/pdf' };
-  return null;
+  const mime = sniffBytes(data);
+  return mime ? { kind: mime === 'application/pdf' ? 'pdf' : 'image', mime } : null;
 }
 
 /** A name safe to show and to hand to Claude: no paths, control characters or tag-like text. */

@@ -1,3 +1,4 @@
+import { ZONE, zoneOffsetMs } from './zone.js';
 import { clashesWithPrayer, prayersFor } from '../shared/prayer.js';
 import type { CalendarEvent } from '../shared/types.js';
 import { config } from './config.js';
@@ -9,8 +10,6 @@ import { allEvents } from './store.js';
  * hours ahead, clear of every calendar event (with a gap around it) and of prayer times.
  */
 
-/** Riyadh is UTC+3 all year (no daylight saving). */
-const RIYADH_MS = 3 * 3_600_000;
 const FIRST_HOUR = 10;
 const LAST_HOUR = 16;
 /** Kept free before and after each event. */
@@ -31,7 +30,7 @@ export interface Slot {
 }
 
 const label = (at: Date, lang: 'ar' | 'en') =>
-  new Intl.DateTimeFormat(lang === 'ar' ? 'ar-SA-u-ca-gregory-nu-latn' : 'en-US', { timeZone: 'Asia/Riyadh', weekday: 'long', day: 'numeric', month: 'long', hour: 'numeric', minute: '2-digit' }).format(at);
+  new Intl.DateTimeFormat(lang === 'ar' ? 'ar-SA-u-ca-gregory-nu-latn' : 'en-US', { timeZone: ZONE, weekday: 'long', day: 'numeric', month: 'long', hour: 'numeric', minute: '2-digit' }).format(at);
 
 /** What is on the calendar in [start, start+minutes), `gap` around it included. */
 export function overlapping(start: Date, minutes: number, gap = 0): CalendarEvent | undefined {
@@ -57,14 +56,14 @@ export function freeAt(start: Date, minutes: number, now = Date.now()): boolean 
 
 /** Any day, from 8 in the morning to 11 at night: what someone may be given when the user lets any free time be booked. */
 export function bookableAnyDay(start: Date, minutes: number, now = Date.now()): boolean {
-  const hour = new Date(start.getTime() + RIYADH_MS).getUTCHours();
+  const hour = new Date(start.getTime() + zoneOffsetMs(start)).getUTCHours();
   return freeAt(start, minutes, now + BOOK_LEAD_MS) && hour >= 8 && hour < 23;
 }
 
 /** Whether a time is one the replies may book: a working hour, far enough ahead, and still free. */
 export function bookable(start: Date, minutes: number, now = Date.now(), lead = BOOK_LEAD_MS): boolean {
   if (!Number.isFinite(start.getTime()) || start.getTime() < now + lead || start.getTime() > now + DAYS_AHEAD * 86_400_000) return false;
-  const local = new Date(start.getTime() + RIYADH_MS);
+  const local = new Date(start.getTime() + zoneOffsetMs(start));
   const day = local.getUTCDay();
   const hour = local.getUTCHours() + local.getUTCMinutes() / 60;
   if (day === 5 || day === 6 || hour < FIRST_HOUR || hour > LAST_HOUR || local.getUTCMinutes() % 30) return false;
@@ -74,9 +73,9 @@ export function bookable(start: Date, minutes: number, now = Date.now(), lead = 
 /** Up to `count` free times over the next week, at most two a day, spread across the day. */
 export function freeSlots(lang: 'ar' | 'en', now = Date.now(), count = 6): Slot[] {
   const slots: Slot[] = [];
-  const todayLocal = Math.floor((now + RIYADH_MS) / 86_400_000) * 86_400_000;
+  const todayLocal = Math.floor((now + zoneOffsetMs(now)) / 86_400_000) * 86_400_000;
   for (let d = 0; d <= DAYS_AHEAD && slots.length < count; d++) {
-    const dayStart = todayLocal + d * 86_400_000 - RIYADH_MS;
+    const dayStart = todayLocal + d * 86_400_000 - zoneOffsetMs(todayLocal + d * 86_400_000);
     const found: Date[] = [];
     for (let h = FIRST_HOUR; h <= LAST_HOUR && found.length < PER_DAY; h += 0.5) {
       const at = new Date(dayStart + h * 3_600_000);

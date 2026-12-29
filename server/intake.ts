@@ -1,3 +1,4 @@
+import { ZONE, ZONE_WORDS } from './zone.js';
 import type { InboxMessage, Proposal } from '../shared/types.js';
 import { client, create, textOf } from './ai/claude.js';
 import { DIALECT } from './ai/dialect.js';
@@ -104,7 +105,7 @@ His words (Najdi, warm; pick what fits and never use the same phrase twice in on
 - Closing, only when it fits: «الله يحفظك»، «يعطيك العافية»، «في أمان الله».
 «أبشر» and «تامر أمر» say he got the request kindly; they never add a promise he did not make: no amount, no date, no yes to a decision.
 Important people: when a line "Who this is to him" is given, this person matters to him. Write as he himself would write to them, fitting the relationship: to his wife close and loving, to his parents warm and respectful, to family and close friends relaxed and personal. With them, no stock phrases such as «وصلتني رسالتك وراح أرجع لك»; answer them like he would. Never quote or mention those notes, and never tell them anything from the notes they would not already know.
-Meetings: if they want to meet, call or set a meeting, offer two or three of the free times listed below (only those, in plain words, Riyadh time) and ask which suits them. When their latest message clearly accepts one exact time (listed, or written to them by him), or suggests an exact time of their own, always fill meeting with it, and confirm it in the reply (for example «تمام، ثبتناها …»): the calendar is checked before the reply goes out, and a time that cannot be booked is answered with «أتأكد وأرجع لك» instead. Never offer a time that is not listed. If none suit them, ask what day and time suits them. If no free times are listed, say you will check your calendar and get back to them.
+Meetings: if they want to meet, call or set a meeting, offer two or three of the free times listed below (only those, in plain words, ${ZONE_WORDS}) and ask which suits them. When their latest message clearly accepts one exact time (listed, or written to them by him), or suggests an exact time of their own, always fill meeting with it, and confirm it in the reply (for example «تمام، ثبتناها …»): the calendar is checked before the reply goes out, and a time that cannot be booked is answered with «أتأكد وأرجع لك» instead. Never offer a time that is not listed. If none suit them, ask what day and time suits them. If no free times are listed, say you will check your calendar and get back to them.
 Rules you must never break:
 - Never mention an assistant, AI, a bot, automatic replies or anyone writing for him.
 - If the person sincerely asks whether this is really Abdulrahman, a person, a bot or an AI, or says the replies seem automatic: set askedWhoIsWriting to true and leave reply empty. Never answer that question yourself and never claim to be human.
@@ -141,7 +142,7 @@ export function busyUntil(now = Date.now()): string | undefined {
     end = next;
   }
   if (!end || end - now > 6 * 3_600_000) return undefined;
-  return new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Riyadh', hour: 'numeric', minute: '2-digit' }).format(new Date(end));
+  return new Intl.DateTimeFormat('en-US', { timeZone: ZONE, hour: 'numeric', minute: '2-digit' }).format(new Date(end));
 }
 
 /** The conversation so far with this person: their messages, MAAI's replies and what the user sent them, oldest first. */
@@ -203,7 +204,7 @@ export function whyNot(message: InboxMessage, now = Date.now()): string | null {
 
 /** Whether it is night in Riyadh (see NIGHT_FROM). */
 function nightInRiyadh(now = Date.now()): boolean {
-  const hour = Number(new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Riyadh', hour: 'numeric', hourCycle: 'h23' }).format(new Date(now)));
+  const hour = Number(new Intl.DateTimeFormat('en-US', { timeZone: ZONE, hour: 'numeric', hourCycle: 'h23' }).format(new Date(now)));
   return hour >= NIGHT_FROM && hour < NIGHT_TO;
 }
 
@@ -544,12 +545,12 @@ function notesAbout(phone: string, savedName: string): string[] {
 
 /** The day and the part of it in Riyadh, for a greeting that fits: "Friday evening, 8:15 PM". */
 function riyadhMoment(now: number): string {
-  const hour = Number(new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Riyadh', hour: 'numeric', hourCycle: 'h23' }).format(new Date(now)));
+  const hour = Number(new Intl.DateTimeFormat('en-US', { timeZone: ZONE, hour: 'numeric', hourCycle: 'h23' }).format(new Date(now)));
   const part = hour >= 4 && hour < 12 ? 'morning' : hour < 17 && hour >= 12 ? 'afternoon' : hour >= 17 && hour < 22 ? 'evening' : 'night';
-  const day = new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Riyadh', weekday: 'long' }).format(new Date(now));
-  const clock = new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Riyadh', hour: 'numeric', minute: '2-digit' }).format(new Date(now));
+  const day = new Intl.DateTimeFormat('en-US', { timeZone: ZONE, weekday: 'long' }).format(new Date(now));
+  const clock = new Intl.DateTimeFormat('en-US', { timeZone: ZONE, hour: 'numeric', minute: '2-digit' }).format(new Date(now));
   // The coming days with their dates, so "Thursday at 8" becomes the right one.
-  const days = Array.from({ length: 8 }, (_, d) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Riyadh', weekday: 'short', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(now + d * 86_400_000)));
+  const days = Array.from({ length: 8 }, (_, d) => new Intl.DateTimeFormat('en-CA', { timeZone: ZONE, weekday: 'short', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(now + d * 86_400_000)));
   return `${day} ${part}, ${clock}. Today and the next days: ${days.join('; ')}`;
 }
 
@@ -562,17 +563,17 @@ async function write(phone: string, round: IntakeState, name: string, lang: 'ar'
   const times = round.booked
     ? 'A meeting is already booked with this person in this conversation; do not book another (meeting.start stays empty).'
     : slots.length
-      ? `Free times you may offer (Riyadh time). If they accept one, put its ISO value in meeting.start exactly:\n${slots.map((t) => `- ${t.start} = ${t.label}`).join('\n')}`
+      ? `Free times you may offer (${ZONE_WORDS}). If they accept one, put its ISO value in meeting.start exactly:\n${slots.map((t) => `- ${t.start} = ${t.label}`).join('\n')}`
       : 'No free times are listed.';
   const notes = known ? notesAbout(phone, known) : [];
   const about = [
-    `Now: ${riyadhMoment(now)} (Riyadh time).`,
+    `Now: ${riyadhMoment(now)} (${ZONE_WORDS}).`,
     stranger
       ? 'New number: this person is NOT saved in his contacts. Answer them kindly, and unless they already said who they are or you already asked, tell them their number is not saved with you and ask who they are (for example «حياك الله، رقمك مو مخزن عندي، مين معي؟»). That is your one question for this message. Once they say who they are, use the name they gave and go on. Say who they are in the summary, or that they did not say.'
       : '',
     known ? `Who this is: ${neutralize(known)}, saved in Abdulrahman's contacts.` : '',
     notes.length ? `Who this is to him (from what Abdulrahman told MAAI about himself; it may be about another person of the same name, so use it only if it clearly fits):\n${notes.map((f) => `- ${neutralize(f)}`).join('\n')}` : '',
-    free ? `When he is free: he is busy until about ${free} (Riyadh time).` : '',
+    free ? `When he is free: he is busy until about ${free} (${ZONE_WORDS}).` : '',
     times,
   ]
     .filter(Boolean)

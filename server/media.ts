@@ -1,3 +1,4 @@
+import { sniffBytes } from './sniff.js';
 import type { InboxMessage } from '../shared/types.js';
 import { botConnected, queueCommand } from './bot.js';
 import { save, state } from './store.js';
@@ -23,14 +24,10 @@ const MAX_FILE_BYTES = 4 * 1024 * 1024;
 
 const waiting = new Map<string, { kind: FileKind; done: (file: MediaFile | null) => void; timer: ReturnType<typeof setTimeout> }>();
 
-/** What the bytes really are, whatever the sender called them. */
+/** What the bytes really are, whatever the sender called them. A GIF is not taken from WhatsApp. */
 export function sniff(data: Buffer): MediaFile['mime'] | null {
-  if (data.length < 12) return null;
-  if (data[0] === 0xff && data[1] === 0xd8 && data[2] === 0xff) return 'image/jpeg';
-  if (data.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return 'image/png';
-  if (data.subarray(0, 4).toString('latin1') === 'RIFF' && data.subarray(8, 12).toString('latin1') === 'WEBP') return 'image/webp';
-  if (data.subarray(0, 5).toString('latin1') === '%PDF-') return 'application/pdf';
-  return null;
+  const mime = sniffBytes(data);
+  return mime === 'image/gif' ? null : mime;
 }
 
 const dayOf = (now: number) => new Date(now).toISOString().slice(0, 10);

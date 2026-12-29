@@ -1,5 +1,6 @@
+import { queueOwnerNotice } from './owner-notice.js';
 import { randomInt } from 'node:crypto';
-import { botConnected, queueCommand } from './bot.js';
+import { botConnected } from './bot.js';
 import { alertWhatsAppApproval } from './notify.js';
 import { state } from './store.js';
 
@@ -83,9 +84,7 @@ export async function tellBotAlert(body: unknown, now = Date.now()): Promise<'wh
   if (sentAt.length >= DAILY) return 'held';
   sentAt.push(now);
   const text = botAlertText(alert, now);
-  const to = state.teamSettings.alertPhone;
-  if (to && alert.wa && botConnected()) {
-    queueCommand({ kind: 'reply', phone: to, toName: '', text, automatic: true, tag: 'self' }, now);
+  if (alert.wa && botConnected() && queueOwnerNotice(text, '', now)) {
     said(text, now);
     console.log(`Bot alert (${alert.kind}) queued for the alert number on WhatsApp`);
     return 'whatsapp';
@@ -160,9 +159,7 @@ export async function watchBotAway(now = Date.now(), up = STARTED, random: Rando
   const text = `${`🟢 ${pick(['رجع الكمبيوتر واتصل بمعي', 'الكمبيوتر رجع يشتغل', 'رجع بوت الواتساب'], random)} (${clock})، ${pick(['كان مقطوع', 'غاب', 'انقطع'], random)} ${minutes.toLocaleString('ar-SA')} ${minutes > 10 ? 'دقيقة' : minutes > 2 ? 'دقايق' : minutes === 2 ? 'دقيقتين' : 'دقيقة'}.`.replace('٢ دقيقتين', 'دقيقتين').replace('١ دقيقة', 'دقيقة')}${cause ? ` ${pick(['السبب', 'والسبب'], random)}: ${WHY[cause].ar}.` : ''}`;
   said(text, now);
   console.log(`Device bot is back after ${minutes} min`);
-  const to = state.teamSettings.alertPhone;
-  if (to) queueCommand({ kind: 'reply', phone: to, toName: '', text, automatic: true, tag: 'self' }, now);
-  else await alertWhatsAppApproval(text, { ar: 'رجع الكمبيوتر', en: 'The computer is back' });
+  if (!queueOwnerNotice(text, '', now)) await alertWhatsAppApproval(text, { ar: 'رجع الكمبيوتر', en: 'The computer is back' });
   return 'back';
 }
 

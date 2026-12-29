@@ -1,3 +1,5 @@
+import { ZONE } from './zone.js';
+import { queueOwnerNotice } from './owner-notice.js';
 import type { Duty } from '../shared/types.js';
 import { queueCommand } from './bot.js';
 import { alertFollowup } from './notify.js';
@@ -21,7 +23,7 @@ const MAX_PER_PERSON_DAY = 6;
 /** Whether a message to this person may go out now: not on their team's days off, and inside the sending hours (Riyadh). */
 function mayMessageNow(duty: Duty, now: Date): boolean {
   const { fromHour, toHour } = state.teamSettings;
-  const parts = new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Riyadh', weekday: 'short', hour: 'numeric', hourCycle: 'h23' }).formatToParts(now);
+  const parts = new Intl.DateTimeFormat('en-US', { timeZone: ZONE, weekday: 'short', hour: 'numeric', hourCycle: 'h23' }).formatToParts(now);
   const weekday = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(parts.find((p) => p.type === 'weekday')?.value ?? '');
   const hour = Number(parts.find((p) => p.type === 'hour')?.value);
   const off = state.teams.find((t) => t.id === duty.teamId)?.offDays ?? [5, 6];
@@ -54,10 +56,8 @@ const sentToday = (phone: string, now: Date) =>
 
 /** The "did not answer" alert on the user's WhatsApp. True when it is queued or there is no number to send it to. */
 function alertOnWhatsApp(duty: Duty, now: Date): boolean {
-  const alert = state.teamSettings.alertPhone;
-  if (!alert) return true;
   try {
-    queueCommand({ kind: 'reply', phone: alert, toName: 'MAAI', text: `🤖 MAAI\n${escalationText(duty)}`, automatic: true, tag: 'self' }, now.getTime());
+    queueOwnerNotice(`🤖 MAAI\n${escalationText(duty)}`, 'MAAI', now.getTime());
     return true;
   } catch (error) {
     console.error('Follow-up alert on WhatsApp failed:', (error as Error).message);

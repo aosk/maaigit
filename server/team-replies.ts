@@ -1,3 +1,4 @@
+import { queueOwnerNotice } from './owner-notice.js';
 import type { DutyIntent, InboxMessage } from '../shared/types.js';
 import { cleanText, untrustedLine } from './ai/untrusted.js';
 import { create, textOf } from './ai/claude.js';
@@ -100,10 +101,9 @@ const said = (message: InboxMessage): string => {
 /** The user is told: a push, and a WhatsApp message to their own number when someone needs a human. */
 function tellUser(key: string, text: string, whatsapp: boolean): void {
   void alertFollowup(key, text).catch((e: Error) => console.error('Follow-up alert failed:', e.message));
-  const to = state.teamSettings.alertPhone;
-  if (whatsapp && to) {
+  if (whatsapp) {
     try {
-      queueCommand({ kind: 'reply', phone: to, toName: 'MAAI', text: `🤖 MAAI\n${text}`, automatic: true, tag: 'self' });
+      queueOwnerNotice(`🤖 MAAI\n${text}`, 'MAAI');
     } catch (error) {
       console.error('Follow-up alert on WhatsApp failed:', (error as Error).message);
     }

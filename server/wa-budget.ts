@@ -1,5 +1,6 @@
+import { queueOwnerNotice } from './owner-notice.js';
 import type { WhatsAppBudget } from '../shared/types.js';
-import { botConnected, queueCommand } from './bot.js';
+import { botConnected } from './bot.js';
 import { alertBudget } from './notify.js';
 import { audit, save, state } from './store.js';
 import { dayKey, watchSpend } from './usage.js';
@@ -54,8 +55,7 @@ const ltr = (n: number) => `\u2066${usd(n)}\u2069`;
 
 /** The user's own WhatsApp, through the device bot, as well as the phones (skipped while the bot is not connected). */
 function tellOnWhatsApp(text: string): void {
-  const to = state.teamSettings.alertPhone;
-  if (to && botConnected()) queueCommand({ kind: 'reply', phone: to, toName: 'MAAI', text: `🤖 MAAI\n${text}`, automatic: true, tag: 'self' });
+  if (botConnected()) queueOwnerNotice(`🤖 MAAI\n${text}`, 'MAAI');
 }
 
 /** After each WhatsApp request: says so once as each limit is passed. */

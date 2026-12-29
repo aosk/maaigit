@@ -1,5 +1,6 @@
+import { queueOwnerNotice } from './owner-notice.js';
 import { randomInt } from 'node:crypto';
-import { botConnected, queueCommand } from './bot.js';
+import { botConnected } from './bot.js';
 import { state } from './store.js';
 
 /**
@@ -49,9 +50,7 @@ export function resetSignInAlert(): void {
 }
 
 const deliver = (text: string): void => {
-  const to = state.teamSettings.alertPhone;
-  if (!to || !botConnected()) return;
-  queueCommand({ kind: 'reply', phone: to, toName: '', text, automatic: true, tag: 'self' });
+  if (botConnected()) queueOwnerNotice(text);
 };
 
 /**

@@ -1,3 +1,4 @@
+import { zoneOffsetMs } from './zone.js';
 import type { CourierSettings, Duty, Team, TeamMember, TeamSettings, TeamsView } from '../shared/types.js';
 import { stripInvisible } from './ai/untrusted.js';
 import { audit, id, save, state } from './store.js';
@@ -130,8 +131,9 @@ export const openDuties = (): Duty[] => state.duties.filter(isOpen);
 function parseDue(value: unknown, now: Date): string {
   if (typeof value !== 'string' || !value.trim()) throw new TeamError('Give a due date.');
   const text = value.trim();
-  const iso = /^\d{4}-\d{2}-\d{2}$/.test(text) ? `${text}T23:59:00+03:00` : text;
-  const at = Date.parse(iso);
+  // A plain date is the end of that day where the user is.
+  const endOfDay = /^\d{4}-\d{2}-\d{2}$/.test(text) ? Date.parse(`${text}T23:59:00Z`) : NaN;
+  const at = Number.isFinite(endOfDay) ? endOfDay - zoneOffsetMs(endOfDay) : Date.parse(text);
   if (!Number.isFinite(at)) throw new TeamError('That date does not look right.');
   if (at < now.getTime() - 3_600_000) throw new TeamError('That date has passed.');
   if (at > now.getTime() + 2 * 365 * 86_400_000) throw new TeamError('That date is too far away.');
