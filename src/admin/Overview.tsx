@@ -35,7 +35,7 @@ const ago = (ms: number) => {
   const m = Math.round(ms / 60_000);
   return m < 60 ? `${m} min` : m < 1440 ? `${Math.round(m / 60)} h` : `${Math.round(m / 1440)} d`;
 };
-const compact = (n: number) => (n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)}M` : n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(Math.round(n)));
+const compactRounded = (n: number) => (n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)}M` : n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(Math.round(n)));
 
 /** The ring: the share of parts that are set up and working. */
 function Ring({ pct, level }: { pct: number; level: 'ok' | 'warn' | 'fail' }) {
@@ -147,13 +147,13 @@ export function Overview({ data, health, render, cloud, reload }: { data: AdminO
           {memory?.level && <Vital label="Server memory" value={`${Math.round(memory.pct ?? 0)}%`} sub={`${mb(memory.used)} of ${mb(memory.limit ?? 0)}`} level={memory.level} series={memory.series} href="#/admin/usage" />}
           {cpu?.level && <Vital label="Server CPU" value={`${Math.round(cpu.pct ?? 0)}%`} sub={`busiest ${self?.cpu ? 'in 24 h' : 'in the last hour'} of ${cpu.limit} CPU`} level={cpu.level} series={cpu.series} href="#/admin/usage" />}
           {disk?.level && <Vital label="Disk" value={`${Math.round(disk.pct ?? 0)}%`} sub={`${mb(disk.used)} of ${mb(disk.limit ?? 0)}`} level={disk.level} href="#/admin/usage" />}
-          {self?.requests && <Vital label="Server errors, 24 h" value={`${self.requests.errorRate}%`} sub={`${self.requests.errors24h} of ${compact(self.requests.total24h)} requests`} level={self.requests.level} series={self.requests.series} href="#/admin/usage" />}
+          {self?.requests && <Vital label="Server errors, 24 h" value={`${self.requests.errorRate}%`} sub={`${self.requests.errors24h} of ${compactRounded(self.requests.total24h)} requests`} level={self.requests.level} series={self.requests.series} href="#/admin/usage" />}
           {render?.monthly ? (
             <Vital label="Render, this month" value={usd(render.monthly.usd)} sub={`${render.monthly.running} paid service${render.monthly.running === 1 ? '' : 's'} · estimate`} level={render.monthly.level} href="#/admin/usage" />
           ) : (
             render && <Vital label="Render cost" value="—" sub={render.reports === 'needs-key' ? 'Add RENDER_API_KEY to see it' : render.message} href="#/admin/usage" />
           )}
-          {claude && <Vital label="Claude today" value={compact(claude.today)} sub={`${claude.requests} request${claude.requests === 1 ? '' : 's'}${claude.avg ? ` · usual ${compact(claude.avg)} a day` : ''}`} level={claude.level} series={claude.series} href="#/admin/usage" />}
+          {claude && <Vital label="Claude today" value={compactRounded(claude.today)} sub={`${claude.requests} request${claude.requests === 1 ? '' : 's'}${claude.avg ? ` · usual ${compactRounded(claude.avg)} a day` : ''}`} level={claude.level} series={claude.series} href="#/admin/usage" />}
           {cloud?.cost && <Vital label="Claude, 30 days" value={usd(cloud.cost.last30)} sub={`${usd(cloud.cost.today)} today · from Anthropic`} level={levelOf(cloud.cost.last30, 30, 100)} href="#/admin/usage" />}
           {trading && (
             <Vital

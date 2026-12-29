@@ -1,4 +1,5 @@
 import type { HealthCheck, HealthLevel, HealthReport } from '../../shared/types';
+import { when } from './format';
 
 /**
  * Server health, arranged for reviewing: one line saying whether anything needs you, then the checks that do
@@ -22,7 +23,6 @@ const groupOf = (c: HealthCheck) => GROUPS.find((g) => (g.ids as readonly string
 /** Where to fix a check: StockSmart for its parts, the bots page for the device bot, Settings for the rest. */
 const fixLink = (c: HealthCheck) => (c.id === 'news' ? '#/news' : c.id === 'render' || c.id === 'server' ? '#/admin/usage' : c.id === 'keys' ? '#/admin/audit' : c.id === 'platform-ai' ? '#/admin/platform' : c.id === 'bot' || c.id === 'replies' ? '#/admin/bots' : groupOf(c).link);
 
-const time = (iso: string) => new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(iso));
 
 /** How many checks need the user: shown on the menu and the top line. */
 export const attentionCount = (r: HealthReport | null) => (r ? r.checks.filter((c) => c.status === 'fail' || c.status === 'warn').length : 0);
@@ -55,7 +55,7 @@ export function Health({ report, error, reload, banner = true }: { report: Healt
           <button className="admin-btn" onClick={reload}>Check now</button>
         </div>
         <span className="sub">
-          Checked {time(report.checkedAt)} · up since {time(report.startedAt)}{report.version ? ` · version ${report.version}` : ''} · your phone is alerted when something stops working
+          Checked {when(report.checkedAt)} · up since {when(report.startedAt)}{report.version ? ` · version ${report.version}` : ''} · your phone is alerted when something stops working
         </span>
       </section>}
 

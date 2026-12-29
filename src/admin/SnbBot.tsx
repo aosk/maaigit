@@ -1,7 +1,5 @@
 import type { TradingSummary } from '../../shared/trading';
-
-const when = (iso?: string) =>
-  iso ? new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(iso)) : '—';
+import { whenOrDash } from './format';
 
 /**
  * StockSmart's Broker desktop bot, next to the device bot so both bots are reviewed in one place. Its key is made and
@@ -24,7 +22,7 @@ export function SnbBot({ s }: { s: TradingSummary }) {
       </span>
       <div className="row wrap" style={{ gap: 20 }}>
         <span className="sub">Status <strong style={{ color: bad ? 'var(--danger)' : b.connected ? 'var(--success)' : 'var(--text2)' }}>{state}</strong></span>
-        <span className="sub">Last seen <strong>{when(b.lastSeen)}</strong></span>
+        <span className="sub">Last seen <strong>{whenOrDash(b.lastSeen)}</strong></span>
         <span className="sub">Desk <strong>{live ? 'LIVE' : 'Paper'}{s.halted ? ' · stopped' : ''}</strong></span>
       </div>
       {!b.connected && <div style={{ fontSize: 13 }}>→ maai Stocks → Limits and settings → Connect the Broker bot: a key and a signing secret, shown once, go into the bot as STOCKSMART_KEY and STOCKSMART_SECRET.</div>}

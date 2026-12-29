@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import type { JusticeAttempt, JusticeView } from '../../shared/types';
 import { api } from '../api';
+import { when } from './format';
 
-const when = (iso: string) => new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(iso));
 const WHAT: Record<JusticeAttempt['what'], string> = {
   sent: 'Code sent',
   'not-allowed': 'Not on the list: nothing sent',

@@ -12,13 +12,11 @@ import { CloudUsage } from './CloudUsage';
 import { DeviceBot } from './DeviceBot';
 import { attentionCount, Health } from './Health';
 import { Badge } from './Badge';
+import { when } from './format';
 import { PlatformAccess } from './PlatformAccess';
 import { SnbBot } from './SnbBot';
 import { SECTIONS, backTo, readSection } from './sections';
 import { Logo } from '../components/Logo';
-
-const when = (iso: string) =>
-  new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(iso));
 
 export function Admin() {
   const { settings, update } = useSettings();

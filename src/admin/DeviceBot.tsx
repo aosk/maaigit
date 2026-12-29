@@ -1,9 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { BotOverview } from '../../shared/types';
 import { api } from '../api';
-
-const when = (iso?: string) =>
-  iso ? new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(iso)) : '—';
+import { whenOrDash } from './format';
 
 /** The user's device bot: its key (shown once when made), whether it is checking in, and what MAAI asked it to do. */
 export function DeviceBot() {
@@ -173,7 +171,7 @@ export function DeviceBot() {
                 Questions and orders from that number need it unlocked first: send <code>فتح PIN</code> (or <code dir="ltr">unlock PIN</code>) for an hour, <code>قفل</code> to lock. Your phones are told each time.
               </p>
               <div className="row wrap">
-                <strong>{s.orderUnlockedUntil ? `🔓 Unlocked until ${when(s.orderUnlockedUntil)}` : '🔒 Locked'}</strong>
+                <strong>{s.orderUnlockedUntil ? `🔓 Unlocked until ${whenOrDash(s.orderUnlockedUntil)}` : '🔒 Locked'}</strong>
                 {s.orderUnlockedUntil && <button className="admin-btn" disabled={busy} onClick={() => void run(() => api.lockOrders())}>Lock now</button>}
               </div>
             </>
@@ -185,8 +183,8 @@ export function DeviceBot() {
           <span><span className="sub">Status </span><strong style={{ color: !s.connected ? 'var(--text2)' : s.stale ? 'var(--danger)' : 'var(--success)' }}>{!s.connected ? 'Not connected' : s.stale ? 'Silent over 2 hours' : 'Working'}</strong></span>
           {s.connected && <span><span className="sub">Key </span>{s.keyHint}…</span>}
           {s.device && <span><span className="sub">Device </span>{s.device}</span>}
-          <span><span className="sub">Last seen </span>{when(s.lastSeen)}</span>
-          <span><span className="sub">Last messages </span>{when(s.lastSync)}</span>
+          <span><span className="sub">Last seen </span>{whenOrDash(s.lastSeen)}</span>
+          <span><span className="sub">Last messages </span>{whenOrDash(s.lastSync)}</span>
           <span><span className="sub">Kept </span>{s.messages}</span>
           <span><span className="sub">Waiting </span>{s.waiting}</span>
         </div>
@@ -198,7 +196,7 @@ export function DeviceBot() {
             <tbody>
               {data.commands.map((c) => (
                 <tr key={c.id}>
-                  <td className="sub" style={{ whiteSpace: 'nowrap' }}>{when(c.createdAt)}</td>
+                  <td className="sub" style={{ whiteSpace: 'nowrap' }}>{whenOrDash(c.createdAt)}</td>
                   <td dir="auto">{c.kind === 'reply' ? `${c.automatic ? 'Automatic reply' : 'WhatsApp reply'} to ${c.toName ?? `+${c.phone}`}` : c.text}</td>
                   <td>{c.status}</td>
                   <td className="sub" dir="auto" style={{ maxWidth: 320, overflow: 'hidden', textOverflow: 'ellipsis' }}>{c.result ?? ''}</td>

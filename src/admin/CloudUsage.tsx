@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { CloudUsage as Cloud, RateLimitInfo } from '../../shared/types';
 import { api } from '../api';
+import { compact } from './format';
 
-const compact = (n: number) => (n >= 1_000_000 ? `${(n / 1_000_000).toFixed(2)}M` : n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n));
 const usd = (n: number) => `$${n.toFixed(n < 10 ? 2 : 0)}`;
 const time = (iso: string) => new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
 

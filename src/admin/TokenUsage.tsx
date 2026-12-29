@@ -1,4 +1,5 @@
 import type { UsageDesk, UsagePurpose, UsageRow } from '../../shared/types';
+import { compact } from './format';
 
 const LABELS: Record<UsagePurpose, string> = {
   chat: 'Assistant chat',
@@ -29,7 +30,6 @@ const DESKS: Record<UsageDesk, string> = { sa: 'Saudi', us: 'US', crypto: 'Crypt
 
 const total = (r: Pick<UsageRow, 'input' | 'cached' | 'output'>) => r.input + r.cached + r.output;
 const sum = (rows: UsageRow[]) => rows.reduce((a, r) => ({ input: a.input + r.input, cached: a.cached + r.cached, output: a.output + r.output, requests: a.requests + r.requests, hits: a.hits + (r.hits ?? 0) }), { input: 0, cached: 0, output: 0, requests: 0, hits: 0 });
-const compact = (n: number) => (n >= 1_000_000 ? `${(n / 1_000_000).toFixed(2)}M` : n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n));
 
 /** Local YYYY-MM-DD, matching the day keys the server writes (the app's time zone). */
 function dayKey(date: Date, timeZone: string): string {
