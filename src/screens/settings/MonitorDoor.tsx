@@ -3,7 +3,6 @@ import type { AdminOverview, CloudUsage, Gauge, HealthLevel, HealthReport, Rende
 import { api } from '../../api';
 import { claudeLoad, compactRounded } from '../../admin/usageMath';
 import { Group } from '../../components/Group';
-import { MonitorPanel } from '../../components/MonitorPanel';
 import { dayTime } from '../../format';
 import { useOnRefresh } from '../../refresh';
 import { useSettings } from '../../settings';
@@ -16,7 +15,7 @@ const usd = (n: number) => `$${n.toFixed(n < 10 ? 2 : 0)}`;
  * Monitoring & cost, in the app's own language: what works and what does not (with what to do), what Claude cost
  * today and this month, and how loaded the server is. The same numbers as the admin portal, which keeps the detail.
  */
-export function MonitorDoor({ siteConfigured, open }: { siteConfigured: boolean; open?: string }) {
+export function MonitorDoor({ open }: { open?: string }) {
   const { t, settings } = useSettings();
   const m = t.cc.mo;
   const [health, setHealth] = useState<HealthReport | null | undefined>(undefined);
@@ -100,14 +99,6 @@ export function MonitorDoor({ siteConfigured, open }: { siteConfigured: boolean;
           )}
         </section>
       </Group>
-
-      <Group id="monitor" title={t.cc.items.site} hint={t.mon.hint} openNow={open === 'monitor'}>
-        <MonitorPanel configured={siteConfigured} />
-      </Group>
-
-      <a className="card link-row" href="#/admin">
-        <strong>{m.details}</strong>
-      </a>
     </>
   );
 }

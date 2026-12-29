@@ -2,7 +2,7 @@ import type { MessageParam } from '../ai/claude.js';
 import { toChat } from '../ai/grok.js';
 
 /**
- * Another company's model answering «مستشار المرفق العدلي» in Claude's place, when the user chooses it in Admin → Platform.
+ * Another company's model answering «مستشار المرفق العدلي» in Claude's place, when the user chooses it in «منصاتي» → the justice platform.
  * The key stays on the server (JUSTICE_AI_KEY). Any service that speaks the OpenAI chat format will do: the usual ones
  * are known by how their keys begin, any other by JUSTICE_AI_URL.
  */

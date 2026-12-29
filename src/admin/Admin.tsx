@@ -13,7 +13,6 @@ import { DeviceBot } from './DeviceBot';
 import { attentionCount, Health } from './Health';
 import { Badge } from './Badge';
 import { when } from './format';
-import { PlatformAccess } from './PlatformAccess';
 import { SnbBot } from './SnbBot';
 import { SECTIONS, backTo, readSection } from './sections';
 import { Logo } from '../components/Logo';
@@ -195,7 +194,6 @@ export function Admin() {
         {section === 'bots' && <DeviceBot />}
         {section === 'bots' && data?.status.trading && <SnbBot s={data.status.trading} />}
 
-        {section === 'platform' && <PlatformAccess />}
 
         {section === 'agents' && <section id="agents" aria-label="Agents" className="admin-card">
             <div className="between wrap">

@@ -21,7 +21,7 @@ const GROUPS = [
 
 const groupOf = (c: HealthCheck) => GROUPS.find((g) => (g.ids as readonly string[]).includes(c.id)) ?? GROUPS[0];
 /** Where to fix a check: StockSmart for its parts, the bots page for the device bot, Settings for the rest. */
-const fixLink = (c: HealthCheck) => (c.id === 'news' ? '#/news' : c.id === 'render' || c.id === 'server' ? '#/admin/usage' : c.id === 'keys' ? '#/admin/audit' : c.id === 'platform-ai' ? '#/admin/platform' : c.id === 'bot' || c.id === 'replies' ? '#/admin/bots' : groupOf(c).link);
+const fixLink = (c: HealthCheck) => (c.id === 'news' ? '#/news' : c.id === 'render' || c.id === 'server' ? '#/admin/usage' : c.id === 'keys' ? '#/admin/audit' : c.id === 'platform-ai' ? '#/settings/platforms/justice' : c.id === 'bot' || c.id === 'replies' ? '#/admin/bots' : groupOf(c).link);
 
 
 /** How many checks need the user: shown on the menu and the top line. */

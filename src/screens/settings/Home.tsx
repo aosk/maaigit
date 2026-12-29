@@ -1,15 +1,17 @@
 import { useEffect, useState } from 'react';
 import type { HealthReport, PeopleView, StatusInfo } from '../../../shared/types';
 import { api } from '../../api';
-import { Bell, ChartUp, Chat, Chevron, Gear, Person, Plus, Search, Sun } from '../../components/Icons';
+import { Bell, ChartUp, Chat, Chevron, Gear, Grid, Person, Plus, Search, Sun } from '../../components/Icons';
 import { openQuickAdd } from '../../quickAdd';
 import { useOnRefresh } from '../../refresh';
 import { useSettings } from '../../settings';
 import { headline, healthCount, linksCount, needsOf } from './attention';
 import { DOORS, ITEMS, findItems, hrefOf, type DoorId } from './doors';
 import { readRecent } from './recent';
+import { usePlatforms } from './platforms/Platforms';
+import { justiceSummary, siteSummary } from './platforms/summary';
 
-const ICONS: Record<DoorId, typeof Sun> = { people: Person, whatsapp: Chat, links: Gear, alerts: Bell, monitor: ChartUp, look: Sun };
+const ICONS: Record<DoorId, typeof Sun> = { platforms: Grid, people: Person, whatsapp: Chat, links: Gear, alerts: Bell, monitor: ChartUp, look: Sun };
 
 /**
  * The control centre: one line on how things are, what needs the user (each a tap from where it is put right), six
@@ -40,7 +42,13 @@ export function Home({ status }: { status: StatusInfo | null }) {
 
   const links = status ? linksCount(status) : null;
   const parts = health ? healthCount(health) : null;
-  const lines: Record<DoorId, { text: string; dot?: 'ok' | 'warn' | 'bad' }> = {
+  const siteOn = Boolean(status?.monitor);
+  const { site, justice } = usePlatforms(siteOn);
+  const platforms = [
+    { name: t.pf.justice, href: '#/settings/platforms/justice', s: justiceSummary(justice, t.pf) },
+    ...(siteOn ? [{ name: t.pf.site, href: '#/settings/platforms/site', s: siteSummary(site, siteOn, t.pf) }] : []),
+  ];
+  const lines: Record<Exclude<DoorId, 'platforms'>, { text: string; dot?: 'ok' | 'warn' | 'bad' }> = {
     people: { text: people ? cc.tile.people(people.people.length, people.teams.length) : cc.doorHints.people },
     whatsapp: status?.bot ? (status.bot.connected ? { text: cc.tile.replies(t.replyModes[status.bot.replyMode]), dot: status.bot.stale ? 'bad' : 'ok' } : { text: cc.tile.noBot }) : { text: cc.doorHints.whatsapp },
     links: links ? { text: cc.tile.links(links.on, links.all), dot: links.bad ? 'bad' : 'ok' } : { text: cc.doorHints.links },
@@ -101,7 +109,21 @@ export function Home({ status }: { status: StatusInfo | null }) {
           )}
 
           <nav className="cc-doors" aria-label={cc.title}>
-            {DOORS.map((door) => {
+            <div className="cc-door cc-wide">
+              <a href="#/settings/platforms" className="cc-wide-head">
+                <span className="cc-ico cc-ico-platforms" aria-hidden="true"><Grid size={22} /></span>
+                <strong>{cc.doors.platforms}</strong>
+                <span className="cc-go">{t.pf.count(platforms.length)}</span>
+              </a>
+              {platforms.map((p) => (
+                <a key={p.href} href={p.href} className="cc-wide-line">
+                  <span className={`cc-dot ${p.s.level}`} aria-hidden="true" />
+                  <span>{p.name}</span>
+                  <span className="sub">{p.s.line}</span>
+                </a>
+              ))}
+            </div>
+            {DOORS.filter((door) => door !== 'platforms').map((door) => {
               const Icon = ICONS[door];
               return (
                 <a key={door} href={`#/settings/${door}`} className="cc-door">

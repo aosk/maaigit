@@ -99,17 +99,17 @@ function platformAi(): HealthCheck {
   const name = 'Platform assistant «مستشار المرفق العدلي»';
   const { model } = state.justice.ask;
   const key = provider();
-  if (!model) return { id, name, status: 'off', detail: key ? 'A key is set but no model is chosen: Claude answers.' : 'No key of another company: Claude answers.', fix: key ? 'Choose the model in Admin → Platform access.' : undefined };
+  if (!model) return { id, name, status: 'off', detail: key ? 'A key is set but no model is chosen: Claude answers.' : 'No key of another company: Claude answers.', fix: key ? 'Choose the model in Control → My platforms → Justice platform.' : undefined };
   const meanwhile = client ? 'Claude answers meanwhile, within its monthly limit.' : 'Nobody answers the visitors meanwhile.';
   if (!key || key.problem) return { id, name, status: 'fail', detail: key?.problem ?? 'JUSTICE_AI_KEY is no longer on the server.', fix: `Check it in Render → Environment. ${meanwhile}` };
   const use = otherUse();
   const check = fromSignal(id, name, signal(id), 'question');
   const cost = `$${use.dayUsd.toFixed(2)} of $${state.justice.ask.otherDailyUsd} today`;
-  if (otherSpent()) return { id, name, status: 'warn', detail: `${model} (${key.name}) reached its amount for the day: ${cost}.`, fix: `It answers again tomorrow, or raise the amount in Admin → Platform access. ${meanwhile}` };
+  if (otherSpent()) return { id, name, status: 'warn', detail: `${model} (${key.name}) reached its amount for the day: ${cost}.`, fix: `It answers again tomorrow, or raise the amount in Control → My platforms → Justice platform. ${meanwhile}` };
   return {
     ...check,
     detail: `${model} (${key.name}). ${check.detail} This month: ${use.questions} answers, ${(use.input + use.output).toLocaleString('en')} tokens, about $${use.usd.toFixed(2)}; ${cost}.`,
-    fix: check.status === 'fail' ? `${/ 40[13]:/.test(check.detail) ? `Check the key and the network rules in ${key.name}.` : / 404:/.test(check.detail) ? 'Check the model’s name in Admin → Platform access.' : / 429:/.test(check.detail) ? `The limit in ${key.name} is reached: raise it, or wait.` : 'It is tried again every half hour.'} ${meanwhile}` : undefined,
+    fix: check.status === 'fail' ? `${/ 40[13]:/.test(check.detail) ? `Check the key and the network rules in ${key.name}.` : / 404:/.test(check.detail) ? 'Check the model’s name in Control → My platforms → Justice platform.' : / 429:/.test(check.detail) ? `The limit in ${key.name} is reached: raise it, or wait.` : 'It is tried again every half hour.'} ${meanwhile}` : undefined,
   };
 }
 

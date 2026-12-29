@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { watchHistory } from './back';
 import { useSettings } from './settings';
-import { Calendar, ChartUp, Chat, Gear, Inbox as InboxIcon, Key } from './components/Icons';
+import { Calendar, ChartUp, Chat, Gear, Inbox as InboxIcon } from './components/Icons';
 import { Today } from './screens/Today';
 import { Assistant } from './screens/Assistant';
 import { Inbox } from './screens/Inbox';
@@ -18,6 +18,7 @@ import { AlertBanner } from './components/AlertBanner';
 import { Wordmark } from './components/Logo';
 import { worker } from './push';
 import { readRoute, retap, type Route } from './nav';
+import { movedHash } from './route';
 import { useMailCount } from './useMailCount';
 import { PullToRefresh } from './components/PullToRefresh';
 import { QuickAdd } from './components/QuickAdd';
@@ -118,6 +119,9 @@ export function App() {
 
   useEffect(() => {
     const onHash = () => {
+      // An old address (a saved link, an old notification): put the new one in its place, which comes back here.
+      const moved = movedHash(window.location.hash);
+      if (moved) return window.location.replace(moved);
       const next = readRoute();
       // Where to go back to from the admin portal: the screen it was opened from.
       if (next === 'admin' && route !== 'admin') {
@@ -132,6 +136,11 @@ export function App() {
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
   }, [route]);
+  // The address the app was opened at may be an old one too.
+  useEffect(() => {
+    const moved = movedHash(window.location.hash);
+    if (moved) window.location.replace(moved);
+  }, []);
 
   // Each screen keeps its place: coming back to it (by its tab, Back or Forward) shows it where it was left, not at
   // the top. The place is noted as the person scrolls; the browser's own remembering is off so the two do not fight.
@@ -177,9 +186,8 @@ export function App() {
     { route: 'inbox', label: t.inbox, icon: <InboxIcon size={26} /> },
     // StockSmart takes the news's place in the bar; the news opens from «يومك».
     { route: 'stocks', label: t.stocks, icon: <ChartUp size={26} /> },
+    // The control centre; the admin portal's detail opens from inside it (Monitoring & cost).
     { route: 'settings', label: t.settings, icon: <Gear size={26} /> },
-    // The admin portal, next to the settings so it is one tap away (it opens full screen, with its own way back).
-    { route: 'admin', label: t.adminTab, icon: <Key size={26} /> },
   ];
 
   return (

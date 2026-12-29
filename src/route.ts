@@ -4,11 +4,16 @@ export type Route = 'today' | 'assistant' | 'inbox' | 'stocks' | 'news' | 'setti
 const ROUTES: Route[] = ['today', 'assistant', 'inbox', 'stocks', 'news', 'settings', 'profile', 'admin'];
 
 /** Sections of the admin portal; their links (#/admin/agents, or plain #agents) open the portal there. Keep in step with Admin.tsx SECTIONS. */
-const ADMIN_SECTIONS = ['usage', 'bots', 'platform', 'agents', 'audit'] as const;
+const ADMIN_SECTIONS = ['usage', 'bots', 'agents', 'audit'] as const;
+
+/** Addresses that moved: the admin portal's platform page is now «منصاتي» (old links and old notifications still open the right place). */
+const MOVED: Record<string, string> = { 'admin/platform': '#/settings/platforms/justice', platform: '#/settings/platforms/justice' };
+/** Where a moved address now is; nothing for an address that did not move. */
+export const movedHash = (hash: string): string | undefined => MOVED[hash.replace(/^#\/?/, '')];
 
 /** The route a hash names. */
 export function routeFromHash(hash: string): Route {
-  const name = hash.replace(/^#\/?/, '');
+  const name = (movedHash(hash) ?? hash).replace(/^#\/?/, '');
   if (name.startsWith('admin/') || (ADMIN_SECTIONS as readonly string[]).includes(name)) return 'admin';
   // The doors of the control centre (#/settings/people) are parts of the Settings screen.
   if (name.startsWith('settings/')) return 'settings';

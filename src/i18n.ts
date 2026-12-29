@@ -1,9 +1,11 @@
 import type { Lang } from '../shared/types';
 
 import { ccAr, ccEn } from './i18nControl';
+import { pfAr, pfEn } from './i18nPlatforms';
 
 const en = {
   cc: ccEn,
+  pf: pfEn,
   appName: 'maai',
   tabsLabel: 'Main sections',
   dictationTitle: 'Talking to MAAI',
@@ -18,7 +20,7 @@ const en = {
   today: 'Your day',
   assistant: 'Talk to me',
   inbox: 'Messages',
-  settings: 'Settings',
+  settings: 'Control',
   news: 'News',
   stocks: 'Stocks',
   ss: {
@@ -960,8 +962,6 @@ const en = {
   standInOff: 'Not set up. Add XAI_API_KEY on Render to let Grok answer when Claude is not working.',
   standInActive: (why: string, model: string): string => `Answering in place of Claude now (Claude: ${({ 'no credit': 'no credit', 'the key was refused': 'key refused', 'rate limited': 'rate limited', 'could not be reached': 'unreachable' } as Record<string, string>)[why] ?? why})${model ? ` · ${model}` : ''}.`,
   aiDemo: 'Demo mode. Add ANTHROPIC_API_KEY to the .env file and restart.',
-  adminPortal: 'Admin portal',
-  adminTab: 'Admin',
   emailTab: 'Email',
   messagesTab: 'Messages',
   whatsappTab: 'WhatsApp',
@@ -1076,6 +1076,7 @@ const contactsAr = (count: number) => (count === 1 ? 'جهة اتصال واحد
 
 const ar: Strings = {
   cc: ccAr,
+  pf: pfAr,
   tabsLabel: 'الأقسام الرئيسية',
   dictationTitle: 'تحدّث معي',
   storageName: 'البيانات المحفوظة',
@@ -1090,7 +1091,7 @@ const ar: Strings = {
   today: 'يومك',
   assistant: 'تحدّث معي',
   inbox: 'رسائلك',
-  settings: 'الإعدادات',
+  settings: 'التحكم',
   news: 'الأخبار',
   stocks: 'أسهمي',
   ss: {
@@ -2032,8 +2033,6 @@ const ar: Strings = {
   standInOff: 'مو مفعّل. أضف XAI_API_KEY في Render عشان Grok يرد لما Claude ما يشتغل.',
   standInActive: (why: string, model: string): string => `يرد الحين مكان Claude (Claude: ${({ 'no credit': 'الرصيد خلص', 'the key was refused': 'المفتاح مرفوض', 'rate limited': 'تجاوز الحد', 'could not be reached': 'ما ينوصل له' } as Record<string, string>)[why] ?? why})${model ? ` · ${model}` : ''}.`,
   aiDemo: 'وضع تجريبي. أضف ANTHROPIC_API_KEY في ملف ‎.env‎ ثم أعد التشغيل.',
-  adminPortal: 'بوابة المشرف',
-  adminTab: 'الإدارة',
   emailTab: 'البريد',
   messagesTab: 'الرسائل',
   whatsappTab: 'واتساب',

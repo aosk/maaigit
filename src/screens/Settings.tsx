@@ -21,7 +21,8 @@ import { useOnRetap } from '../nav';
 import { Home } from './settings/Home';
 import { MonitorDoor } from './settings/MonitorDoor';
 import { People } from './settings/People';
-import { itemAt, readDoor } from './settings/doors';
+import { Platforms, platformAt } from './settings/platforms/Platforms';
+import { hrefOf, inAdmin, itemAt, readDoor } from './settings/doors';
 import { noteRecent } from './settings/recent';
 
 export function SettingsScreen() {
@@ -65,11 +66,19 @@ export function SettingsScreen() {
   const toggles = Object.keys(t.toggles) as ToggleId[];
 
   if (!at.door) return <Home status={status} />;
+  // A platform's own page, inside «منصاتي».
+  const platform = at.door === 'platforms' ? platformAt(at.open) : '';
 
   return (
     <div className="screen cols">
-      <a className="cc-back top" href="#/settings"><Back size={20} /> {t.cc.back}</a>
-      <h1 className="title">{t.cc.doors[at.door]}</h1>
+      {platform ? (
+        <a className="cc-back top" href="#/settings/platforms"><Back size={20} /> {t.pf.title}</a>
+      ) : (
+        <a className="cc-back top" href="#/settings"><Back size={20} /> {t.cc.back}</a>
+      )}
+      <h1 className="title">{platform ? t.pf[platform] : t.cc.doors[at.door]}</h1>
+
+      {at.door === 'platforms' && <Platforms open={at.open} siteConfigured={Boolean(status?.monitor)} />}
 
       {at.door === 'people' && <People open={at.open} />}
 
@@ -175,7 +184,7 @@ export function SettingsScreen() {
         </>
       )}
 
-      {at.door === 'monitor' && <MonitorDoor siteConfigured={Boolean(status?.monitor)} open={at.open} />}
+      {at.door === 'monitor' && <MonitorDoor open={at.open} />}
 
       {at.door === 'look' && (
         <>
@@ -242,6 +251,17 @@ export function SettingsScreen() {
         <Chevron size={20} />
       </a>
         </>
+      )}
+      {!platform && inAdmin(at.door).length > 0 && (
+        <section className="cc-old" aria-label={t.cc.mo.details}>
+          <span className="sub">{t.cc.mo.details}</span>
+          {inAdmin(at.door).map((item) => (
+            <a key={item.id} className="card link-row" href={hrefOf(item)}>
+              <span>{t.cc.items[item.id]}</span>
+              <Chevron size={18} />
+            </a>
+          ))}
+        </section>
       )}
     </div>
   );

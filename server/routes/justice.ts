@@ -11,7 +11,7 @@ import { normalizePhone } from '../teams.js';
 import { whatsappConfigured } from '../whatsapp.js';
 import { HttpError, wrap } from './http.js';
 
-/** Admin → Platform access: who may enter the justice platform, and its settings. Behind MAAI's own sign-in like everything under /api. */
+/** «منصاتي» → the justice platform: who may enter the justice platform, and its settings. Behind MAAI's own sign-in like everything under /api. */
 export const justiceAdmin = Router();
 
 function view(): JusticeView {

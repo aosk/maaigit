@@ -1,14 +1,13 @@
-import { ChartUp, Chat, Gear, Key, Person, Sun } from '../components/Icons';
+import { ChartUp, Chat, Gear, Key, Sun } from '../components/Icons';
 
 /**
- * The admin portal, six sections picked in the side menu (#/admin/<section>). Overview is health first: what needs
+ * The admin portal, five sections picked in the side menu (#/admin/<section>). Overview is health first: what needs
  * you, then every part by area. The menu shows how many things need you, so a glance tells whether to open it.
  */
 export const SECTIONS = [
   { id: '', label: 'Overview', short: 'Overview', icon: Sun },
   { id: 'usage', label: 'Usage & cost', short: 'Usage', icon: ChartUp },
   { id: 'bots', label: 'Bots', short: 'Bots', icon: Chat },
-  { id: 'platform', label: 'Platform access', short: 'Platform', icon: Person },
   { id: 'agents', label: 'Agents', short: 'Agents', icon: Gear },
   { id: 'audit', label: 'Keys & audit', short: 'Keys', icon: Key },
 ];

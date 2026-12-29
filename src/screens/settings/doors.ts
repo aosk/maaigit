@@ -1,8 +1,8 @@
 import type { Strings } from '../../i18n';
 
-/** The six doors of the control centre, what is behind each, and the search over all of it. No React here. */
+/** The doors of the control centre, what is behind each, and the search over all of it. No React here. */
 
-export const DOORS = ['people', 'whatsapp', 'links', 'alerts', 'monitor', 'look'] as const;
+export const DOORS = ['platforms', 'people', 'whatsapp', 'links', 'alerts', 'monitor', 'look'] as const;
 export type DoorId = (typeof DOORS)[number];
 
 type ItemId = keyof Strings['cc']['items'];
@@ -19,6 +19,9 @@ export interface Item {
 }
 
 export const ITEMS: Item[] = [
+  { id: 'platforms', door: 'platforms', words: 'منصة منصات منصاتي موقع مواقع platform platforms site sites' },
+  { id: 'justice', door: 'platforms', group: 'justice', words: 'منصة عدلية عدل مستشار المرفق العدلي مسموح لهم ميزانية رمز دخول justice platform consultant allowed budget sign-in code' },
+  { id: 'site', door: 'platforms', group: 'site', words: 'موقع مراقبة زوار زيارات site monitoring visitors' },
   { id: 'people', door: 'people', words: 'رقم ارقام شخص اشخاص اضافة اضف عضو فريق number numbers person people add member' },
   { id: 'teams', door: 'people', group: 'teams-list', words: 'فريق فرق ايام الاجازة ناجز team teams days off' },
   { id: 'duties', door: 'people', group: 'duties', words: 'متابعة متابعات مهمة مهام موعد follow-up duty task due' },
@@ -26,22 +29,31 @@ export const ITEMS: Item[] = [
   { id: 'contacts', door: 'people', group: 'contacts', words: 'جهات الاتصال استيراد اسماء vcf contacts import address book' },
   { id: 'reply', door: 'whatsapp', group: 'whatsapp', words: 'رد تلقائي ردود وضع الرد ذكي ثابت حجز موعد بدون رد هدوء انتظار reply replies automatic smart fixed booking quiet wait' },
   { id: 'courier', door: 'whatsapp', group: 'courier', words: 'مندوب مناديب توصيل عنوان الباب courier delivery address door' },
+  { id: 'botSetup', door: 'whatsapp', href: '#/admin/bots', words: 'بوت مفتاح البوت ربط الواتساب باركود رقم الطلب رمز الموافقة جهاز لابتوب bot key link whatsapp qr order number approval pin device laptop' },
+  { id: 'waBudget', door: 'whatsapp', href: '#/admin/usage', words: 'ميزانية حد الواتساب ذكاء رفع الحد budget limit whatsapp ai raise' },
   { id: 'connections', door: 'links', group: 'connections', words: 'ربط اتصال claude grok gmail ايميل تقويم asana بوت تخزين واتساب connection connected email calendar bot storage whatsapp' },
   { id: 'calendar', door: 'links', group: 'calendar', words: 'تقويم اشتراك رابط ical calendar feed subscribe' },
+  { id: 'keys', door: 'links', href: '#/admin/audit', words: 'مفتاح مفاتيح تجديد انتهاء صلاحية key keys api renew expiry' },
+  { id: 'tradingBot', door: 'links', href: '#/admin/bots', words: 'بوت التداول الاسهم الراجحي snb trading bot stocks broker' },
   { id: 'place', door: 'links', group: 'place', words: 'موقع مدينة مكان صلاة مواقيت المنطقة الزمنية location city place prayer time zone' },
   { id: 'notifications', door: 'alerts', group: 'notifications', words: 'اشعار اشعارات تنبيه تنبيهات موجز صلاة تذكير notification notifications alert briefing prayer reminder push' },
   { id: 'security', door: 'alerts', group: 'security', words: 'face id بصمة وجه قفل امان رمز passkey lock security pin' },
+  { id: 'audit', door: 'alerts', href: '#/admin/audit', words: 'سجل العمليات تدقيق موافقات من سوى وش audit log safety approvals history' },
   { id: 'signOut', door: 'alerts', group: 'session', words: 'خروج تسجيل الخروج جلسة sign out log out session' },
   { id: 'health', door: 'monitor', words: 'صحة حالة فحص يشتغل عطل health status check working' },
   { id: 'cost', door: 'monitor', group: 'cost', words: 'تكلفة فلوس دولار توكنز استخدام cost money dollars tokens usage' },
   { id: 'server', door: 'monitor', group: 'server', words: 'خادم سيرفر ذاكرة معالج قرص استضافة render server memory cpu disk hosting' },
-  { id: 'site', door: 'monitor', group: 'monitor', words: 'موقع مراقبة زوار site monitoring visitors' },
-  { id: 'admin', door: 'monitor', href: '#/admin', words: 'ادارة مشرف بوابة مفاتيح وكلاء admin portal keys agents audit' },
+  { id: 'usage', door: 'monitor', href: '#/admin/usage', words: 'استخدام يوم بيوم توكنز تكلفة استضافة render claude usage day by day tokens cost hosting' },
+  { id: 'agents', door: 'monitor', href: '#/admin/agents', words: 'وكيل وكلاء ايقاف تشغيل وكلاء الاسهم agent agents pause enable stocks agents' },
+  { id: 'admin', door: 'monitor', href: '#/admin', words: 'ادارة مشرف بوابة نظرة عامة admin portal overview' },
   { id: 'look', door: 'look', group: 'look', words: 'لغة عربي انجليزي مظهر داكن فاتح تخطيط جوال language arabic english theme dark light layout' },
   { id: 'access', door: 'look', group: 'access', words: 'سهولة خط كبير تباين حركة بسيط accessibility large text contrast motion simple' },
   { id: 'voice', door: 'look', group: 'voice', words: 'صوت املاء مايك تحدث نطق voice dictation microphone speak' },
   { id: 'profile', door: 'look', href: '#/profile', words: 'ملف يعرف عني ذاكرة حقائق profile knows memory facts' },
 ];
+
+/** What a door still keeps in the old admin page, until it moves in beside the rest. */
+export const inAdmin = (door: DoorId): Item[] => ITEMS.filter((i) => i.door === door && i.href?.startsWith('#/admin'));
 
 /** Where an item lives: its own address, or its door's page with its section named. */
 export const hrefOf = (item: Item): string => item.href ?? `#/settings/${item.door}${item.group ? `/${item.group}` : ''}`;
