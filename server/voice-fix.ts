@@ -1,5 +1,6 @@
 import { client, create, textOf } from './ai/claude.js';
 import { cleanText, neutralize } from './ai/untrusted.js';
+import { countOne, type DailyCount } from './daily-count.js';
 
 /**
  * A voice note is written out by a small speech model on the user's computer, in one language. People here speak
@@ -45,7 +46,7 @@ export function looksLikeCorrection(before: string, after: string): boolean {
   return [...numbers(after)].every((n) => had.has(n));
 }
 
-let used = { day: '', n: 0 };
+let used: DailyCount = { day: '', n: 0 };
 /** id → the corrected text, so a message the bot delivers twice is not put right twice. */
 const done = new Map<string, string>();
 
@@ -55,10 +56,7 @@ export async function fixTranscript(id: string, raw: string, now = Date.now()): 
   if (!client || text.trim().length < 3) return raw;
   const had = done.get(id);
   if (had !== undefined) return had;
-  const day = new Date(now).toISOString().slice(0, 10);
-  if (used.day !== day) used = { day, n: 0 };
-  if (used.n >= PER_DAY) return raw;
-  used.n += 1;
+  if (!countOne(used, PER_DAY, now)) return raw;
   try {
     const response = await Promise.race([
       create({ purpose: 'voice-fix', system: SYSTEM, effort: 'low', maxTokens: 3000, format: SCHEMA, messages: [{ role: 'user', content: `<transcript>\n${neutralize(text)}\n</transcript>` }] }),

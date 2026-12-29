@@ -3,6 +3,7 @@ import type { DutyIntent, InboxMessage } from '../shared/types.js';
 import { cleanText, untrustedLine } from './ai/untrusted.js';
 import { create, textOf } from './ai/claude.js';
 import { queueCommand } from './bot.js';
+import { countOne, type DailyCount } from './daily-count.js';
 import { onInbound } from './inbound.js';
 import { askForFile, fileBlock, type MediaFile } from './media.js';
 import { alertFollowup } from './notify.js';
@@ -54,7 +55,7 @@ export function shouldAdoptLanguage(current: string, read: string, text: string)
   return cleanText(text, 200).split(/\s+/).filter(Boolean).length >= 3;
 }
 
-const answersToday = new Map<string, { day: string; n: number }>();
+const answersToday = new Map<string, DailyCount>();
 /** People whose answer is being read right now: no reminder goes out to them until it is understood. */
 const reading = new Set<string>();
 export const beingRead = (phone: string): boolean => reading.has(phone);
@@ -111,11 +112,9 @@ function tellUser(key: string, text: string, whatsapp: boolean): void {
 }
 
 function sendTo(phone: string, name: string, text: string, now: Date): void {
-  const day = now.toISOString().slice(0, 10);
-  const used = answersToday.get(phone);
-  const n = used?.day === day ? used.n : 0;
-  if (n >= MAX_ANSWERS_PER_DAY) return;
-  answersToday.set(phone, { day, n: n + 1 });
+  const used = answersToday.get(phone) ?? { day: '', n: 0 };
+  if (!countOne(used, MAX_ANSWERS_PER_DAY, now)) return;
+  answersToday.set(phone, used);
   try {
     queueCommand({ kind: 'reply', phone, toName: name, text, automatic: true, tag: 'team' }, now.getTime());
   } catch (error) {

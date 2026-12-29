@@ -1,6 +1,7 @@
 import { sniffBytes } from './sniff.js';
 import type { InboxMessage } from '../shared/types.js';
 import { botConnected, queueCommand } from './bot.js';
+import { dayOf } from './daily-count.js';
 import { save, state } from './store.js';
 
 /**
@@ -29,8 +30,6 @@ export function sniff(data: Buffer): MediaFile['mime'] | null {
   const mime = sniffBytes(data);
   return mime === 'image/gif' ? null : mime;
 }
-
-const dayOf = (now: number) => new Date(now).toISOString().slice(0, 10);
 
 /** Counts one more file for this person today; false when their limit or the day's total is used up. */
 function count(phone: string, kind: FileKind, perPerson: number, now: number): boolean {
