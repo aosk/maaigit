@@ -182,6 +182,159 @@ describe('keeping your data safe', () => {
   });
 });
 
+/**
+ * A saved file as the server writes it, with something in every part. All of it is invented: no real person, number or key.
+ * The keys are in the order the server writes them, so the same file can be compared byte for byte.
+ */
+function savedFile() {
+  const day = '2026-03-02';
+  const at = (hour: number, minute = 0) => `${day}T${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}:00.000Z`;
+  return {
+    events: [
+      { id: 'ev1', title: 'Budget review', start: at(9), minutes: 45, place: 'Meeting room 2', travelMinutes: 10, bookedByMaai: true, googleId: 'g-ev1' },
+      { id: 'ev2', title: 'يوم مفتوح', start: at(0), minutes: 1440, allDay: true, source: 'maai' },
+    ],
+    reminders: [
+      { id: 'rm1', title: 'Water the plants', when: 'Today, 18:00', at: at(18), repeat: 'once', done: false },
+      { id: 'rm2', title: 'Read for a while', when: 'Every day, 20 min after Isha', prayer: 'isha', offsetMinutes: 20, repeat: 'daily', done: true },
+    ],
+    inbox: [
+      { id: 'in1', from: 'Person One', phone: '15550100001', channel: 'whatsapp', text: 'Is the room free at ten?', receivedAt: at(7, 5), replied: false, via: 'bot', externalId: 'ext-1' },
+      { id: 'in2', from: 'Person Two', phone: '15550100002', channel: 'whatsapp', text: 'شكراً، وصلت', receivedAt: at(7, 20), replied: true, via: 'twilio', externalId: 'SM0001' },
+      { id: 'in3', from: 'Person Three', email: 'person.three@example.com', channel: 'email', text: 'Please confirm the date.', receivedAt: at(7, 40), replied: false },
+    ],
+    proposals: [
+      { id: 'pr1', kind: 'reminder', status: 'pending', title: 'Call the bank', when: 'Tomorrow, 10:00', at: at(10), repeat: 'once' },
+      { id: 'pr2', kind: 'meeting', status: 'approved', title: 'Catch-up', attendee: 'Person One', minutes: 30, options: [{ start: at(13) }, { start: at(15), note: 'after lunch' }], chosen: at(13), google: 'added' },
+      { id: 'pr3', kind: 'email', status: 'cancelled', title: 'Reply to Person Three', to: 'person.three@example.com', toName: 'Person Three', subject: 'Re: the date', body: 'The date is fine.' },
+    ],
+    conversations: [
+      {
+        id: 'cv1',
+        apiMessages: [
+          { role: 'user', content: 'What is on today?' },
+          { role: 'assistant', content: [{ type: 'text', text: 'One meeting at nine.' }] },
+        ],
+        turns: [
+          { role: 'user', text: 'What is on today?' },
+          { role: 'assistant', text: 'One meeting at nine.', proposalIds: ['pr1'] },
+          { role: 'user', text: 'Look at this', attachments: [{ name: 'plan.pdf', kind: 'pdf' }] },
+        ],
+        announced: ['pr2', 'pr3'],
+      },
+      { id: 'cv2', apiMessages: [], turns: [{ role: 'user', text: 'مرحبا' }] },
+    ],
+    audit: [
+      { id: 'au2', at: at(8, 30), event: 'Reminder created: Water the plants', who: 'User', outcome: 'approved' },
+      { id: 'au1', at: at(8), event: 'Signed in', who: 'User', outcome: 'done' },
+    ],
+    agents: [
+      { id: 'assistant', name: 'Assistant', needsApprovalFor: '—', enabled: true },
+      { id: 'booking', name: 'Booking', needsApprovalFor: 'Every booking and invite', enabled: true },
+      { id: 'reminders', name: 'Reminders', needsApprovalFor: 'Every new reminder', enabled: false },
+      { id: 'messaging', name: 'Messaging', needsApprovalFor: 'Every message and email (you tap Send)', enabled: true },
+      { id: 'planner', name: 'Day planner', needsApprovalFor: 'Adding suggested blocks', enabled: true },
+      { id: 'device', name: 'Device bot', needsApprovalFor: 'Every task sent to your device', enabled: true },
+    ],
+    drafts: 3,
+    usage: { inputTokens: 1200, outputTokens: 340, requests: 7 },
+    usageLog: [
+      { day, purpose: 'chat', input: 900, cached: 4000, output: 250, requests: 5, cost: 0.0123 },
+      { day, purpose: 'whatsapp', input: 300, cached: 0, output: 90, requests: 2, hits: 4, cost: 0.004, searches: 1 },
+    ],
+    aiCache: { 'briefing:en': { fingerprint: 'f00dfeed', at: at(6), value: { text: 'A light day.' } } },
+    handledMail: { '4101': { how: 'replied', at: at(8, 10) } },
+    feedLabels: { 'wa:15550100001': { needsReply: 'no', at: at(8, 15) } },
+    stressDays: { '2026-03-01': 35, [day]: 52 },
+    passkeys: [{ id: 'pk1', publicKey: 'cHVibGljLWtleS1mb3ItdGVzdHM', counter: 4, transports: ['internal'], name: 'Test phone', createdAt: at(5), lastUsedAt: at(8) }],
+    news: {
+      fetchedAt: at(6, 30),
+      items: [{ id: 'nw1', section: 'world', source: 'Example Wire', title: 'A headline', snippet: 'What it says.', url: 'https://news.example.com/a', publishedAt: at(6) }],
+      sources: [{ name: 'Example Wire', section: 'world', ok: true, items: 1 }],
+    },
+    subscriptions: [{ subscription: { endpoint: 'https://push.example.com/send/abc', keys: { p256dh: 'cDI1NmRo', auth: 'YXV0aA' } }, lang: 'ar', createdAt: at(5) }],
+    notifyPrefs: { reminders: true, leave: true, events: true, eventMinutes: 15, prayers: false, prayerMinutes: 10, briefing: true, briefingTime: '06:30', messages: true, health: true, signIn: false },
+    sentAlerts: [`reminder:rm1:${at(18)}`, `event:ev1:${at(9)}`],
+    alerts: [{ id: 'al1', at: at(8, 45), kind: 'event', title: '📅 Budget review', body: 'In 15 minutes, Meeting room 2' }],
+    whatsappAcks: { '15550100002': at(7, 21) },
+    profile: { enabled: true, facts: [{ id: 'pf1', text: 'Prefers meetings before noon', category: 'preference', source: 'user', createdAt: at(5), updatedAt: at(5), pinned: true, uses: 2, lastUsedAt: at(8) }] },
+    bot: {
+      keyHash: 'a1b2c3d4e5f6',
+      keyHint: 'maai_test',
+      device: 'Test-PC',
+      version: '1.4.0',
+      lastSeen: at(8, 50),
+      commands: [
+        { id: 'bc1', kind: 'reply', phone: '15550100001', toName: 'Person One', text: 'Yes, it is free.', status: 'done', createdAt: at(7, 6), sentAt: at(7, 7), finishedAt: at(7, 7), result: 'sent' },
+        { id: 'bc2', kind: 'task', action: 'open_url', text: 'https://example.com/report', status: 'queued', createdAt: at(8, 55) },
+      ],
+      orderPhone: '15550100009',
+      orders: ['ord-1', 'ord-2'],
+      orderTimes: [at(8, 20)],
+      orderCards: [{ no: 1, id: 'pr1', at: at(8, 21) }],
+      cardNo: 1,
+    },
+    replyMode: 'fixed',
+    intake: { '15550100001': { since: at(7, 5), sent: [{ text: 'Received, thank you.', at: at(7, 6) }], done: true, summary: 'Asked whether the room is free at ten.' } },
+    replyRules: { knowContacts: true, shareBusy: false, answerNew: true, booking: 'ask', quiet: ['15550100003'] },
+    teams: [{ id: 'tm1', name: 'Site team', offDays: [5, 6] }],
+    teamMembers: [{ phone: '15550100004', name: 'Person Four', teamIds: ['tm1'], lang: 'en' }],
+    duties: [{ id: 'du1', title: 'Send the weekly report', phone: '15550100004', name: 'Person Four', teamId: 'tm1', due: at(16), status: 'open', createdAt: at(8), reminders: [{ at: at(8, 5), n: 1, text: 'A reminder: the weekly report.' }], replies: [], source: 'manual' }],
+    teamSettings: { enabled: true, alertPhone: '15550100009', fromHour: 9, toHour: 20, hoursBetween: 3 },
+    courier: { enabled: true, shortAddress: 'Example district, building 12', fullDetails: 'Second gate, ring the bell.', doorPhotoPath: 'door.jpg' },
+    courierLog: [{ at: at(8, 40), phone: '15550100005', name: 'Courier', stage: 'short', note: 'sent the short address' }],
+    courierFlags: { '15550100005': { last: 1772440800000, shortAt: 1772440800000 } },
+    mediaUse: { '15550100001': { day, image: 1, pdf: 0 } },
+    contacts: [{ name: 'Person One', phone: '15550100001' }, { name: 'Person Six', phone: '15550100006', added: true }],
+    addressBook: { cards: [{ name: 'Person Seven', phones: ['15550100007'], emails: ['person.seven@example.com'], org: 'Example Co' }], importedAt: at(5, 30) },
+    sessionEpoch: 2,
+    revokedSessions: { '0123456789abcdef0123456789abcdef': 1775000000000 },
+    justice: {
+      open: true,
+      sessionHours: 12,
+      people: [{ id: 'jp1', name: 'Person Eight', org: 'Example Office', phone: '15550100008', enabled: true, logins: 3, rev: 1, lastLogin: at(8) }],
+      log: [{ at: at(8), phone: '15550100008', name: 'Person Eight', what: 'signed-in' }],
+      revoked: {},
+      ask: { perDay: 20, monthlyUsd: 5, otherDailyUsd: 10, used: { jp1: { day, count: 2 } } },
+    },
+    spendLoggedFor: day,
+    waBudget: { month: '2026-03', told: ['80'] },
+    lockMinutes: 15,
+    location: { latitude: 21.5, longitude: 39.2, timezone: 'Asia/Riyadh', name: 'Test town' },
+    replyWaitSeconds: 30,
+    keys: [{ id: 'ky1', name: 'Example key', service: 'anthropic', envVar: 'ANTHROPIC_API_KEY', expiresOn: '2026-09-01', source: 'user', addedAt: at(5) }],
+  };
+}
+
+describe('the saved file keeps its shape', () => {
+  it('loads a saved file and writes back the same content, nothing added, dropped or renamed', async () => {
+    vi.stubEnv('TZ', 'Asia/Riyadh'); // the saved place sets the clock; put back after the test
+    const dir = freshDir();
+    const file = path.join(dir, 'store.json');
+    fs.writeFileSync(file, JSON.stringify(savedFile(), null, 2));
+    const { state, save, flushSave } = await loadStore(file);
+    expect(JSON.parse(JSON.stringify(state))).toEqual(savedFile());
+    save();
+    flushSave();
+    expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toEqual(savedFile());
+  });
+
+  it('writes a file it has just read back byte for byte, start after start', async () => {
+    vi.stubEnv('TZ', 'Asia/Riyadh');
+    const dir = freshDir();
+    const file = path.join(dir, 'store.json');
+    const written = JSON.stringify(savedFile(), null, 2);
+    fs.writeFileSync(file, written);
+    for (let start = 0; start < 2; start++) {
+      const { save, flushSave } = await loadStore(file);
+      fs.rmSync(file); // so the file found below is the one this start wrote
+      save();
+      flushSave();
+      expect(fs.readFileSync(file, 'utf8')).toBe(written);
+    }
+  });
+});
+
 describe('B-16: copies kept beside the store', () => {
   it('makes the last good copy and damaged copies owner-only, and deletes damaged ones older than 30 days', async () => {
     const dir = freshDir();
