@@ -1,4 +1,5 @@
 import type { ApiKeyEntry, ApiKeyView, HealthCheck, KeyService, MailItem } from '../shared/types.js';
+import { daysAr, made, say } from './health-words.js';
 import { config } from './config.js';
 import { cachedInbox } from './gmail-inbox.js';
 import { alertKey } from './notify.js';
@@ -229,20 +230,41 @@ export function keysCheck(now = new Date()): HealthCheck {
   const dated = list.filter((k) => k.expiresOn);
   const soon = dated.filter((k) => k.daysLeft! <= 14);
   const name = 'API keys';
-  if (!list.length) return { id: 'keys', name, status: 'off', detail: 'No keys listed.', fix: 'Add your keys and their expiry dates in Control → Links & services → Keys.' };
+  const where = say('Control → Links & services → Keys', 'التحكم ← الربط والخدمات ← المفاتيح');
+  if (!list.length) return made('keys', name, 'off', say('No keys listed.', 'ما فيه مفاتيح مسجلة.'), say(`Add your keys and their expiry dates in ${where.en}.`, `أضف مفاتيحك وتواريخ انتهائها من ${where.ar}.`));
   if (!soon.length) {
     const next = dated[0];
-    return { id: 'keys', name, status: 'ok', detail: next ? `Next to expire: ${next.name} in ${next.daysLeft} days (${next.expiresOn}).${list.length > dated.length ? ` ${list.length - dated.length} without a date.` : ''}` : `${list.length} key(s), none with an expiry date yet.` };
+    const undated = list.length - dated.length;
+    return made(
+      'keys',
+      name,
+      'ok',
+      next
+        ? say(
+            `Next to expire: ${next.name} in ${next.daysLeft} days (${next.expiresOn}).${undated ? ` ${undated} without a date.` : ''}`,
+            `الأقرب انتهاءً: ${next.name} بعد ${daysAr(next.daysLeft!)} (${next.expiresOn}).${undated ? ` بدون تاريخ: ${undated}.` : ''}`,
+          )
+        : say(`${list.length} key(s), none with an expiry date yet.`, `المفاتيح: ${list.length}، ولا واحد له تاريخ انتهاء للحين.`),
+    );
   }
   const worst = soon[0];
-  const when = (k: ApiKeyView) => (k.daysLeft! < 0 ? `${k.name} EXPIRED ${-k.daysLeft!} day(s) ago` : k.daysLeft === 0 ? `${k.name} expires TODAY` : `${k.name} expires in ${k.daysLeft} day(s)`);
-  return {
-    id: 'keys',
+  const when = (k: ApiKeyView) =>
+    k.daysLeft! < 0
+      ? say(`${k.name} EXPIRED ${-k.daysLeft!} day(s) ago`, `${k.name} منتهي من ${daysAr(-k.daysLeft!)}`)
+      : k.daysLeft === 0
+        ? say(`${k.name} expires TODAY`, `${k.name} ينتهي اليوم`)
+        : say(`${k.name} expires in ${k.daysLeft} day(s)`, `${k.name} ينتهي بعد ${daysAr(k.daysLeft!)}`);
+  const service = worst.renewUrl ? ` (${SERVICES[worst.service].name})` : '';
+  return made(
+    'keys',
     name,
-    status: worst.daysLeft! <= 3 ? 'fail' : 'warn',
-    detail: `${soon.map(when).join('; ')}.`,
-    fix: `Make a new key${worst.renewUrl ? ` (${SERVICES[worst.service].name})` : ''}, put it where the old one is used${worst.envVar ? ` (${worst.envVar} on Render)` : ''}, then mark it renewed with its new date in Control → Links & services → Keys.`,
-  };
+    worst.daysLeft! <= 3 ? 'fail' : 'warn',
+    say(`${soon.map((k) => when(k).en).join('; ')}.`, `${soon.map((k) => when(k).ar).join('؛ ')}.`),
+    say(
+      `Make a new key${service}, put it where the old one is used${worst.envVar ? ` (${worst.envVar} on Render)` : ''}, then mark it renewed with its new date in ${where.en}.`,
+      `سوّ مفتاح جديد${service}، حطه مكان القديم${worst.envVar ? ` (${worst.envVar} في Render)` : ''}، ثم علّمه مجدد بتاريخه الجديد من ${where.ar}.`,
+    ),
+  );
 }
 
 /** For the assistant: keys expiring within 30 days (names and dates only). */

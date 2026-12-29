@@ -1,6 +1,7 @@
 import type { HealthCheck } from '../../shared/types.js';
 import type { TradingSummary } from '../../shared/trading.js';
 import { client } from '../ai/claude.js';
+import { agoAr, made, say } from '../health-words.js';
 import type { StressInputs } from '../stress.js';
 import { officialAnnouncements } from './agents.js';
 import { botStale } from './executor.js';
@@ -61,29 +62,120 @@ const ago = (iso: string | undefined, now: Date) => {
 export function tradingChecks(now = new Date()): HealthCheck[] {
   const s = tradingSummary(now);
   const live = s.mode === 'live';
+  const at = now.getTime();
+  const round = say(`last round ${ago(s.lastRoundAt, now)}`, `آخر جولة: ${agoAr(s.lastRoundAt, at)}`);
   const checks: HealthCheck[] = [];
   checks.push(
     s.halted
-      ? { id: 'stocksmart', name: 'maai Stocks', status: 'warn', detail: `Stopped: ${s.haltReason ?? ''}`, fix: 'Resume it in maai Stocks when you are ready (only you can).' }
-      : { id: 'stocksmart', name: 'maai Stocks', status: 'ok', detail: `${live ? 'LIVE (real money at Broker)' : 'Paper (no real money)'}; market ${s.marketOpen ? 'open' : 'closed'}; last round ${ago(s.lastRoundAt, now)}.` },
+      ? made('stocksmart', 'maai Stocks', 'warn', say(`Stopped: ${s.haltReason ?? ''}`, `متوقف: ${s.haltReason ?? ''}`), say('Resume it in maai Stocks when you are ready (only you can).', 'شغّله من أسهم معي وقت ما تجهز (أنت بس اللي تقدر).'))
+      : made(
+          'stocksmart',
+          'maai Stocks',
+          'ok',
+          say(
+            `${live ? 'LIVE (real money at Broker)' : 'Paper (no real money)'}; market ${s.marketOpen ? 'open' : 'closed'}; ${round.en}.`,
+            `${live ? 'حقيقي (فلوس حقيقية عند الوسيط)' : 'تجريبي (بدون فلوس حقيقية)'}؛ السوق ${s.marketOpen ? 'مفتوح' : 'مقفل'}؛ ${round.ar}.`,
+          ),
+        ),
   );
   // Prices matter only while the market is open; outside it the last close is expected to age.
-  if (!s.quotesAsOf) checks.push({ id: 'stocksmart-prices', name: 'maai Stocks prices', status: s.marketOpen ? 'fail' : 'ok', detail: s.marketOpen ? 'No prices could be read.' : 'Not read yet (the market is closed).', fix: s.marketOpen ? 'Yahoo Finance may be refusing the server; the Broker bot’s prices replace it once it runs.' : undefined });
-  else checks.push({ id: 'stocksmart-prices', name: 'maai Stocks prices', status: s.marketOpen && !s.quotesFresh ? 'fail' : 'ok', detail: `${s.quotesSource === 'bot' ? 'Live from Broker' : s.quotesSource === 'yahoo' ? 'Yahoo Finance, about 15 min delayed' : s.quotesSource === 'exchange' ? 'Live from Coinbase' : 'Simulated'}; newest price ${ago(s.quotesAsOf, now)}.`, fix: s.marketOpen && !s.quotesFresh ? 'The agents stop trading on old prices until they are fresh again.' : undefined });
+  if (!s.quotesAsOf) {
+    checks.push(
+      made(
+        'stocksmart-prices',
+        'maai Stocks prices',
+        s.marketOpen ? 'fail' : 'ok',
+        s.marketOpen ? say('No prices could be read.', 'ما قدرت أقرأ أي سعر.') : say('Not read yet (the market is closed).', 'ما انقرت للحين (السوق مقفل).'),
+        s.marketOpen ? say('Yahoo Finance may be refusing the server; the Broker bot’s prices replace it once it runs.', 'يمكن Yahoo Finance رافض الخادم؛ أسعار بوت الوسيط تاخذ مكانها أول ما يشتغل.') : undefined,
+      ),
+    );
+  } else {
+    const from =
+      s.quotesSource === 'bot'
+        ? say('Live from Broker', 'مباشر من الوسيط')
+        : s.quotesSource === 'yahoo'
+          ? say('Yahoo Finance, about 15 min delayed', 'Yahoo Finance، متأخر حوالي 15 دقيقة')
+          : s.quotesSource === 'exchange'
+            ? say('Live from Coinbase', 'مباشر من Coinbase')
+            : say('Simulated', 'محاكاة');
+    const old = s.marketOpen && !s.quotesFresh;
+    checks.push(
+      made(
+        'stocksmart-prices',
+        'maai Stocks prices',
+        old ? 'fail' : 'ok',
+        say(`${from.en}; newest price ${ago(s.quotesAsOf, now)}.`, `${from.ar}؛ أحدث سعر ${agoAr(s.quotesAsOf, at)}.`),
+        old ? say('The agents stop trading on old prices until they are fresh again.', 'الوكلاء يوقفون التداول على الأسعار القديمة لين تتحدث.') : undefined,
+      ),
+    );
+  }
+  const official = officialAnnouncements();
   checks.push(
     !s.agentsCanDecide
-      ? { id: 'stocksmart-agents', name: 'maai Stocks agents', status: 'warn', detail: 'No Claude key, so no decisions are made (the desk only watches).', fix: 'ANTHROPIC_API_KEY in Render → Environment, or choose the plain rule in maai Stocks → Limits and settings.' }
+      ? made(
+          'stocksmart-agents',
+          'maai Stocks agents',
+          'warn',
+          say('No Claude key, so no decisions are made (the desk only watches).', 'ما فيه مفتاح Claude، فما فيه قرارات (المكتب يراقب بس).'),
+          say('ANTHROPIC_API_KEY in Render → Environment, or choose the plain rule in maai Stocks → Limits and settings.', 'ANTHROPIC_API_KEY في Render ← Environment، أو اختر القاعدة البسيطة من أسهم معي ← الحدود والإعدادات.'),
+        )
       : s.decider === 'rules'
-        ? { id: 'stocksmart-agents', name: 'maai Stocks agents', status: 'ok', detail: `The plain momentum rule decides (chosen in maai Stocks); last round ${ago(s.lastRoundAt, now)}.` }
-      : s.agentErrors.length
-        ? { id: 'stocksmart-agents', name: 'maai Stocks agents', status: 'warn', detail: `Last error — ${s.agentErrors.join('; ')}`, fix: 'Usually Claude (credit or a busy moment); see Claude AI above.' }
-        : { id: 'stocksmart-agents', name: 'maai Stocks agents', status: 'ok', detail: `Technical, news and decision agents working; last round ${ago(s.lastRoundAt, now)}. Saudi Exchange announcements: ${officialAnnouncements().detail}${officialAnnouncements().at ? ` (${ago(officialAnnouncements().at, now)})` : ''}.` },
+        ? made('stocksmart-agents', 'maai Stocks agents', 'ok', say(`The plain momentum rule decides (chosen in maai Stocks); ${round.en}.`, `قاعدة الزخم البسيطة هي اللي تقرر (مختارة من أسهم معي)؛ ${round.ar}.`))
+        : s.agentErrors.length
+          ? made(
+              'stocksmart-agents',
+              'maai Stocks agents',
+              'warn',
+              say(`Last error — ${s.agentErrors.join('; ')}`, `آخر خطأ — ${s.agentErrors.join('; ')}`),
+              say('Usually Claude (credit or a busy moment); see Claude AI above.', 'غالبًا من Claude (رصيد أو زحمة)؛ شوف Claude فوق.'),
+            )
+          : made(
+              'stocksmart-agents',
+              'maai Stocks agents',
+              'ok',
+              say(
+                `Technical, news and decision agents working; ${round.en}. Saudi Exchange announcements: ${official.detail}${official.at ? ` (${ago(official.at, now)})` : ''}.`,
+                `وكلاء الفني والأخبار والقرار شغالين؛ ${round.ar}. إعلانات تداول السعودية: ${official.detail}${official.at ? ` (${agoAr(official.at, at)})` : ''}.`,
+              ),
+            ),
   );
   const bot = s.bot;
-  if (!bot.connected) checks.push({ id: 'snb-bot', name: 'Broker desktop bot', status: live ? 'fail' : 'off', detail: 'Not connected. Needed only for real money.', fix: 'maai Stocks → Limits and settings → Connect the Broker bot (a key and a signing secret, shown once).' });
-  else if (bot.stale) checks.push({ id: 'snb-bot', name: 'Broker desktop bot', status: live ? 'fail' : 'warn', detail: `Not heard from since ${ago(bot.lastSeen, now)}.`, fix: 'Start the bot on your computer and keep it awake; real orders wait until it is back.' });
-  else if (!bot.brokerSession) checks.push({ id: 'snb-bot', name: 'Broker desktop bot', status: live ? 'fail' : 'warn', detail: 'Running, but logged out at Broker.', fix: 'Log in again on the bot (the OTP comes to your phone).' });
-  else if (bot.practice) checks.push({ id: 'snb-bot', name: 'Broker desktop bot', status: live ? 'warn' : 'ok', detail: `Running in practice mode: it goes through each order and places nothing; heard from ${ago(bot.lastSeen, now)}.`, fix: live ? 'Trading is LIVE but the bot only practises, so no order reaches Broker.' : undefined });
-  else checks.push({ id: 'snb-bot', name: 'Broker desktop bot', status: 'ok', detail: `Running and logged in at Broker; heard from ${ago(bot.lastSeen, now)}.` });
+  const name = 'Broker desktop bot';
+  const heard = say(`heard from ${ago(bot.lastSeen, now)}`, `آخر اتصال: ${agoAr(bot.lastSeen, at)}`);
+  if (!bot.connected) {
+    checks.push(
+      made(
+        'snb-bot',
+        name,
+        live ? 'fail' : 'off',
+        say('Not connected. Needed only for real money.', 'غير مربوط. تحتاجه للفلوس الحقيقية بس.'),
+        say('maai Stocks → Limits and settings → Connect the Broker bot (a key and a signing secret, shown once).', 'أسهم معي ← الحدود والإعدادات ← اربط بوت الوسيط (مفتاح وسر توقيع، يطلعون مرة وحدة).'),
+      ),
+    );
+  } else if (bot.stale) {
+    checks.push(
+      made(
+        'snb-bot',
+        name,
+        live ? 'fail' : 'warn',
+        say(`Not heard from since ${ago(bot.lastSeen, now)}.`, `${heard.ar}، وما رجع بعدها.`),
+        say('Start the bot on your computer and keep it awake; real orders wait until it is back.', 'شغّل البوت على كمبيوترك وخله صاحي؛ الأوامر الحقيقية تنتظر لين يرجع.'),
+      ),
+    );
+  } else if (!bot.brokerSession) {
+    checks.push(made('snb-bot', name, live ? 'fail' : 'warn', say('Running, but logged out at Broker.', 'شغال، بس طالع من حساب الوسيط.'), say('Log in again on the bot (the OTP comes to your phone).', 'سجّل دخول من جديد في البوت (رمز التحقق يجيك على جوالك).')));
+  } else if (bot.practice) {
+    checks.push(
+      made(
+        'snb-bot',
+        name,
+        live ? 'warn' : 'ok',
+        say(`Running in practice mode: it goes through each order and places nothing; ${heard.en}.`, `شغال بوضع التدريب: يمر على كل أمر وما ينفذ شي؛ ${heard.ar}.`),
+        live ? say('Trading is LIVE but the bot only practises, so no order reaches Broker.', 'التداول حقيقي لكن البوت يتدرب بس، فما يوصل أي أمر للوسيط.') : undefined,
+      ),
+    );
+  } else {
+    checks.push(made('snb-bot', name, 'ok', say(`Running and logged in at Broker; ${heard.en}.`, `شغال ومسجل دخول عند الوسيط؛ ${heard.ar}.`)));
+  }
   return checks;
 }

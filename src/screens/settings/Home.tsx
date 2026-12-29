@@ -35,7 +35,7 @@ export function Home({ status }: { status: StatusInfo | null }) {
   useEffect(load, []);
   useOnRefresh(load);
 
-  const needs = needsOf({ status, health, pending }, cc);
+  const needs = needsOf({ status, health, pending }, cc, settings.lang);
   const top = health === undefined && !status ? { level: 'ok' as const, text: cc.checking } : headline(needs, cc);
   const found = findItems(q, cc);
   const recent = readRecent().map((id) => ITEMS.find((i) => i.id === id)).filter((i) => i !== undefined);

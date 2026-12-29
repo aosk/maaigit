@@ -1,6 +1,11 @@
-import type { HealthCheck, HealthLevel, HealthReport } from '../../../../shared/types';
+import type { HealthCheck, HealthLevel, HealthReport, Lang } from '../../../../shared/types';
 
 /** How the monitoring page reads the server's health: what needs the user, every part by area, and where each is fixed. No React here. */
+
+/** What a check found and what to do about it, in the reader's language (English when the server sent no Arabic). */
+export function said(c: Pick<HealthCheck, 'detail' | 'fix' | 'ar'>, lang: Lang): { detail: string; fix?: string } {
+  return lang === 'ar' && c.ar ? { detail: c.ar.detail, fix: c.ar.fix ?? c.fix } : { detail: c.detail, fix: c.fix };
+}
 
 /** Where the monitoring page sends the user for the detail or the fix: each a section of the control centre. */
 export const LINKS = {

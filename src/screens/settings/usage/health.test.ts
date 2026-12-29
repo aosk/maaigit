@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { HealthCheck, HealthLevel, HealthReport } from '../../../../shared/types';
-import { AREAS, LINKS, areaOf, areaView, dayPart, fixLink, headline, healthParts, lastSeen, lastSeenFrom, markSeen } from './health';
+import { AREAS, LINKS, areaOf, areaView, dayPart, fixLink, headline, healthParts, lastSeen, lastSeenFrom, markSeen, said } from './health';
 
 const check = (id: string, status: HealthLevel, more: Partial<HealthCheck> = {}): HealthCheck => ({ id, name: id, status, detail: 'Sample detail.', ...more });
 const report = (checks: HealthCheck[], status: HealthReport['status'] = 'ok'): HealthReport => ({ status, checkedAt: '2026-11-02T10:00:00Z', startedAt: '2026-11-01T10:00:00Z', checks });
@@ -129,5 +129,17 @@ describe('monitoring: since you last looked', () => {
   it('still answers where nothing can be saved on the device', () => {
     expect(() => markSeen(now)).not.toThrow();
     expect(lastSeen(now)).toBe(now - 12 * hour);
+  });
+});
+
+describe('the language of a check', () => {
+  const both = { detail: 'Not connected.', fix: 'Link it.', ar: { detail: 'غير مربوط.', fix: 'اربطه.' } };
+  it('shows Arabic to an Arabic reader and English to an English one', () => {
+    expect(said(both, 'ar')).toEqual({ detail: 'غير مربوط.', fix: 'اربطه.' });
+    expect(said(both, 'en')).toEqual({ detail: 'Not connected.', fix: 'Link it.' });
+  });
+  it('falls back to English when an older server sent no Arabic', () => {
+    expect(said({ detail: 'Not connected.', fix: 'Link it.' }, 'ar')).toEqual({ detail: 'Not connected.', fix: 'Link it.' });
+    expect(said({ detail: 'Fine.', ar: { detail: 'تمام.' } }, 'ar')).toEqual({ detail: 'تمام.', fix: undefined });
   });
 });

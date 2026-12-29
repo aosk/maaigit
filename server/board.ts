@@ -167,7 +167,7 @@ export async function board(now = new Date()): Promise<Board> {
     markets: DESKS.map(market),
     site: await site(),
     day: { next: { name: prayer.name, at: prayer.time.toISOString() }, events: { left: ahead.length, nextAt: ahead[0]?.start ?? null } },
-    health: { status: health.status, checks: health.checks.map((c) => ({ id: c.id, name: NAMES[c.id] ?? c.name, status: c.status, detail: c.detail })) },
+    health: { status: health.status, checks: health.checks.map((c) => ({ id: c.id, name: NAMES[c.id] ?? c.name, status: c.status, detail: c.ar?.detail ?? c.detail })) },
     admin: {
       waiting: state.proposals.filter((p) => p.status === 'pending').length,
       spentToday: Math.round(spentToday(now) * 100) / 100,

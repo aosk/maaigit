@@ -26,6 +26,11 @@ describe('StockSmart in the health checks', () => {
     expect(c['stocksmart-prices'].status).toBe('ok');
     expect(c['stocksmart-agents']).toMatchObject({ status: 'warn', fix: expect.stringContaining('ANTHROPIC_API_KEY') });
     expect(c['snb-bot']).toMatchObject({ status: 'off', fix: expect.stringContaining('signing secret') });
+    // Each line is also said in Arabic.
+    expect(c.stocksmart.ar!.detail).toMatch(/^تجريبي \(بدون فلوس حقيقية\)؛ السوق مفتوح؛ آخر جولة: /);
+    expect(c['stocksmart-agents'].ar).toEqual({ detail: 'ما فيه مفتاح Claude، فما فيه قرارات (المكتب يراقب بس).', fix: expect.stringContaining('أسهم معي ← الحدود والإعدادات') });
+    expect(c['snb-bot'].ar).toEqual({ detail: 'غير مربوط. تحتاجه للفلوس الحقيقية بس.', fix: expect.stringContaining('بوت الوسيط') });
+    for (const one of Object.values(c)) expect(one.ar?.detail, one.id).toMatch(/[\u0600-\u06FF]/);
     expect(tradingSummary(OPEN)).toMatchObject({ mode: 'paper', marketOpen: true, quotesFresh: true, bot: { connected: false } });
   });
 

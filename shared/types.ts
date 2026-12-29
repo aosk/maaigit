@@ -556,6 +556,8 @@ export interface HealthCheck {
   detail: string;
   /** What to do about it, when something is wrong. */
   fix?: string;
+  /** The same two lines in Arabic, for a screen or an alert in Arabic. */
+  ar?: { detail: string; fix?: string };
 }
 
 /** The whole server's health: the worst of its checks. */

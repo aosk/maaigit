@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { made, say } from './health-words.js';
 import os from 'node:os';
 import type { Gauge, HealthCheck, RenderService, RenderUsage, UsageLevel } from '../shared/types.js';
 import { config } from './config.js';
@@ -342,21 +343,38 @@ const money = (usd: number) => `$${usd.toFixed(usd < 10 ? 2 : 0)}`;
 /** Render in the health checks: how it is read, what it costs, and whether this service is erroring. */
 export function renderCheck(): HealthCheck {
   const name = 'Render hosting';
-  if (!renderConfigured()) return { id: 'render', name, status: 'off', detail: 'Cost, bandwidth and errors from Render are not read.', fix: 'RENDER_API_KEY in Render → Environment (make one in Render → Account settings → API keys).' };
+  if (!renderConfigured()) {
+    return made(
+      'render',
+      name,
+      'off',
+      say('Cost, bandwidth and errors from Render are not read.', 'التكلفة ونقل البيانات والأخطاء من Render ما تنقرا.'),
+      say('RENDER_API_KEY in Render → Environment (make one in Render → Account settings → API keys).', 'RENDER_API_KEY في Render ← Environment (سوّه من Render ← Account settings ← API keys).'),
+    );
+  }
   const r = cache?.value;
-  if (!r) return { id: 'render', name, status: 'ok', detail: 'Reading Render…' };
-  if (r.reports === 'error') return { id: 'render', name, status: 'warn', detail: r.message ?? 'Render could not be read.' };
+  if (!r) return made('render', name, 'ok', say('Reading Render…', 'أقرأ من Render…'));
+  if (r.reports === 'error') return made('render', name, 'warn', r.message ? say(r.message, r.message) : say('Render could not be read.', 'ما قدرت أقرأ من Render.'));
   const m = r.monthly!;
   const errors = r.self?.requests;
-  const parts = [`About ${money(m.usd)} a month for ${m.running} paid service${m.running === 1 ? '' : 's'}${m.idleUsd ? ` (${money(m.idleUsd)} of it for disks of suspended ones)` : ''}`];
-  if (errors) parts.push(`${errors.errorRate}% server errors in 24 h`);
+  const parts = [
+    say(
+      `About ${money(m.usd)} a month for ${m.running} paid service${m.running === 1 ? '' : 's'}${m.idleUsd ? ` (${money(m.idleUsd)} of it for disks of suspended ones)` : ''}`,
+      `تقريبًا ${money(m.usd)} بالشهر، الخدمات المدفوعة: ${m.running}${m.idleUsd ? ` (منها ${money(m.idleUsd)} لأقراص خدمات موقوفة)` : ''}`,
+    ),
+  ];
+  if (errors) parts.push(say(`${errors.errorRate}% server errors in 24 h`, `أخطاء الخادم ${errors.errorRate}% في 24 ساعة`));
   const bad = errors?.level === 'high' || m.level === 'high';
-  return {
-    id: 'render',
+  return made(
+    'render',
     name,
-    status: bad ? 'warn' : 'ok',
-    detail: `${parts.join('; ')}.`,
-    fix: errors?.level === 'high' ? 'Many requests failed: most often a deploy restarting, or the server running out of memory.' : m.level === 'high' ? 'The monthly cost is high: suspend services you do not use.' : undefined,
-  };
+    bad ? 'warn' : 'ok',
+    say(`${parts.map((x) => x.en).join('; ')}.`, `${parts.map((x) => x.ar).join('؛ ')}.`),
+    errors?.level === 'high'
+      ? say('Many requests failed: most often a deploy restarting, or the server running out of memory.', 'طلبات كثيرة فشلت: غالبًا تحديث يعيد التشغيل، أو الخادم خلصت ذاكرته.')
+      : m.level === 'high'
+        ? say('The monthly cost is high: suspend services you do not use.', 'التكلفة الشهرية مرتفعة: وقّف الخدمات اللي ما تستخدمها.')
+        : undefined,
+  );
 }
 

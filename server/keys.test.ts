@@ -84,6 +84,9 @@ describe('reminders', () => {
     expect(keysCheck(NOW)).toMatchObject({ status: 'warn', detail: expect.stringContaining('najizsupport expires in 7 day(s)') });
     expect(keysCheck(new Date('2026-11-10T09:00:00Z')).status).toBe('fail');
     expect(keysCheck(new Date('2026-11-13T09:00:00Z')).detail).toContain('EXPIRED 1 day(s) ago');
+    // The same in Arabic, for the Arabic screen and the laptop's panel.
+    expect(keysCheck(NOW).ar).toMatchObject({ detail: expect.stringContaining('najizsupport ينتهي بعد 7 أيام'), fix: expect.stringContaining('التحكم ← الربط والخدمات ← المفاتيح') });
+    expect(keysCheck(new Date('2026-11-13T09:00:00Z')).ar!.detail).toContain('منتهي من يوم');
     expect(keysNote(NOW)).toContain('najizsupport (Anthropic (Claude), ANTHROPIC_API_KEY) expires 2026-11-12, in 7 day(s)');
   });
 

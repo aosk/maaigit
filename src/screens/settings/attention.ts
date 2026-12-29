@@ -1,5 +1,6 @@
-import type { HealthReport, StatusInfo } from '../../../shared/types';
+import type { HealthReport, Lang, StatusInfo } from '../../../shared/types';
 import type { Strings } from '../../i18n';
+import { said } from './usage/health';
 
 /** What the control centre says first: the things that need the user, and one line for each door. No React here. */
 
@@ -36,13 +37,13 @@ export function connStates(s: StatusInfo): Record<string, Conn> {
  * The things that need the user, the worst first: every part of the server that is failing or needs a look (from the
  * health report when it could be read, otherwise from the connections), then the cards waiting for an approval.
  */
-export function needsOf(from: { status?: StatusInfo | null; health?: HealthReport | null; pending?: number }, cc: Strings['cc']): Need[] {
+export function needsOf(from: { status?: StatusInfo | null; health?: HealthReport | null; pending?: number }, cc: Strings['cc'], lang: Lang = 'en'): Need[] {
   const out: Need[] = [];
   if (from.health) {
     for (const c of from.health.checks) {
       if (c.status !== 'fail' && c.status !== 'warn') continue;
       const name = cc.checks[c.id] ?? c.name;
-      out.push({ id: c.id, level: c.status === 'fail' ? 'bad' : 'warn', text: c.status === 'fail' ? cc.notWorking(name) : cc.needsLook(name), detail: c.fix ?? c.detail, href: fixHref(c.id) });
+      out.push({ id: c.id, level: c.status === 'fail' ? 'bad' : 'warn', text: c.status === 'fail' ? cc.notWorking(name) : cc.needsLook(name), detail: said(c, lang).fix ?? said(c, lang).detail, href: fixHref(c.id) });
     }
   } else if (from.status) {
     for (const [id, state] of Object.entries(connStates(from.status))) {

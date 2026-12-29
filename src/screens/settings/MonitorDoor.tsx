@@ -9,7 +9,7 @@ import { ago, dayTime } from '../../format';
 import { useOnRefresh } from '../../refresh';
 import { useSettings } from '../../settings';
 import { awaySince } from './usage/audit';
-import { AREAS, LINKS, areaView, dayPart, fixLink, headline, healthParts, lastSeen, markSeen } from './usage/health';
+import { AREAS, LINKS, areaView, dayPart, fixLink, headline, healthParts, lastSeen, markSeen, said } from './usage/health';
 import { clock, mb, usd } from './usage/numbers';
 import { Legend, LevelPill, Meter, Spark, Tile } from './usage/parts';
 import { useOverview } from './usage/useOverview';
@@ -78,6 +78,10 @@ export function MonitorDoor({ open }: { open?: string }) {
   };
 
   const name = (c: HealthCheck) => t.cc.checks[c.id] ?? c.name;
+  const detail = (c: HealthCheck) => said(c, lang).detail;
+  const fix = (c: HealthCheck) => said(c, lang).fix;
+  // An Arabic line can begin with a Latin name (a key, Render): it still reads right to left.
+  const dirOf = (c: HealthCheck) => (lang === 'ar' && c.ar ? 'rtl' : 'auto');
   const parts = healthParts(health);
   const line = headline(health);
   const sentence = line.kind === 'looking' ? u.looking : line.kind === 'all' ? u.allWorking(line.working) : line.kind === 'one' ? u.oneNeeds(name(line.check)) : u.manyNeed(line.count, line.stopped);
@@ -122,8 +126,8 @@ export function MonitorDoor({ open }: { open?: string }) {
             {parts.needs.map((c) => (
               <li key={c.id} className={c.status}>
                 <strong>{c.status === 'fail' ? t.cc.notWorking(name(c)) : t.cc.needsLook(name(c))}</strong>
-                <span className="sub" dir="auto">{c.detail}</span>
-                {c.fix && <span className="sub"><strong>{m.fix}: </strong><bdi dir="auto">{c.fix}</bdi></span>}
+                <span className="sub" dir={dirOf(c)}>{detail(c)}</span>
+                {fix(c) && <span className="sub"><strong>{m.fix}: </strong><bdi dir={dirOf(c)}>{fix(c)}</bdi></span>}
                 {fixLink(c) && <a className="us-go" href={fixLink(c)}>{u.openFix}</a>}
               </li>
             ))}
@@ -182,8 +186,8 @@ export function MonitorDoor({ open }: { open?: string }) {
                     <span className="us-grow">{name(c)}</span>
                     <span className={`us-word ${c.status}`}>{u.word[c.status]}</span>
                   </summary>
-                  <div className="sub"><bdi dir="auto">{c.detail}</bdi></div>
-                  {c.fix && <div className="sub"><strong>{m.fix}: </strong><bdi dir="auto">{c.fix}</bdi></div>}
+                  <div className="sub"><bdi dir={dirOf(c)}>{detail(c)}</bdi></div>
+                  {fix(c) && <div className="sub"><strong>{m.fix}: </strong><bdi dir={dirOf(c)}>{fix(c)}</bdi></div>}
                 </details>
               ))}
               {v && v.notSet.length > 0 && (
@@ -191,8 +195,8 @@ export function MonitorDoor({ open }: { open?: string }) {
                   <summary className="us-part-head sub">{u.notSetList(v.notSet.length, v.notSet.map(name).join(lang === 'ar' ? '، ' : ', '))}</summary>
                   {v.notSet.map((c) => (
                     <div key={c.id} className="us-off-row">
-                      <strong>{name(c)}</strong> <span className="sub"><bdi dir="auto">{c.detail}</bdi></span>
-                      {c.fix && <div className="sub"><strong>{m.fix}: </strong><bdi dir="auto">{c.fix}</bdi></div>}
+                      <strong>{name(c)}</strong> <span className="sub"><bdi dir={dirOf(c)}>{detail(c)}</bdi></span>
+                      {fix(c) && <div className="sub"><strong>{m.fix}: </strong><bdi dir={dirOf(c)}>{fix(c)}</bdi></div>}
                     </div>
                   ))}
                 </details>

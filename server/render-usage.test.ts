@@ -65,6 +65,7 @@ describe('what Render costs', () => {
     expect(r.self!.bandwidth).toMatchObject({ last30MB: 35, projectedMonthMB: 150, level: 'low' });
     expect(r.self!.requests).toMatchObject({ total24h: 1906, errors24h: 106, errorRate: 5.6, level: 'high' });
     expect(renderCheck()).toMatchObject({ id: 'render', status: 'warn', detail: expect.stringContaining('About $15 a month') });
+    expect(renderCheck().ar!.detail).toContain('تقريبًا $15 بالشهر');
     // Cached: a second look does not call Render again.
     const calls = seen.length;
     await renderUsage({ now: NOW + 60_000, fetcher: fakeRender(seen) });

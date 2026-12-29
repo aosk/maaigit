@@ -105,6 +105,13 @@ describe('control centre: what needs the user', () => {
     expect(headline(needs, cc)).toEqual({ level: 'ok', text: 'Everything is working' });
   });
 
+  it('says what to do in the reader’s language', () => {
+    const keys = check('keys', 'warn', { fix: 'Renew it.', ar: { detail: 'قرب ينتهي.', fix: 'جدده.' } });
+    expect(needsOf({ health: report([keys]) }, ar, 'ar')[0].detail).toBe('جدده.');
+    expect(needsOf({ health: report([keys]) }, cc, 'en')[0].detail).toBe('Renew it.');
+    expect(needsOf({ health: report([check('bot', 'fail', { ar: { detail: 'ما يرد.' } })]) }, ar, 'ar')[0].detail).toBe('ما يرد.');
+  });
+
   it('lists what fails before what needs a look, each with where to put it right, then the waiting cards', () => {
     const needs = needsOf({ health: report([check('keys', 'warn', { fix: 'Renew it.' }), check('bot', 'fail'), check('calendar', 'warn')]), pending: 2 }, cc);
     expect(needs.map((n) => [n.id, n.level, n.href])).toEqual([
