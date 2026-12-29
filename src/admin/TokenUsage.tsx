@@ -1,5 +1,6 @@
 import type { UsageDesk, UsagePurpose, UsageRow } from '../../shared/types';
 import { compact } from './format';
+import { tokenBreakdown, total } from './usageMath';
 
 const LABELS: Record<UsagePurpose, string> = {
   chat: 'Assistant chat',
@@ -28,34 +29,9 @@ const LABELS: Record<UsagePurpose, string> = {
 };
 const DESKS: Record<UsageDesk, string> = { sa: 'Saudi', us: 'US', crypto: 'Crypto' };
 
-const total = (r: Pick<UsageRow, 'input' | 'cached' | 'output'>) => r.input + r.cached + r.output;
-const sum = (rows: UsageRow[]) => rows.reduce((a, r) => ({ input: a.input + r.input, cached: a.cached + r.cached, output: a.output + r.output, requests: a.requests + r.requests, hits: a.hits + (r.hits ?? 0) }), { input: 0, cached: 0, output: 0, requests: 0, hits: 0 });
-
-/** Local YYYY-MM-DD, matching the day keys the server writes (the app's time zone). */
-function dayKey(date: Date, timeZone: string): string {
-  return new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(date);
-}
-
 /** How many tokens Claude has used: today, this week, this month, by feature, and day by day. */
 export function TokenUsage({ rows, timeZone, allTime }: { rows: UsageRow[]; timeZone: string; allTime: { inputTokens: number; outputTokens: number; requests: number } }) {
-  const now = new Date();
-  const days = Array.from({ length: 14 }, (_, i) => dayKey(new Date(now.getTime() - (13 - i) * 86_400_000), timeZone));
-  const since = (n: number) => dayKey(new Date(now.getTime() - (n - 1) * 86_400_000), timeZone);
-  const today = sum(rows.filter((r) => r.day === days[13]));
-  const week = sum(rows.filter((r) => r.day >= since(7)));
-  const month = sum(rows);
-
-  // One line per feature, and per desk for the trading agents.
-  const groups = new Map<string, { purpose: UsagePurpose; desk?: UsageDesk }>();
-  for (const r of rows) if (LABELS[r.purpose]) groups.set(`${r.purpose}|${r.desk ?? ''}`, { purpose: r.purpose, desk: r.desk });
-  const byPurpose = [...groups.entries()]
-    .map(([key, g]) => ({ key, ...g, ...sum(rows.filter((r) => r.purpose === g.purpose && r.desk === g.desk)) }))
-    .filter((r) => r.requests > 0 || r.hits > 0)
-    .sort((a, b) => total(b) - total(a));
-  const monthTotal = total(month) || 1;
-
-  const perDay = days.map((day) => ({ day, ...sum(rows.filter((r) => r.day === day)) }));
-  const peak = Math.max(1, ...perDay.map(total));
+  const { today, week, month, byPurpose, monthTotal, perDay, peak } = tokenBreakdown(rows, timeZone, (p) => Boolean(LABELS[p]));
 
   const tiles = [
     { label: 'Today', ...today },

@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import type { AdminOverview, AuditEntry, CloudUsage, HealthReport, RenderUsage, UsageLevel, UsageRow } from '../../shared/types';
+import type { AdminOverview, AuditEntry, CloudUsage, HealthReport, RenderUsage } from '../../shared/types';
 import { OWNER_FIRST_NAME } from '../../shared/owner';
 import { LevelLegend, Vital, levelOf, mb, usd, worstLevel } from './levels';
+import { ago, claudeLoad, compactRounded, greeting, hourIn } from './usageMath';
 
 /**
  * The first thing the admin sees: a morning brief for the server. One sentence on how things are, a ring for how many
@@ -29,14 +30,6 @@ export function markSeen(now = Date.now()) {
   }
 }
 
-const hourIn = (timeZone: string, d = new Date()) => Number(new Intl.DateTimeFormat('en-GB', { timeZone, hour: '2-digit', hourCycle: 'h23' }).format(d));
-const greeting = (h: number) => (h < 5 ? 'Good night' : h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening');
-const ago = (ms: number) => {
-  const m = Math.round(ms / 60_000);
-  return m < 60 ? `${m} min` : m < 1440 ? `${Math.round(m / 60)} h` : `${Math.round(m / 1440)} d`;
-};
-const compactRounded = (n: number) => (n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)}M` : n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(Math.round(n)));
-
 /** The ring: the share of parts that are set up and working. */
 function Ring({ pct, level }: { pct: number; level: 'ok' | 'warn' | 'fail' }) {
   const r = 34;
@@ -49,19 +42,6 @@ function Ring({ pct, level }: { pct: number; level: 'ok' | 'warn' | 'fail' }) {
       <text x="42" y="47" textAnchor="middle" fontSize="18" fontWeight="700" fill="currentColor">{pct}%</text>
     </svg>
   );
-}
-
-/** Claude's tokens per day (oldest first) for the last 14 days, and today's level against the days before. */
-function claudeLoad(rows: UsageRow[], timeZone: string, now = new Date()) {
-  const key = (d: Date) => new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
-  const days = Array.from({ length: 14 }, (_, i) => key(new Date(now.getTime() - (13 - i) * DAY)));
-  const per = days.map((d) => rows.filter((r) => r.day === d).reduce((a, r) => a + r.input + r.cached + r.output, 0));
-  const today = per[13];
-  const before = per.slice(0, 13).filter((v) => v > 0);
-  const avg = before.length ? before.reduce((a, v) => a + v, 0) / before.length : 0;
-  const level: UsageLevel = avg ? levelOf(today / avg, 1.3, 2) : 'low';
-  const requests = rows.filter((r) => r.day === days[13]).reduce((a, r) => a + r.requests, 0);
-  return { today, avg, level, series: per, requests };
 }
 
 const OUTCOME_WORD: Record<AuditEntry['outcome'], string> = { approved: 'approved', done: 'done', cancelled: 'cancelled', blocked: 'blocked', error: 'failed' };
