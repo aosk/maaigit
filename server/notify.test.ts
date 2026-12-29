@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { CalendarEvent, NotifyPrefs, Reminder } from '../shared/types';
 import { prayersFor } from '../shared/prayer';
-import { dueAlerts, firstPrayerTime, reminderTime } from './notify';
+import { byNearest, dueAlerts, firstPrayerTime, nextReminderTime, reminderTime } from './notify';
 
 const LAT = 24.7136;
 const LNG = 46.6753;
@@ -139,5 +139,54 @@ describe('prayer reminders that are not repeated every day', () => {
     expect(first.toDateString()).toBe(morning.toDateString());
     const night = at(23, 0);
     expect(firstPrayerTime('maghrib', 15, night, LAT, LNG).toDateString()).toBe(new Date(night.getTime() + 86_400_000).toDateString());
+  });
+});
+
+describe('reminders, nearest first', () => {
+  const now = at(12, 0);
+  const tomorrow = new Date('2026-10-13T00:00:00');
+  const nextWeek = new Date('2026-10-19T00:00:00');
+
+  it('puts today before later days, whatever order they were added in', () => {
+    const list = [
+      reminder({ id: 'next-week', at: at(9, 0, nextWeek).toISOString() }),
+      reminder({ id: 'tomorrow', at: at(9, 0, tomorrow).toISOString() }),
+      reminder({ id: 'today', at: at(18, 0).toISOString() }),
+    ];
+    expect(byNearest(list, now, LAT, LNG).map((r) => r.id)).toEqual(['today', 'tomorrow', 'next-week']);
+    expect(list.map((r) => r.id)).toEqual(['next-week', 'tomorrow', 'today']); // the saved order is left alone
+  });
+
+  it('keeps an overdue one-time reminder at the top', () => {
+    const list = [reminder({ id: 'today', at: at(18, 0).toISOString() }), reminder({ id: 'overdue', at: at(8, 0, new Date('2026-10-10T00:00:00')).toISOString() })];
+    expect(byNearest(list, now, LAT, LNG).map((r) => r.id)).toEqual(['overdue', 'today']);
+  });
+
+  it('places a repeating reminder by its next time, not the day it was set', () => {
+    const old = new Date('2026-09-01T00:00:00');
+    const daily = reminder({ id: 'daily', at: at(7, 30, old).toISOString(), repeat: 'daily' });
+    // 07:30 has passed today: the next one is tomorrow morning.
+    expect(nextReminderTime(daily, now, LAT, LNG)?.getTime()).toBe(at(7, 30, tomorrow).getTime());
+    const evening = reminder({ id: 'evening', at: at(21, 0, old).toISOString(), repeat: 'daily' });
+    expect(nextReminderTime(evening, now, LAT, LNG)?.getTime()).toBe(at(21, 0).getTime());
+    // Weekly on this weekday, already passed today: a week from now.
+    const weekly = reminder({ id: 'weekly', at: at(9, 0, new Date('2026-10-05T00:00:00')).toISOString(), repeat: 'weekly' });
+    expect(nextReminderTime(weekly, now, LAT, LNG)?.getTime()).toBe(at(9, 0, nextWeek).getTime());
+    const once = reminder({ id: 'once', at: at(9, 0, tomorrow).toISOString() });
+    expect(byNearest([weekly, once, daily, evening], now, LAT, LNG).map((r) => r.id)).toEqual(['evening', 'daily', 'once', 'weekly']);
+  });
+
+  it('places a prayer reminder by the prayer’s time', () => {
+    const maghrib = prayersFor(now, LAT, LNG).find((p) => p.name === 'maghrib')!.time;
+    const r = reminder({ id: 'prayer', prayer: 'maghrib', offsetMinutes: 15, repeat: 'daily' });
+    expect(nextReminderTime(r, now, LAT, LNG)?.getTime()).toBe(maghrib.getTime() + 15 * 60_000);
+    const list = [reminder({ id: 'late', at: at(23, 30).toISOString() }), r, reminder({ id: 'soon', at: at(13, 0).toISOString() })];
+    expect(byNearest(list, now, LAT, LNG).map((x) => x.id)).toEqual(['soon', 'prayer', 'late']);
+  });
+
+  it('leaves reminders with no time, or an unreadable one, last and in their order', () => {
+    const list = [reminder({ id: 'a' }), reminder({ id: 'bad', at: 'not a date' }), reminder({ id: 'timed', at: at(18, 0).toISOString() })];
+    expect(nextReminderTime(list[0], now, LAT, LNG)).toBeUndefined();
+    expect(byNearest(list, now, LAT, LNG).map((r) => r.id)).toEqual(['timed', 'a', 'bad']);
   });
 });

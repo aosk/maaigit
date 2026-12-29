@@ -7,6 +7,7 @@ import { briefingFacts } from '../ai/facts.js';
 import { refreshCalendar, sane } from '../gcal.js';
 import { config, setPlace } from '../config.js';
 import { monitoring } from '../monitor.js';
+import { byNearest } from '../notify.js';
 import { allEvents, audit, id, save, state } from '../store.js';
 import { mirrorToGoogle, removeFromGoogle } from '../gwrite.js';
 import { lastSyncAt } from '../sync.js';
@@ -54,7 +55,8 @@ today.get('/today', wrap(async (_req, res) => {
   const data: TodayData = {
     // An event saved with an impossible date is left out instead of breaking this page.
     events: allEvents().filter((e) => sane(new Date(e.start)) && eventEnd(e) > from && Date.parse(e.start) < to),
-    reminders: state.reminders,
+    // Nearest first: the overdue, then what comes next.
+    reminders: byNearest(state.reminders, now, config.latitude, config.longitude),
     prayers: prayersFor(now, config.latitude, config.longitude).map(slot),
     nextPrayer: slot(nextPrayer(now, config.latitude, config.longitude)),
     syncedAt: lastSyncAt(),

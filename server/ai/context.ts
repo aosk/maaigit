@@ -2,6 +2,7 @@ import { botAlertsNote } from '../bot-alert.js';
 import type { MailItem } from '../../shared/types.js';
 import { PRAYER_BUFFER_MINUTES, prayersFor } from '../../shared/prayer.js';
 import { config } from '../config.js';
+import { byNearest } from '../notify.js';
 import { allEvents, state } from '../store.js';
 import { cachedInbox, inboxConfigured } from '../gmail-inbox.js';
 import { handledOf } from '../mail-handled.js';
@@ -183,7 +184,8 @@ function usOverview(now: Date): string {
 
 export function contextNote(): string {
   const now = new Date();
-  const reminders = state.reminders.filter((r) => !r.done).map((r) => `- ${n(r.title)} (${n(r.when)})`);
+  // Nearest first, as «يومك» lists them.
+  const reminders = byNearest(state.reminders.filter((r) => !r.done), now, config.latitude, config.longitude).map((r) => `- ${n(r.title)} (${n(r.when)})`);
   return [
     `Current time: ${dayTime(now)} (${config.timezone}). ISO now: ${now.toISOString()}.`,
     `Upcoming calendar:\n${upcomingEvents(now) || '- nothing booked'}`,

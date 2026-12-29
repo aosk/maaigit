@@ -131,6 +131,32 @@ export function reminderTime(r: Reminder, day: Date, latitude: number, longitude
   return t;
 }
 
+/**
+ * When a reminder next matters: a one-time reminder's own time (a past one is overdue), a repeating one's next time
+ * from now. Undefined when it has no time (kept as said, with nothing MAAI could work out).
+ */
+export function nextReminderTime(r: Reminder, now: Date, latitude: number, longitude: number): Date | undefined {
+  const own = r.at ? new Date(r.at) : undefined;
+  const valid = own && Number.isFinite(own.getTime()) ? own : undefined;
+  if (r.repeat === 'once' && valid) return valid;
+  // A weekly reminder whose time today has passed comes round again in seven days.
+  for (let ahead = 0; ahead <= 7; ahead++) {
+    const day = new Date(now);
+    day.setDate(day.getDate() + ahead);
+    const time = reminderTime({ ...r, done: false }, day, latitude, longitude);
+    if (time && time.getTime() >= now.getTime()) return time;
+  }
+  return valid;
+}
+
+/** Reminders nearest first: the overdue, then what comes next; the ones with no time last, in the order they were added. */
+export function byNearest(reminders: Reminder[], now: Date, latitude: number, longitude: number): Reminder[] {
+  return reminders
+    .map((r, i) => ({ r, i, at: nextReminderTime(r, now, latitude, longitude)?.getTime() ?? Infinity }))
+    .sort((a, b) => (a.at === b.at ? a.i - b.i : a.at - b.at))
+    .map((x) => x.r);
+}
+
 /** Everything that should fire between `now - GRACE_MS` and `now`. */
 export function dueAlerts(
   now: Date,
@@ -264,9 +290,9 @@ export async function alertBudget(key: string, text: (lang: Lang) => Text): Prom
   await deliver({ key, kind: 'health', text }, '/#/admin/usage');
 }
 
-/** The justice platform could not send a sign-in code: always told; opens Admin → Platform access. */
+/** The justice platform could not send a sign-in code: always told; opens «منصاتي» → the justice platform. */
 export async function alertPlatform(key: string, text: (lang: Lang) => Text): Promise<void> {
-  await deliver({ key, kind: 'health', text }, '/#/admin/platform');
+  await deliver({ key, kind: 'health', text }, '/#/settings/platforms/justice');
 }
 
 /** A key about to expire (or expired): told even with health alerts off, since a key that lapses stops a service. Opens Admin → Keys. */
