@@ -5,7 +5,7 @@ import { api } from '../api';
 import { useSettings } from '../settings';
 import { canListen, listen, speak, speechQuiet, speechStream, stopSpeaking, unlockSpeech, type ListenProblem } from '../speech';
 import { FileText, Mic, Paperclip, Person, Plus, Send, Stop } from '../components/Icons';
-import { AttachError, prepare, type AttachKind } from '../attach';
+import { prepare } from '../attach';
 import { takeArrival } from '../nav';
 import { Logo } from '../components/Logo';
 import { ProposalCard } from '../components/ProposalCard';
@@ -14,15 +14,8 @@ import { canRecord, record } from '../recorder';
 import { ContactPicker } from '../components/ContactPicker';
 import { WorkingBubble } from '../components/WorkingBubble';
 import { addEvent, emptyProgress, type Progress } from '../progress';
-
-interface Pending {
-  key: number;
-  name: string;
-  kind: AttachKind;
-  preview?: string;
-  status: 'uploading' | 'ready';
-  id?: string;
-}
+import { addContact, attachProblem, bubbleShown, dropPending, markUploaded, offered, outgoing, proposalsById, replySaved, sendReady, userTurn, type Pending } from './assistant/chat';
+import { computerAway, heardTrace, hearWhy, hintText, listenTrace, micClass, problemNote, silenceMs, unheardTrace } from './assistant/mic';
 
 let pendingKey = 0;
 
@@ -78,7 +71,7 @@ export function Assistant() {
       .chat()
       .then((c) => {
         setTurns(c.turns);
-        setProposals(Object.fromEntries(c.proposals.map((p) => [p.id, p])));
+        setProposals(proposalsById(c.proposals));
         const arrival = takeArrival();
         // The history just loaded counts as already there when the arrival prompt is sent (the render has not run yet).
         turnsRef.current = c.turns;
@@ -122,17 +115,17 @@ export function Assistant() {
         setPending((ps) => [...ps, { key, name: ready.name, kind: ready.kind, preview, status: 'uploading' }]);
         try {
           const info = await api.upload(ready.blob, ready.name);
-          if (alive.current) setPending((ps) => ps.map((p) => (p.key === key ? { ...p, status: 'ready', id: info.id } : p)));
+          if (alive.current) setPending((ps) => markUploaded(ps, key, info.id));
         } catch (e) {
           if (preview) forgetPreview(preview);
           if (!alive.current) return;
-          setPending((ps) => ps.filter((p) => p.key !== key));
+          setPending((ps) => dropPending(ps, key));
           setError(t.attachFailed((e as Error).message));
         }
       } catch (e) {
         const err = e as Error;
         if (!alive.current) return;
-        setError(err instanceof AttachError ? (err.reason === 'too-big' ? t.attachTooBig : t.attachNotSupported) : t.attachFailed(err.message));
+        setError(attachProblem(err, t));
       }
     }
     if (fileRef.current) fileRef.current.value = '';
@@ -146,7 +139,7 @@ export function Assistant() {
   function removePending(key: number) {
     const gone = pendingRef.current.find((p) => p.key === key);
     if (gone?.preview) forgetPreview(gone.preview);
-    setPending((ps) => ps.filter((p) => p.key !== key));
+    setPending((ps) => dropPending(ps, key));
   }
 
   // The microphone is the phone's own dictation: it listens for the app's language (the ع / EN button at the top changes it).
@@ -157,15 +150,14 @@ export function Assistant() {
     const waiting = pendingRef.current;
     if (waiting.some((p) => p.status === 'uploading')) return setError(t.attachWaiting);
     const files = waiting.filter((p) => p.id);
-    const message = text.trim() || (files.length ? t.attachDefaultPrompt : '');
+    const { message, shown } = outgoing(text, files.length > 0, t.attachDefaultPrompt);
     if (!message) return;
     busyRef.current = true;
     setInput('');
     setError('');
     setBusy(true);
-    const shown = text.trim() || (files.length ? '' : message);
     const base = turnsRef.current.length;
-    setTurns((ts) => [...ts, { role: 'user', text: shown, attachments: files.length ? files.map((f) => ({ name: f.name, kind: f.kind })) : undefined }]);
+    setTurns((ts) => [...ts, userTurn(shown, files)]);
     setPending([]);
     setProgress(emptyProgress());
     const abort = new AbortController();
@@ -188,7 +180,7 @@ export function Assistant() {
       );
       for (const f of files) if (f.preview) forgetPreview(f.preview);
       if (!alive.current) return;
-      setProposals((ps) => ({ ...ps, ...Object.fromEntries(res.proposals.map((p) => [p.id, p])) }));
+      setProposals((ps) => ({ ...ps, ...proposalsById(res.proposals) }));
       setTurns((ts) => [...ts, { role: 'assistant', text: res.reply, proposalIds: res.proposals.map((p) => p.id) }]);
       if (voiceOut?.spoke) voiceOut.end();
       else if (voiceOut?.current) speak(res.reply, lang, settings.toggles.slow);
@@ -197,9 +189,9 @@ export function Assistant() {
       // The connection may have dropped after MAAI finished: ask the server before telling the user it failed.
       const saved = await api.chat().catch(() => null);
       if (!alive.current) return;
-      if (saved && saved.turns.length >= base + 2) {
+      if (saved && replySaved(saved.turns.length, base)) {
         setTurns(saved.turns);
-        setProposals(Object.fromEntries(saved.proposals.map((p) => [p.id, p])));
+        setProposals(proposalsById(saved.proposals));
         for (const f of files) if (f.preview) forgetPreview(f.preview);
       } else {
         setTurns((ts) => ts.slice(0, -1));
@@ -245,21 +237,21 @@ export function Assistant() {
         const sent = Date.now();
         api.hear(out.audio, dictLang).then(
           (words) => {
-            void api.micTrace(`ok=1 ${out.trace} stt=${Date.now() - sent}`).catch(() => {});
+            void api.micTrace(heardTrace(out.trace, Date.now() - sent)).catch(() => {});
             if (alive.current) heardWords(words);
           },
           (e: Error) => {
-            const why = (e.message || 'error').replace(/[^a-z-]/gi, '').slice(0, 20);
-            void api.micTrace(`ok=0 ${out.trace} stt=${Date.now() - sent} why=${why}`).catch(() => {});
+            const why = hearWhy(e.message);
+            void api.micTrace(unheardTrace(out.trace, Date.now() - sent, why)).catch(() => {});
             // The computer is away: the next tap uses the phone's own recogniser instead.
-            if (why === 'bot-away' || why === 'not-ready' || why === 'timeout') setHearOff(true);
+            if (computerAway(why)) setHearOff(true);
             if (!alive.current) return;
             setVoiceNote(t.hearFailed(why));
             inputRef.current?.focus();
           },
         ).finally(() => alive.current && setWriting(false));
       },
-      { silenceMs: settings.toggles.longListen ? 5000 : 2500, onOpen: () => alive.current && setMicOpen(true) },
+      { silenceMs: silenceMs(settings.toggles.longListen), onOpen: () => alive.current && setMicOpen(true) },
     );
   }
 
@@ -302,19 +294,18 @@ export function Assistant() {
           setLive(false);
           setMicOpen(false);
           // What the phone reported about this listen (times and yes/no, never words), heard or not, for fixing it.
-          if (trace) void api.micTrace(`${trace} read=${settings.toggles.speakReplies ? 1 : 0} out=${soundWas}`).catch(() => {});
+          if (trace) void api.micTrace(listenTrace(trace, settings.toggles.speakReplies, soundWas)).catch(() => {});
           if (heard) heardWords(heard);
           else if (problem) typeInstead(problem, why);
         },
-        { silenceMs: settings.toggles.longListen ? 5000 : 2500, onOpen: () => alive.current && setMicOpen(true) },
+        { silenceMs: silenceMs(settings.toggles.longListen), onOpen: () => alive.current && setMicOpen(true) },
       );
     });
   }
 
   /** When the browser can't listen, open the keyboard: its own microphone key works everywhere. */
   function typeInstead(problem: ListenProblem, why?: string) {
-    // The browser's own reason is shown too, in brackets, so a repeat can be told apart from plain silence.
-    setVoiceNote(`${problem === 'denied' ? t.micDenied : problem === 'no-speech' ? t.noSpeech : t.voiceUnsupported}${why && problem === 'no-speech' ? ` (${why})` : ''}`);
+    setVoiceNote(problemNote(problem, why, t));
     inputRef.current?.focus();
   }
 
@@ -360,7 +351,7 @@ export function Assistant() {
         {turns.length === 0 && (
           <div className="chips">
             <p className="sub" style={{ fontSize: '0.9em' }}>{t.chatEmpty}</p>
-            {(ideas?.lang === lang ? ideas.list : t.examples).map((ex) => (
+            {offered(ideas, lang, t.examples).map((ex) => (
               <button key={ex} className="chip" onClick={() => { void unlockSpeech(); void send(ex); }}>{ex}</button>
             ))}
           </div>
@@ -368,7 +359,7 @@ export function Assistant() {
 
         {turns.map((turn, i) => (
           <div key={i} style={{ display: 'contents' }}>
-            {(turn.role === 'user' || settings.toggles.captions || !settings.toggles.speakReplies) && (
+            {bubbleShown(turn.role, settings.toggles) && (
               <div className={`bubble ${turn.role}`}>
                 {turn.attachments?.map((a, k) => (
                   <span key={k} className="file-chip"><FileText size={16} />{a.name}</span>
@@ -390,9 +381,9 @@ export function Assistant() {
       </div>
 
       <form className="composer" onSubmit={onSubmit}>
-        <div className={`composer-hint${live ? (micOpen ? ' live' : ' opening') : ''}`} aria-live="polite">
+        <div className={`composer-hint${micClass(live, micOpen)}`} aria-live="polite">
           {live && micOpen && <span className="rec-dot" aria-hidden="true" />}
-          {live ? (micOpen ? t.listening : t.micOpening) : writing ? t.micWriting : voiceNote || t.tapToSpeak}
+          {hintText({ live, micOpen, writing, voiceNote }, t)}
           {live && micOpen && <span className="rec-level" aria-hidden="true"><i style={{ transform: `scaleX(${Math.max(0.04, level)})` }} /></span>}
         </div>
         {pending.length > 0 && (
@@ -411,7 +402,7 @@ export function Assistant() {
             onClose={() => setPicking(false)}
             onPick={(text) => {
               // Dropped into the message as the user's own words: the assistant then knows exactly who is meant.
-              setInput((before) => `${before}${before.trim() ? ' ' : ''}${text}`);
+              setInput((before) => addContact(before, text));
               setPicking(false);
               inputRef.current?.focus();
             }}
@@ -432,12 +423,12 @@ export function Assistant() {
             disabled={busy}
             autoComplete="off"
           />
-          {(input.trim() || pending.some((p) => p.id)) && !live ? (
+          {sendReady(input, pending, live) ? (
             <button type="submit" className="mic" aria-label={t.send} disabled={busy}><Send size={22} /></button>
           ) : (
             <button
               type="button"
-              className={`mic${live ? (micOpen ? ' live' : ' opening') : ''}`}
+              className={`mic${micClass(live, micOpen)}`}
               aria-label={live ? t.stopListening : t.startListening}
               aria-pressed={live}
               onClick={toggleMic}
