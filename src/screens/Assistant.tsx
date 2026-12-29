@@ -4,23 +4,27 @@ import type { ChatTurn, Lang, Proposal, StatusInfo } from '../../shared/types';
 import { api } from '../api';
 import { useSettings } from '../settings';
 import { canListen, listen, speak, speechQuiet, speechStream, stopSpeaking, unlockSpeech, type ListenProblem } from '../speech';
-import { FileText, Mic, Paperclip, Person, Plus, Send, Stop } from '../components/Icons';
+import { Paperclip, Person } from '../components/Icons';
 import { prepare } from '../attach';
 import { takeArrival } from '../nav';
-import { Logo } from '../components/Logo';
-import { ProposalCard } from '../components/ProposalCard';
 import { quietSound } from '../chime';
 import { canRecord, record } from '../recorder';
 import { ContactPicker } from '../components/ContactPicker';
 import { WorkingBubble } from '../components/WorkingBubble';
 import { addEvent, emptyProgress, type Progress } from '../progress';
-import { addContact, attachProblem, bubbleShown, dropPending, markUploaded, offered, outgoing, proposalsById, replySaved, sendReady, userTurn, type Pending } from './assistant/chat';
-import { computerAway, heardTrace, hearWhy, hintText, listenTrace, micClass, problemNote, silenceMs, unheardTrace } from './assistant/mic';
+import { addContact, attachProblem, dropPending, markUploaded, offered, outgoing, proposalsById, replySaved, sendReady, userTurn, type Pending } from './assistant/chat';
+import { computerAway, heardTrace, hearWhy, listenTrace, problemNote, silenceMs, unheardTrace } from './assistant/mic';
+import { Attachments } from './assistant/Attachments';
+import { Examples } from './assistant/Examples';
+import { Head } from './assistant/Head';
+import { Hint } from './assistant/Hint';
+import { SendOrMic } from './assistant/SendOrMic';
+import { Turn } from './assistant/Turn';
 
 let pendingKey = 0;
 
 export function Assistant() {
-  const { t, settings, update } = useSettings();
+  const { t, settings } = useSettings();
   const lang = settings.lang;
   const [turns, setTurns] = useState<ChatTurn[]>([]);
   const [proposals, setProposals] = useState<Record<string, Proposal>>({});
@@ -337,42 +341,15 @@ export function Assistant() {
   return (
     <div className="chat-screen">
       <h1 className="sr-only">{t.assistant}</h1>
-      <div className="chat-head">
-        <button className="btn ghost" onClick={newChat} disabled={busy}><Plus size={18} />{t.newChat}</button>
-        <div className="row" style={{ fontWeight: 600, color: 'var(--tint-text)', gap: 6 }}><Logo size={22} /><span style={{ color: 'var(--text)' }}>{t.appName}</span></div>
-        <button className="icon-btn" aria-label={`${lang === 'ar' ? 'EN' : 'ع'} — ${t.switchLanguage}`} onClick={() => update({ lang: lang === 'ar' ? 'en' : 'ar' })}>
-          {lang === 'ar' ? 'EN' : 'ع'}
-        </button>
-      </div>
+      <Head busy={busy} onNewChat={newChat} />
 
       <div className="chat-log" aria-live="polite">
         {status && !status.aiConfigured && <div className="banner">{t.demoBanner}</div>}
 
-        {turns.length === 0 && (
-          <div className="chips">
-            <p className="sub" style={{ fontSize: '0.9em' }}>{t.chatEmpty}</p>
-            {offered(ideas, lang, t.examples).map((ex) => (
-              <button key={ex} className="chip" onClick={() => { void unlockSpeech(); void send(ex); }}>{ex}</button>
-            ))}
-          </div>
-        )}
+        {turns.length === 0 && <Examples list={offered(ideas, lang, t.examples)} onPick={(ex) => { void unlockSpeech(); void send(ex); }} />}
 
         {turns.map((turn, i) => (
-          <div key={i} style={{ display: 'contents' }}>
-            {bubbleShown(turn.role, settings.toggles) && (
-              <div className={`bubble ${turn.role}`}>
-                {turn.attachments?.map((a, k) => (
-                  <span key={k} className="file-chip"><FileText size={16} />{a.name}</span>
-                ))}
-                {turn.text}
-              </div>
-            )}
-            {turn.proposalIds?.map((pid) =>
-              proposals[pid] ? (
-                <ProposalCard key={pid} proposal={proposals[pid]} gmail={Boolean(status?.mail?.configured)} onChange={(p) => setProposals((ps) => ({ ...ps, [p.id]: p }))} />
-              ) : null,
-            )}
-          </div>
+          <Turn key={i} turn={turn} proposals={proposals} gmail={Boolean(status?.mail?.configured)} onProposal={(p) => setProposals((ps) => ({ ...ps, [p.id]: p }))} />
         ))}
 
         {busy && <WorkingBubble progress={progress} />}
@@ -381,22 +358,8 @@ export function Assistant() {
       </div>
 
       <form className="composer" onSubmit={onSubmit}>
-        <div className={`composer-hint${micClass(live, micOpen)}`} aria-live="polite">
-          {live && micOpen && <span className="rec-dot" aria-hidden="true" />}
-          {hintText({ live, micOpen, writing, voiceNote }, t)}
-          {live && micOpen && <span className="rec-level" aria-hidden="true"><i style={{ transform: `scaleX(${Math.max(0.04, level)})` }} /></span>}
-        </div>
-        {pending.length > 0 && (
-          <ul className="attachments" aria-label={t.attach}>
-            {pending.map((p) => (
-              <li key={p.key} className={`file-chip${p.status === 'uploading' ? ' wait' : ''}`}>
-                {p.preview ? <img src={p.preview} alt="" /> : <FileText size={16} />}
-                <span className="file-name">{p.status === 'uploading' ? t.attachPreparing : p.name}</span>
-                <button type="button" className="file-x" aria-label={t.attachRemove(p.name)} onClick={() => removePending(p.key)}>×</button>
-              </li>
-            ))}
-          </ul>
-        )}
+        <Hint live={live} micOpen={micOpen} writing={writing} voiceNote={voiceNote} level={level} />
+        {pending.length > 0 && <Attachments pending={pending} onRemove={removePending} />}
         {picking && (
           <ContactPicker
             onClose={() => setPicking(false)}
@@ -423,20 +386,7 @@ export function Assistant() {
             disabled={busy}
             autoComplete="off"
           />
-          {sendReady(input, pending, live) ? (
-            <button type="submit" className="mic" aria-label={t.send} disabled={busy}><Send size={22} /></button>
-          ) : (
-            <button
-              type="button"
-              className={`mic${micClass(live, micOpen)}`}
-              aria-label={live ? t.stopListening : t.startListening}
-              aria-pressed={live}
-              onClick={toggleMic}
-              disabled={busy || writing}
-            >
-              {live ? <Stop size={24} /> : <Mic size={26} />}
-            </button>
-          )}
+          <SendOrMic send={sendReady(input, pending, live)} live={live} micOpen={micOpen} busy={busy} writing={writing} onMic={toggleMic} />
         </div>
       </form>
     </div>
