@@ -35,6 +35,8 @@ describe('control centre: the doors and their search', () => {
     expect(ids('منصاتي', ar)[0]).toBe('platforms');
     expect(ids('العدلية', ar)[0]).toBe('justice');
     expect(ids('visitors')).toEqual(['site']);
+    expect(ids('أضف منصة', ar)[0]).toBe('addPlatform');
+    expect(hrefOf(ITEMS.find((i) => i.id === 'addPlatform')!)).toBe('#/settings/platforms/add');
     expect(ids('رقم الطلب', ar)).toEqual(['botSetup']);
     expect(ids('رمز الموافقة', ar)).toContain('botSetup');
     expect(ids('المفاتيح', ar)[0]).toBe('keys');

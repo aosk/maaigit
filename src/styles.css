@@ -1365,7 +1365,10 @@ form.row > input.grow { border-radius: 4px; border: 1px solid var(--input-border
 .pf-nums dt { font-size: max(12px, 0.78em); color: var(--text2); }
 .pf-acts { display: flex; flex-wrap: wrap; gap: 8px; }
 .pf-acts .btn { flex: 1 1 110px; text-decoration: none; }
-.pf-more { display: flex; flex-direction: column; gap: 4px; padding: 14px 16px; border: 1.5px dashed var(--border); border-radius: 16px; }
+.pf-bars { display: flex; align-items: flex-end; gap: 2px; height: 56px; }
+.pf-bars span { flex: 1 1 0; min-width: 2px; max-width: 10px; background: var(--tint); border-radius: 2px 2px 0 0; opacity: 0.85; }
+.pf-bars span.miss { background: var(--danger); opacity: 1; }
+.pf-step { margin: 0; padding: 10px 12px; border-radius: 10px; background: var(--raised); border-inline-start: 3px solid var(--tint); }
 .pf-person { display: flex; flex-direction: column; gap: 10px; padding: 12px 0; }
 /* What a door still keeps in the old admin page. */
 .cc-old { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }

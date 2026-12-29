@@ -297,6 +297,7 @@ function savedFile() {
       revoked: {},
       ask: { perDay: 20, monthlyUsd: 5, otherDailyUsd: 10, used: { jp1: { day, count: 2 } } },
     },
+    platforms: [{ id: 'pf1', name: 'Example shop', url: 'https://shop.example.com/', addedAt: at(6), alert: true, downSince: at(8, 10), alerted: true, numbersUrl: 'https://shop.example.com/api/monitoring', keyName: 'PLATFORM_KEY_1' }],
     spendLoggedFor: day,
     waBudget: { month: '2026-03', told: ['80'] },
     lockMinutes: 15,

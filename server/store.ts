@@ -19,6 +19,7 @@ import type {
   ChatTurn,
   CourierFlag,
   JusticeState,
+  StoredPlatform,
   ReplyRules,
   CourierLogEntry,
   CourierSettings,
@@ -167,6 +168,8 @@ interface State {
   replyRules: ReplyRules;
   /** Who may enter the justice platform at /justice/, and how (see server/justice/). */
   justice: JusticeState;
+  /** The platforms the user added to follow in «منصاتي» (see server/platforms.ts). */
+  platforms: StoredPlatform[];
   /** Reminders to renew API keys: names and expiry dates only, never a key (see server/keys.ts). */
   keys?: ApiKeyEntry[];
 }
@@ -259,6 +262,7 @@ function seed(): State {
     sessionEpoch: 0,
     revokedSessions: {},
     justice: { open: false, sessionHours: 24, people: [], log: [], revoked: {}, ask: { perDay: 30, monthlyUsd: 10, otherDailyUsd: 10, used: {} } },
+    platforms: [],
   };
 }
 
@@ -335,7 +339,7 @@ function readSaved(): Partial<State> | null {
 }
 
 /** Top-level fields that must be arrays; a saved store that drifted one to another shape would crash the load. */
-const ARRAY_FIELDS = ['events', 'reminders', 'inbox', 'proposals', 'conversations', 'audit', 'agents', 'usageLog', 'passkeys', 'subscriptions', 'sentAlerts', 'alerts'] as const;
+const ARRAY_FIELDS = ['events', 'reminders', 'inbox', 'proposals', 'conversations', 'audit', 'agents', 'usageLog', 'passkeys', 'subscriptions', 'sentAlerts', 'alerts', 'platforms'] as const;
 
 function load(): State {
   const saved = { ...seed(), ...readSaved() };

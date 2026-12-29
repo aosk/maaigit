@@ -68,15 +68,18 @@ export function SettingsScreen() {
   if (!at.door) return <Home status={status} />;
   // A platform's own page, inside «منصاتي».
   const platform = at.door === 'platforms' ? platformAt(at.open) : '';
+  // That, or a platform the user added (its page shows its own name).
+  const inPlatform = at.door === 'platforms' && at.open !== '' && at.open !== 'add';
 
   return (
     <div className="screen cols">
-      {platform ? (
+      {inPlatform ? (
         <a className="cc-back top" href="#/settings/platforms"><Back size={20} /> {t.pf.title}</a>
       ) : (
         <a className="cc-back top" href="#/settings"><Back size={20} /> {t.cc.back}</a>
       )}
-      <h1 className="title">{platform ? t.pf[platform] : t.cc.doors[at.door]}</h1>
+      {/* A platform the user added shows its own name on its page. */}
+      {(platform || !inPlatform) && <h1 className="title">{platform ? t.pf[platform] : t.cc.doors[at.door]}</h1>}
 
       {at.door === 'platforms' && <Platforms open={at.open} siteConfigured={Boolean(status?.monitor)} />}
 
@@ -252,7 +255,7 @@ export function SettingsScreen() {
       </a>
         </>
       )}
-      {!platform && inAdmin(at.door).length > 0 && (
+      {!inPlatform && inAdmin(at.door).length > 0 && (
         <section className="cc-old" aria-label={t.cc.mo.details}>
           <span className="sub">{t.cc.mo.details}</span>
           {inAdmin(at.door).map((item) => (

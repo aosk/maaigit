@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import type { JusticeView } from '../../../../shared/types';
+import type { JusticeView, PlatformView } from '../../../../shared/types';
 import { strings } from '../../../i18n';
-import { allowedCount, justiceSummary, siteSummary } from './summary';
+import { addedSummary, allowedCount, dayStats, justiceSummary, minutesSince, siteSummary } from './summary';
 
 const { pf } = strings.en;
 const answer = (data: unknown) => ({ ok: true as const, data, fetchedAt: '2026-11-02T10:00:00Z' });
@@ -81,5 +81,45 @@ describe('my platforms: the justice platform’s card', () => {
     const ar = strings.ar.pf;
     expect(justiceSummary(view(), ar).line).toBe('مفتوحة · شخص واحد مسموح له');
     expect(ar.count(2)).toBe('منصتين');
+  });
+});
+
+describe('my platforms: a platform the user added', () => {
+  const NOW = Date.parse('2026-11-02T10:00:00Z');
+  const at = (minutesAgo: number) => new Date(NOW - minutesAgo * 60_000).toISOString();
+  const added = (more: Partial<PlatformView> = {}): PlatformView => ({ id: 'p1', name: 'Shop', url: 'https://example.com/', addedAt: at(600), alert: true, state: 'up', status: 200, ms: 320, checkedAt: at(1), checks: [], ...more });
+
+  it('adds up the last day: the share that answered, the average and the slowest', () => {
+    expect(dayStats([])).toEqual({ count: 0 });
+    expect(dayStats([{ at: at(15), ms: 100 }, { at: at(10), ms: null }, { at: at(5), ms: 300 }, { at: at(0), ms: 200 }])).toEqual({ count: 4, uptime: 75, average: 200, slowest: 300 });
+    expect(dayStats([{ at: at(5), ms: null }, { at: at(0), ms: null }])).toEqual({ count: 2, uptime: 0, average: undefined, slowest: undefined });
+  });
+
+  it('counts whole minutes, never below zero', () => {
+    expect(minutesSince(at(12), NOW)).toBe(12);
+    expect(minutesSince(new Date(NOW + 90_000).toISOString(), NOW)).toBe(0);
+  });
+
+  it('is green with its speed while it answers', () => {
+    const s = addedSummary(added({ ms: 1320, checks: [{ at: at(5), ms: 300 }, { at: at(0), ms: 1320 }] }), pf, NOW);
+    expect(s).toMatchObject({ id: 'p1', level: 'ok', state: 'Working', line: 'Working · 1,320 ms' });
+    expect(s.nums).toEqual([{ value: '1,320', label: 'ms to answer' }, { value: '100%', label: 'answered' }]);
+  });
+
+  it('is red with how long it has been down', () => {
+    const s = addedSummary(added({ state: 'down', ms: undefined, why: 'timeout', downSince: at(25), checks: [{ at: at(25), ms: null }, { at: at(20), ms: null }] }), pf, NOW);
+    expect(s).toMatchObject({ level: 'bad', state: 'Not working', line: 'No answer for 25 minutes' });
+    expect(s.nums).toEqual([{ value: '0%', label: 'answered' }]);
+    expect(addedSummary(added({ state: 'down', ms: undefined }), pf, NOW).line).toBe('Not working');
+  });
+
+  it('is grey before its first check', () => {
+    expect(addedSummary(added({ state: 'unknown', ms: undefined, status: undefined, checkedAt: undefined }), pf, NOW)).toMatchObject({ level: 'off', state: 'Not checked yet', nums: [] });
+  });
+
+  it('speaks Arabic with the right forms of minutes', () => {
+    const a = strings.ar.pf.a;
+    expect([0, 1, 2, 5, 11, 45, 120, 180, 600, 720, 2880, 4320, 20160].map((n) => a.minutes(n))).toEqual(['أقل من دقيقة', 'دقيقة', 'دقيقتين', '5 دقايق', '11 دقيقة', '45 دقيقة', 'ساعتين', '3 ساعات', '10 ساعات', '12 ساعة', 'يومين', '3 أيام', '14 يوم']);
+    expect(addedSummary(added({ state: 'down', ms: undefined, downSince: at(2) }), strings.ar.pf, NOW).line).toBe('ما يرد من دقيقتين');
   });
 });

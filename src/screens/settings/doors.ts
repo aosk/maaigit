@@ -21,6 +21,7 @@ export interface Item {
 export const ITEMS: Item[] = [
   { id: 'platforms', door: 'platforms', words: 'منصة منصات منصاتي موقع مواقع platform platforms site sites' },
   { id: 'justice', door: 'platforms', group: 'justice', words: 'منصة عدلية عدل مستشار المرفق العدلي مسموح لهم ميزانية رمز دخول justice platform consultant allowed budget sign-in code' },
+  { id: 'addPlatform', door: 'platforms', group: 'add', words: 'اضف اضافة منصة موقع متابعة مراقبة توقف تنبيه add platform site follow monitor uptime down alert' },
   { id: 'site', door: 'platforms', group: 'site', words: 'موقع مراقبة زوار زيارات site monitoring visitors' },
   { id: 'people', door: 'people', words: 'رقم ارقام شخص اشخاص اضافة اضف عضو فريق number numbers person people add member' },
   { id: 'teams', door: 'people', group: 'teams-list', words: 'فريق فرق ايام الاجازة ناجز team teams days off' },

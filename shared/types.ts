@@ -577,3 +577,4 @@ export * from './bot.js';
 export * from './teams.js';
 export * from './courier.js';
 export * from './justice.js';
+export * from './platforms.js';

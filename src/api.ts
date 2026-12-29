@@ -22,6 +22,8 @@ import type {
   CloudUsage,
   RenderUsage,
   JusticeView,
+  PlatformInput,
+  PlatformView,
   ApiKeyEntry,
   ApiKeyView,
   ChatTurn,
@@ -336,6 +338,13 @@ export const api = {
   sendBriefing: () => call<void>('POST', '/notify/briefing'),
   alerts: (since: string) => call<AppAlert[]>('GET', `/alerts?since=${encodeURIComponent(since)}`, undefined, true),
 
+  /** «منصاتي»: the platforms the user added to follow. */
+  platforms: (background = false) => call<{ platforms: PlatformView[] }>('GET', '/platforms', undefined, background),
+  addPlatform: (p: PlatformInput) => call<{ platforms: PlatformView[] }>('POST', '/platforms', p),
+  updatePlatform: (id: string, p: PlatformInput) => call<{ platforms: PlatformView[] }>('PATCH', `/platforms/${encodeURIComponent(id)}`, p),
+  removePlatform: (id: string) => call<{ platforms: PlatformView[] }>('DELETE', `/platforms/${encodeURIComponent(id)}`),
+  checkPlatform: (id: string) => call<{ platforms: PlatformView[] }>('POST', `/platforms/${encodeURIComponent(id)}/check`),
+  platformNumbers: (id: string, days: number, fresh = false) => call<MonitorResult>('GET', `/platforms/${encodeURIComponent(id)}/numbers?days=${days}${fresh ? '&fresh=1' : ''}`),
   justice: (background = false) => call<JusticeView>('GET', '/admin/justice', undefined, background),
   setJustice: (change: { open?: boolean; perDay?: number; monthlyUsd?: number; otherDailyUsd?: number }) => call<JusticeView>('PATCH', '/admin/justice', change),
   justiceModels: () => call<{ models: string[] }>('GET', '/admin/justice/models'),

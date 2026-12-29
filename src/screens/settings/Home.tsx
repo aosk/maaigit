@@ -9,7 +9,7 @@ import { headline, healthCount, linksCount, needsOf } from './attention';
 import { DOORS, ITEMS, findItems, hrefOf, type DoorId } from './doors';
 import { readRecent } from './recent';
 import { usePlatforms } from './platforms/Platforms';
-import { justiceSummary, siteSummary } from './platforms/summary';
+import { addedSummary, justiceSummary, siteSummary } from './platforms/summary';
 
 const ICONS: Record<DoorId, typeof Sun> = { platforms: Grid, people: Person, whatsapp: Chat, links: Gear, alerts: Bell, monitor: ChartUp, look: Sun };
 
@@ -43,10 +43,11 @@ export function Home({ status }: { status: StatusInfo | null }) {
   const links = status ? linksCount(status) : null;
   const parts = health ? healthCount(health) : null;
   const siteOn = Boolean(status?.monitor);
-  const { site, justice } = usePlatforms(siteOn);
+  const { site, justice, added } = usePlatforms(siteOn);
   const platforms = [
     { name: t.pf.justice, href: '#/settings/platforms/justice', s: justiceSummary(justice, t.pf) },
     ...(siteOn ? [{ name: t.pf.site, href: '#/settings/platforms/site', s: siteSummary(site, siteOn, t.pf) }] : []),
+    ...(added ?? []).map((p) => ({ name: p.name, href: `#/settings/platforms/${p.id}`, s: addedSummary(p, t.pf) })),
   ];
   const lines: Record<Exclude<DoorId, 'platforms'>, { text: string; dot?: 'ok' | 'warn' | 'bad' }> = {
     people: { text: people ? cc.tile.people(people.people.length, people.teams.length) : cc.doorHints.people },
@@ -118,7 +119,7 @@ export function Home({ status }: { status: StatusInfo | null }) {
               {platforms.map((p) => (
                 <a key={p.href} href={p.href} className="cc-wide-line">
                   <span className={`cc-dot ${p.s.level}`} aria-hidden="true" />
-                  <span>{p.name}</span>
+                  <bdi>{p.name}</bdi>
                   <span className="sub">{p.s.line}</span>
                 </a>
               ))}

@@ -8,6 +8,7 @@ import { config } from './config.js';
 import { pinGuard, phoneSetup } from './phone.js';
 import { startScheduler } from './notify.js';
 import { startHealthWatch } from './health.js';
+import { startPlatformWatch } from './platforms.js';
 import { startTeamReminders } from './team-reminders.js';
 import { registerTeamReplies } from './team-replies.js';
 import { feedRoutes } from './feed.js';
@@ -90,6 +91,7 @@ if (config.production) {
 
 // The briefing notification is written from freshly read calendars, Asana and mail.
 startHealthWatch();
+startPlatformWatch();
 // The user's teams: reminders to them, and their answers read.
 registerTeamReplies();
 startTeamReminders();

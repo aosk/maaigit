@@ -1,13 +1,14 @@
-import type { JusticeView, MonitorResult } from '../../../../shared/types';
+import type { JusticeView, MonitorResult, PlatformView } from '../../../../shared/types';
 import type { Strings } from '../../../i18n';
 import { readSite } from '../../../monitorSite';
 
 /** What a platform's card says before it is opened: its state in a word and a colour, one line, and its main numbers. No React here. */
 
+/** The two built in; an added platform is named by its own id. */
 export type PlatformId = 'site' | 'justice';
 
 export interface Summary {
-  id: PlatformId;
+  id: string;
   /** off: not set up, closed on purpose, or not read yet. */
   level: 'ok' | 'warn' | 'bad' | 'off';
   state: string;
@@ -58,4 +59,34 @@ export function justiceSummary(view: JusticeView | null | undefined, pf: Strings
   const trouble = !(view.channel.botOnline || view.channel.twilio) || !view.ask.ready || Boolean(view.ask.provider?.problem);
   const state = trouble ? pf.needsLook : pf.open;
   return { id: 'justice', level: trouble ? 'warn' : 'ok', state, line: `${state} · ${pf.justiceLine(allowed)}`, nums };
+}
+
+/** Whole minutes from then to now, never negative. */
+export const minutesSince = (iso: string, now: number): number => Math.max(0, Math.round((now - Date.parse(iso)) / 60_000));
+
+/** What the last day's checks add up to: the share that answered, and the average and slowest answer. */
+export function dayStats(checks: PlatformView['checks']): { count: number; uptime?: number; average?: number; slowest?: number } {
+  const times = checks.map((c) => c.ms).filter((ms): ms is number => ms !== null);
+  if (!checks.length) return { count: 0 };
+  return {
+    count: checks.length,
+    uptime: Math.round((times.length / checks.length) * 1000) / 10,
+    average: times.length ? Math.round(times.reduce((a, b) => a + b, 0) / times.length) : undefined,
+    slowest: times.length ? Math.max(...times) : undefined,
+  };
+}
+
+/** A platform the user added: green while it answers, red once it does not, grey before its first check. */
+export function addedSummary(p: PlatformView, pf: Strings['pf'], now = Date.now()): Summary {
+  const stats = dayStats(p.checks);
+  const nums = [
+    ...(p.ms !== undefined ? [{ value: count(p.ms), label: pf.a.msNow }] : []),
+    ...(stats.uptime !== undefined ? [{ value: `${stats.uptime}%`, label: pf.a.uptime }] : []),
+  ];
+  if (p.state === 'unknown') return { id: p.id, level: 'off', state: pf.a.notYet, line: pf.a.notYet, nums: [] };
+  if (p.state === 'down') {
+    const line = p.downSince ? pf.a.downFor(pf.a.minutes(minutesSince(p.downSince, now))) : pf.down;
+    return { id: p.id, level: 'bad', state: pf.down, line, nums: stats.uptime !== undefined ? [{ value: `${stats.uptime}%`, label: pf.a.uptime }] : [] };
+  }
+  return { id: p.id, level: 'ok', state: pf.up, line: p.ms !== undefined ? pf.a.line(count(p.ms)) : pf.up, nums };
 }

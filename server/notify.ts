@@ -290,6 +290,11 @@ export async function alertBudget(key: string, text: (lang: Lang) => Text): Prom
   await deliver({ key, kind: 'health', text }, '/#/admin/usage');
 }
 
+/** A platform the user follows stopped answering, or answers again (its own switch decides): opens its page in «منصاتي». */
+export async function alertAddedPlatform(key: string, platformId: string, text: (lang: Lang) => Text): Promise<void> {
+  await deliver({ key, kind: 'health', text }, `/#/settings/platforms/${platformId}`);
+}
+
 /** The justice platform could not send a sign-in code: always told; opens «منصاتي» → the justice platform. */
 export async function alertPlatform(key: string, text: (lang: Lang) => Text): Promise<void> {
   await deliver({ key, kind: 'health', text }, '/#/settings/platforms/justice');

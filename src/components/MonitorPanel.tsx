@@ -8,8 +8,8 @@ import { useSettings } from '../settings';
 
 const DAYS = [1, 7, 30, 90];
 
-/** The monitoring numbers of the user's other site: read through MAAI's server, drawn as tiles and tables. */
-export function MonitorPanel({ configured }: { configured: boolean }) {
+/** The monitoring numbers of a site of the user's (their first one, unless `ask` reads another): read through MAAI's server, drawn as tiles and tables. */
+export function MonitorPanel({ configured, ask = api.monitoring }: { configured: boolean; ask?: (days: number, fresh?: boolean) => Promise<MonitorResult> }) {
   const { t, settings } = useSettings();
   const [days, setDays] = useState(30);
   const [result, setResult] = useState<MonitorResult | null>(null);
@@ -17,8 +17,8 @@ export function MonitorPanel({ configured }: { configured: boolean }) {
 
   const load = useCallback((span: number, fresh = false) => {
     setBusy(true);
-    api.monitoring(span, fresh).then(setResult, () => setResult({ ok: false, why: 'unreachable' })).finally(() => setBusy(false));
-  }, []);
+    ask(span, fresh).then(setResult, () => setResult({ ok: false, why: 'unreachable' })).finally(() => setBusy(false));
+  }, [ask]);
   useEffect(() => {
     if (configured) load(days);
   }, [configured, days, load]);
