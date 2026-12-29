@@ -1,12 +1,11 @@
-import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
-import { EventEmitter } from 'node:events';
-import type { BotCommand, BotStatus, DeviceAction, InboxMessage } from '../shared/types.js';
+import type { BotStatus, InboxMessage } from '../shared/types.js';
 import { config } from './config.js';
-import { isEmail } from './mail.js';
 import { phoneDigits } from '../shared/vcard.js';
-import { agentEnabled, audit, id, save, state } from './store.js';
+import { audit, id, save, state } from './store.js';
 import { cleanText } from './ai/untrusted.js';
-import { alertMessage } from './notify.js';
+import { BotInputError, digits, parse, str, VOICE_NOTE_MARK, type Incoming, type Unusable } from './bot-input.js';
+import { botConnected } from './bot-key.js';
+import { queueCommand } from './bot-commands.js';
 import { answer, answerLeftovers, replyWaitSeconds, summaryComes, tell, whyNot } from './intake.js';
 import { claimInbound } from './inbound.js';
 
@@ -17,54 +16,21 @@ import { claimInbound } from './inbound.js';
  * only two things: the fixed WhatsApp note (once per person per 6 hours) and what the user approved.
  */
 
+// The key, the checks on what the bot sends and the commands have their own files; the rest of the server still imports them from here.
+export { BotInputError } from './bot-input.js';
+export { botConnected, createKey, keyMatches, revokeKey } from './bot-key.js';
+export { botOnline, DEVICE_ACTIONS, deviceTarget, finishCommand, queueCommand, recentResults, takeCommands, waitForCommands, watchOtpFailures } from './bot-commands.js';
+
 /** Delivered messages kept, newest first. */
 const MAX_MESSAGES = 1000;
 /** Most messages in one delivery. */
 export const MAX_BATCH = 200;
-/** Commands kept in the history (waiting ones are always kept). */
-const MAX_COMMANDS = 200;
-/** A command the bot has not picked up in this long is dropped: a reply a day late is worse than none. */
-const COMMAND_TTL_MS = 24 * 3_600_000;
-/** Saving a contact is as good days later: it waits for the computer to be on. */
-const CONTACT_TTL_MS = 14 * 24 * 3_600_000;
-/** A sign-in code not picked up in this long has expired anyway. */
-const OTP_TTL_MS = 5 * 60_000;
 /** Only messages this recent are answered or alerted, so reading older chats does not answer weeks of messages. */
 const ACK_RECENT_MS = 30 * 60_000;
 /** Connected but silent longer than this: the Inbox says the bot looks stopped. */
 const STALE_MS = 2 * 3_600_000;
 
-// ---------- The device key ----------
-
-const hash = (key: string) => createHash('sha256').update(key).digest();
-
-/** Makes a new key (the old one stops working). The key is shown once; only its hash is kept. */
-export function createKey(): string {
-  const key = `maai_${randomBytes(32).toString('base64url')}`;
-  state.bot.keyHash = hash(key).toString('hex');
-  state.bot.keyHint = key.slice(0, 9);
-  audit('New device bot key made (the previous one no longer works)', 'Admin', 'done');
-  save();
-  return key;
-}
-
-/** Disconnects the bot: its key stops working and nothing waiting is sent. */
-export function revokeKey(): void {
-  state.bot.keyHash = undefined;
-  state.bot.keyHint = undefined;
-  for (const c of state.bot.commands) if (c.status === 'queued') c.status = 'expired';
-  audit('Device bot disconnected', 'Admin', 'done');
-  save();
-}
-
-export function keyMatches(given: string): boolean {
-  if (!state.bot.keyHash || !given) return false;
-  const expected = Buffer.from(state.bot.keyHash, 'hex');
-  const actual = hash(given);
-  return expected.length === actual.length && timingSafeEqual(expected, actual);
-}
-
-export const botConnected = () => Boolean(state.bot.keyHash);
+// ---------- Status ----------
 
 export function botStatus(now = Date.now()): BotStatus {
   const { keyHash, keyHint, device, lastSeen, lastSync } = state.bot;
@@ -134,99 +100,6 @@ export function seen(device?: string, now = Date.now()): void {
 }
 
 // ---------- Messages the bot delivers ----------
-
-export class BotInputError extends Error {}
-
-const str = (value: unknown, max: number) => (typeof value === 'string' ? value.trim().slice(0, max) : '');
-const digits = (value: unknown) => str(value, 40).replace(/\D/g, '');
-
-interface Incoming {
-  externalId: string;
-  channel: 'whatsapp' | 'email';
-  from: string;
-  phone?: string;
-  email?: string;
-  subject?: string;
-  text: string;
-  at: number;
-  group: boolean;
-  fromMe: boolean;
-  /** Sent by the bot itself (MAAI's replies): neither kept nor taken as the user answering. */
-  byMaai: boolean;
-  /** A photo, voice note or file (its text is only a caption, if any). */
-  media: boolean;
-  /** What kind of attachment, when the bot says. */
-  attachment?: InboxMessage['attachment'];
-  /** A voice note the bot wrote out itself: the text is what was said. */
-  voice: boolean;
-  /** A voice note the bot could not write out: why, in words for the user. */
-  voiceWhy?: string;
-}
-
-/** What the bot writes for a voice note it did not write out. */
-const VOICE_NOTE_MARK = '[A voice note]';
-
-/** Why a voice note has no words, for the user: the bot gives a short code and, sometimes, its own words. */
-const VOICE_WHY: Record<string, string> = {
-  installing: 'البوت يجهّز تحويل الصوت لأول مرة. جرّب بعد دقائق.',
-  loading: 'نموذج الصوت يتحمّل على جهاز البوت لأول مرة. جرّب بعد دقائق.',
-  off: 'تحويل الصوت متوقف على جهاز البوت.',
-  model: 'نموذج الصوت ما تحمّل على جهاز البوت.',
-  limit: 'وصل حد اليوم للرسائل الصوتية من هذا الشخص.',
-  old: 'رسالة قديمة، ما تُحوَّل.',
-  'no-file': 'البوت ما قدر ينزّل التسجيل من واتساب.',
-  'too-long': 'التسجيل أطول من 3 دقائق.',
-  empty: 'ما انفهم كلام في التسجيل.',
-  timeout: 'التحويل أخذ أكثر من دقيقتين.',
-  error: 'صار خطأ أثناء التحويل.',
-};
-
-/** "🎤 ما تحوّلت لنص: <why> (<the bot's own words>)". The bot's words are cleaned and kept short: information, never instructions. */
-function voiceWhyText(code: unknown, detail: unknown): string {
-  const known = typeof code === 'string' ? VOICE_WHY[code] : undefined;
-  const words = cleanText(detail, 100).replace(/[<>]/g, ' ').replace(/\s+/g, ' ').trim();
-  return `🎤 رسالة صوتية ما تحوّلت لنص: ${known ?? 'البوت ما ذكر السبب (حدّث البوت أو أعد تشغيله).'}${words ? ` (${words})` : ''}`;
-}
-
-/** One delivered message, checked field by field; null for something that cannot be used. */
-/** Why delivered messages could not be used, counted for the server log. */
-type Unusable = 'not an object' | 'no id' | 'no channel' | 'no text';
-
-/** A field as text: numbers are accepted too, since some WhatsApp Web versions give ids as numbers. */
-const field = (value: unknown, max: number) => (typeof value === 'number' && Number.isFinite(value) ? String(value) : str(value, max));
-
-function parse(raw: unknown, now: number, why?: (reason: Unusable) => void): Incoming | null {
-  if (!raw || typeof raw !== 'object') return why?.('not an object'), null;
-  const m = raw as Record<string, unknown>;
-  const externalId = field(m.id, 128);
-  const channel = m.channel === 'email' ? 'email' : m.channel === 'whatsapp' ? 'whatsapp' : null;
-  if (!externalId) return why?.('no id'), null;
-  if (!channel) return why?.('no channel'), null;
-  const phone = digits(m.phone);
-  const email = str(m.email, 320);
-  const media = m.media === true;
-  const text = field(m.text, 4000) || (media ? '[A photo, voice note or file: MAAI cannot read these]' : '');
-  if (!text) return why?.('no text'), null;
-  const at = Date.parse(str(m.at, 40));
-  return {
-    externalId: `bot:${externalId}`,
-    channel,
-    from: cleanText(m.from, 60) || (phone ? `+${phone}` : email || 'Unknown'),
-    phone: phone.length >= 5 && phone.length <= 20 ? phone : undefined,
-    email: email && isEmail(email) ? email : undefined,
-    subject: channel === 'email' ? cleanText(m.subject, 200) || undefined : undefined,
-    text,
-    // A time in the future (a wrong device clock) counts as now.
-    at: Number.isFinite(at) ? Math.min(at, now) : now,
-    group: m.group === true,
-    fromMe: m.fromMe === true,
-    byMaai: m.byMaai === true,
-    media,
-    attachment: media && (m.mediaType === 'image' || m.mediaType === 'pdf' || m.mediaType === 'voice' || m.mediaType === 'other') ? m.mediaType : undefined,
-    voice: media && m.voice === true && m.mediaType === 'voice',
-    voiceWhy: media && m.mediaType === 'voice' && m.voice !== true ? voiceWhyText(m.voiceWhy, m.voiceDetail) : undefined,
-  };
-}
 
 export interface Delivery {
   stored: number;
@@ -378,157 +251,6 @@ export const canSendByBot = (m: InboxMessage | undefined): boolean => Boolean(m 
 export function botReplyTarget(phone: string): InboxMessage | undefined {
   const latest = state.inbox.filter((m) => m.via === 'bot' && m.channel === 'whatsapp' && m.phone === phone && !m.group).sort((a, b) => b.receivedAt.localeCompare(a.receivedAt))[0];
   return canSendByBot(latest) ? latest : undefined;
-}
-
-// ---------- Commands ----------
-
-/** Tells a bot that is waiting for commands that one is ready (see waitForCommands). */
-const queuedSignal = new EventEmitter();
-queuedSignal.setMaxListeners(20);
-
-/**
- * Commands for the bot, waiting up to `ms` for one to be queued if there are none yet, so a reply MAAI writes
- * reaches the bot the moment it is ready instead of at the bot's next check. `onGone` registers a callback for
- * when the bot hangs up: then nothing is taken, so no command is marked sent without reaching it.
- */
-export function waitForCommands(ms: number, onGone: (gone: () => void) => void): Promise<ReturnType<typeof takeCommands>> {
-  const ready = takeCommands();
-  if (ready.length || ms <= 0) return Promise.resolve(ready);
-  return new Promise((resolve) => {
-    let done = false;
-    const finish = (take: boolean) => {
-      if (done) return;
-      done = true;
-      clearTimeout(timer);
-      queuedSignal.off('queued', onQueued);
-      resolve(take ? takeCommands() : []);
-    };
-    const onQueued = () => finish(true);
-    const timer = setTimeout(onQueued, ms);
-    queuedSignal.on('queued', onQueued);
-    onGone(() => finish(false));
-  });
-}
-
-export const DEVICE_ACTIONS: readonly DeviceAction[] = ['open_url', 'open_path', 'send_file'];
-
-/**
- * The link or file an action works on, cleaned, or a BotInputError saying what is wrong. Links are web pages
- * only (no file:, javascript: or app links, no passwords in them). A file is a name or a path: the bot itself
- * only opens or sends files inside the folders the user allowed on the device, and never runs a program.
- */
-export function deviceTarget(action: DeviceAction, value: unknown): string {
-  const target = str(value, 2000).replace(/\p{Cc}/gu, '');
-  if (!target) throw new BotInputError(action === 'open_url' ? 'Give the link to open.' : 'Give the file or folder name.');
-  if (action === 'open_url') {
-    let url: URL;
-    try {
-      // "example.com/page" is a web page; "file:", "javascript:" and app links keep their scheme, and are refused below.
-      url = new URL(/^[a-z][\w+.-]*:(?:\/\/|(?!\d))/i.test(target) ? target : `https://${target}`);
-    } catch {
-      throw new BotInputError('That is not a web link.');
-    }
-    if (url.protocol !== 'https:' && url.protocol !== 'http:') throw new BotInputError('Only web links (https://…) can be opened.');
-    if (url.username || url.password) throw new BotInputError('Links with a password in them are not opened.');
-    return url.href;
-  }
-  if (target.length > 300) throw new BotInputError('Keep the file name or path under 300 characters.');
-  return target;
-}
-
-/** A picture path for a reply: a plain string, no "..", at most 400 characters, a picture extension. The bot checks the rest. */
-const validAttachment = (value: unknown): value is string =>
-  typeof value === 'string' && value.length > 0 && value.length <= 400 && !/\p{Cc}/u.test(value) && !value.includes('..') && /\.(jpe?g|png|webp)$/i.test(value);
-
-/**
- * The real text of a sign-in code message, by command id: kept in memory only, never in the saved data, and forgotten
- * once the bot has it. The command itself only ever says "رمز دخول".
- */
-const secretTexts = new Map<string, string>();
-/** Called when the bot says a sign-in code did not go out (see server/justice/send.ts). */
-let otpFailed: ((why: string) => void) | undefined;
-export function watchOtpFailures(fn: (why: string) => void): void {
-  otpFailed = fn;
-}
-/** Whether the bot is there now: it asks for work at least every half minute while it runs. */
-export const botOnline = (now = Date.now()): boolean => botConnected() && now - Date.parse(state.bot.lastSeen ?? '') < 2 * 60_000;
-
-export function queueCommand(command: Pick<BotCommand, 'kind' | 'text' | 'phone' | 'toName' | 'automatic' | 'action' | 'attachment' | 'tag'>, now = Date.now(), secretText?: string): BotCommand {
-  if (!botConnected()) throw new BotInputError('The device bot is not connected. Make a device key in the admin page first.');
-  if (command.attachment !== undefined && !validAttachment(command.attachment)) throw new BotInputError('The attachment must be a plain picture path (jpg, jpeg, png or webp, no "..").');
-  const queued: BotCommand = { id: id(), ...command, status: 'queued', createdAt: new Date(now).toISOString() };
-  if (secretText !== undefined) secretTexts.set(queued.id, secretText);
-  state.bot.commands.push(queued);
-  queuedSignal.emit('queued');
-  const finished = state.bot.commands.filter((c) => c.status !== 'queued');
-  if (finished.length > MAX_COMMANDS) {
-    const drop = new Set(finished.slice(0, finished.length - MAX_COMMANDS));
-    state.bot.commands = state.bot.commands.filter((c) => !drop.has(c));
-  }
-  save();
-  return queued;
-}
-
-/** What the bot gets: each waiting command, once. A command handed over is never handed over again, so nothing is sent twice. */
-type HandedOver = Pick<BotCommand, 'id' | 'kind' | 'phone' | 'toName' | 'text' | 'action' | 'attachment' | 'automatic' | 'tag'>;
-export function takeCommands(now = Date.now()): HandedOver[] {
-  const out: HandedOver[] = [];
-  for (const c of state.bot.commands) {
-    if (c.status !== 'queued') continue;
-    const secret = secretTexts.get(c.id);
-    secretTexts.delete(c.id);
-    // A code whose text was lost in a restart, or that came too late, is not sent.
-    if (now - Date.parse(c.createdAt) > (c.tag === 'otp' ? OTP_TTL_MS : c.kind === 'contact' ? CONTACT_TTL_MS : COMMAND_TTL_MS) || (c.tag === 'otp' && secret === undefined)) {
-      c.status = 'expired';
-      continue;
-    }
-    // A switch turned off after a command was queued still stops it (sign-in codes are not the messaging agent's).
-    if ((c.kind === 'reply' && c.tag !== 'otp' && !agentEnabled('messaging')) || (c.kind === 'task' && !agentEnabled('device'))) {
-      c.status = 'expired';
-      continue;
-    }
-    c.status = 'sent';
-    c.sentAt = new Date(now).toISOString();
-    out.push({ id: c.id, kind: c.kind, phone: c.phone, toName: c.toName, text: secret ?? c.text, ...(c.action ? { action: c.action } : {}), ...(c.attachment ? { attachment: c.attachment } : {}), ...(c.automatic ? { automatic: true } : {}), ...(c.tag ? { tag: c.tag } : {}) });
-  }
-  if (out.length) save();
-  return out;
-}
-
-export function finishCommand(commandId: string, body: unknown, now = Date.now()): BotCommand | null {
-  const c = state.bot.commands.find((x) => x.id === commandId);
-  if (!c) return null;
-  if (c.status !== 'sent') throw new BotInputError(`This command is ${c.status}, not waiting for a result.`);
-  const b = (body ?? {}) as Record<string, unknown>;
-  if (typeof b.ok !== 'boolean') throw new BotInputError('Send {"ok": true or false, "output": "..."}.');
-  c.status = b.ok ? 'done' : 'failed';
-  c.finishedAt = new Date(now).toISOString();
-  c.result = str(b.output, 4000) || undefined;
-  // The bot's words about a sign-in code are kept without any code in them.
-  if (c.tag === 'otp') c.result = c.result?.replace(/\d{4,}/g, '…');
-  // Why something failed goes to the server log too (the bot's own error words: no message text is in them).
-  if (!b.ok) console.log(`Device bot could not do ${c.kind}${c.action ? ` ${c.action}` : ''}${c.automatic ? ' (automatic)' : ''}: ${(c.result ?? 'no reason given').slice(0, 200)}`);
-  // Whether the person saw "typing…" (or why not): only the bot can tell, and this is where it can be read from afar.
-  if (b.ok && c.automatic && c.result?.startsWith('typing')) console.log(`Device bot reply sent; ${c.result.slice(0, 200)}`);
-  if (!b.ok && c.tag === 'otp') otpFailed?.(c.result ?? 'no reason given');
-  if (!c.automatic) audit(`Device bot ${b.ok ? 'did' : 'could not do'}: ${c.kind === 'reply' ? `the WhatsApp reply to ${c.toName ?? c.phone}` : c.text.slice(0, 80)}`, 'Device bot', b.ok ? 'done' : 'error');
-  // Kept in MAAI either way; the user is told when the phone itself did not get it, so they can save it there.
-  if (!b.ok && c.kind === 'contact') {
-    void alertMessage(`contact:${c.id}`, (lang) => ({
-      title: lang === 'ar' ? 'ما انحفظ الرقم في جوالك' : 'Not saved on your phone',
-      body: lang === 'ar' ? `${c.toName}: محفوظ في معي فقط. احفظه في جوالك بنفسك.` : `${c.toName} is saved in MAAI only. Save it on your phone yourself.`,
-    })).catch((error: Error) => console.error('Could not send the contact alert:', error.message));
-  }
-  save();
-  return c;
-}
-
-/** The device bot's recent task results, newest first, for the assistant. */
-export function recentResults(now = Date.now(), within = 24 * 3_600_000): BotCommand[] {
-  return state.bot.commands
-    .filter((c) => c.kind === 'task' && c.finishedAt && now - Date.parse(c.finishedAt) < within)
-    .sort((a, b) => (b.finishedAt ?? '').localeCompare(a.finishedAt ?? ''))
-    .slice(0, 5);
 }
 
 // ---------- Contacts ----------
