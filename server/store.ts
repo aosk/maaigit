@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { RETENTION } from './retention.js';
 import { writePrivate } from './secure-fs.js';
 import { failed, ok } from './signals.js';
@@ -399,16 +399,43 @@ function tidy() {
   for (const c of state.conversations) if (c.turns.length > RETENTION.chatTurns) c.turns = c.turns.slice(-RETENTION.chatTurns);
 }
 
-/** Writes any change not yet written, now (used when the server is told to stop). A failed write is tried again, not fatal. */
+/** What this process last wrote to the data file: a hash of the text (not the text, which can be large), and how the file looked just after. */
+let written: { hash: string; mark: string } | undefined;
+
+/** The data file's size and time of last change; empty when it is not there or cannot be looked at. */
+function fileMark(): string {
+  try {
+    const found = fs.statSync(DATA_FILE);
+    return `${found.size}:${found.mtimeMs}`;
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * Writes any change not yet written, now (used when the server is told to stop). A failed write is tried again, not fatal.
+ * When the text is the very one this process last wrote, and the file is still as that write left it, the disk is left alone:
+ * a save that changed nothing costs no write. The first save after a start always writes.
+ */
 export function flushSave() {
   if (!saveTimer) return;
   clearTimeout(saveTimer);
   saveTimer = undefined;
   try {
     tidy();
-    writePrivate(DATA_FILE, JSON.stringify(state, null, 2));
+    const text = JSON.stringify(state, null, 2);
+    const hash = createHash('sha256').update(text).digest('hex');
+    // A file removed or changed from outside no longer has the mark, and is written again as before.
+    const unchanged = written !== undefined && written.hash === hash && written.mark !== '' && written.mark === fileMark();
+    if (!unchanged) {
+      writePrivate(DATA_FILE, text);
+      written = { hash, mark: fileMark() };
+    }
+    // Reported either way: the data is on disk, and the health check shows when that was last so.
     ok('storage');
   } catch (error) {
+    // Nothing counts as written after a failure: the next try writes, whatever the text is by then.
+    written = undefined;
     failed('storage', error);
     // A full disk or a brief I/O error must not take the server down or lose what is in memory: log it and try again soon.
     console.error(`MAAI could not save its data (${(error as Error).message}). Trying again in 30 seconds.`);

@@ -335,6 +335,152 @@ describe('the saved file keeps its shape', () => {
   });
 });
 
+describe('writing only what changed', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  /** How many times the data file itself was replaced on disk: every write ends in one move onto it. */
+  const countWrites = (file: string) => {
+    const moves = vi.spyOn(fs, 'renameSync');
+    return () => moves.mock.calls.filter(([, to]) => to === file).length;
+  };
+  /** Makes the next writes fail (a folder sits where the draft file goes); call the result to let them through again. */
+  const blockWrites = (file: string) => {
+    const blocker = `${file}.${process.pid}.tmp`;
+    fs.mkdirSync(blocker, { recursive: true });
+    return () => fs.rmSync(blocker, { recursive: true });
+  };
+
+  it('writes once when two saves follow each other with no change, and again once something changed', async () => {
+    const dir = freshDir();
+    const file = path.join(dir, 'store.json');
+    const { state, save, flushSave } = await loadStore(file);
+    const writes = countWrites(file);
+    save();
+    flushSave();
+    expect(writes()).toBe(1);
+    save();
+    flushSave();
+    expect(writes()).toBe(1);
+    state.drafts = 7;
+    save();
+    flushSave();
+    expect(writes()).toBe(2);
+    expect(JSON.parse(fs.readFileSync(file, 'utf8')).drafts).toBe(7);
+    // Back to what an earlier write held, but not the last one: that is a change too.
+    state.drafts = 0;
+    save();
+    flushSave();
+    expect(writes()).toBe(3);
+    expect(JSON.parse(fs.readFileSync(file, 'utf8')).drafts).toBe(0);
+  });
+
+  it('always writes the first save after a start, even when the file already says the same', async () => {
+    vi.stubEnv('TZ', 'Asia/Riyadh');
+    const dir = freshDir();
+    const file = path.join(dir, 'store.json');
+    const text = JSON.stringify(savedFile(), null, 2);
+    fs.writeFileSync(file, text);
+    const { save, flushSave } = await loadStore(file);
+    const writes = countWrites(file);
+    save();
+    flushSave();
+    expect(writes()).toBe(1);
+    expect(fs.readFileSync(file, 'utf8')).toBe(text); // the very same text, written all the same
+  });
+
+  it('still reports a good save when there was nothing to write, so the health check stays up to date', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-03-02T08:00:00Z'));
+    const dir = freshDir();
+    const file = path.join(dir, 'store.json');
+    const { save, flushSave } = await loadStore(file);
+    const { signal } = await import('./signals');
+    const writes = countWrites(file);
+    save();
+    flushSave();
+    expect(signal('storage').lastOk).toBe('2026-03-02T08:00:00.000Z');
+    vi.setSystemTime(new Date('2026-03-02T08:05:00Z'));
+    save();
+    flushSave();
+    expect(writes()).toBe(1);
+    expect(signal('storage').lastOk).toBe('2026-03-02T08:05:00.000Z');
+  });
+
+  it('does not count a failed write as written: it is tried again and then written', async () => {
+    vi.useFakeTimers();
+    const dir = freshDir();
+    const file = path.join(dir, 'store.json');
+    const { state, save, flushSave } = await loadStore(file);
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const writes = countWrites(file);
+    save();
+    flushSave();
+    expect(writes()).toBe(1);
+    state.drafts = 11;
+    const unblock = blockWrites(file);
+    save();
+    flushSave(); // fails
+    expect(errors).toHaveBeenCalledTimes(1);
+    expect(writes()).toBe(1);
+    expect(JSON.parse(fs.readFileSync(file, 'utf8')).drafts).toBe(0); // the old file is whole
+    await vi.advanceTimersByTimeAsync(31_000); // the retry fails too, and is not mistaken for "nothing changed"
+    expect(errors).toHaveBeenCalledTimes(2);
+    expect(writes()).toBe(1);
+    unblock();
+    await vi.advanceTimersByTimeAsync(31_000);
+    expect(writes()).toBe(2);
+    expect(JSON.parse(fs.readFileSync(file, 'utf8')).drafts).toBe(11);
+    // From here it is an ordinary written file again: no change, no write.
+    save();
+    flushSave();
+    expect(writes()).toBe(2);
+  });
+
+  it('writes after a failure even when the data is back to what the file holds, so a failing disk is not reported as well', async () => {
+    vi.useFakeTimers();
+    const dir = freshDir();
+    const file = path.join(dir, 'store.json');
+    const { state, save, flushSave } = await loadStore(file);
+    const { failing, signal } = await import('./signals');
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const writes = countWrites(file);
+    save();
+    flushSave();
+    state.drafts = 5;
+    const unblock = blockWrites(file);
+    save();
+    flushSave(); // fails
+    state.drafts = 0; // as in the file
+    await vi.advanceTimersByTimeAsync(31_000); // must try the disk, and fails again
+    expect(writes()).toBe(1);
+    expect(failing(signal('storage'))).toBe(true);
+    unblock();
+    await vi.advanceTimersByTimeAsync(31_000);
+    expect(writes()).toBe(2);
+    expect(failing(signal('storage'))).toBe(false);
+  });
+
+  it('puts the file back when it was removed or changed from outside, even with nothing new to save', async () => {
+    const dir = freshDir();
+    const file = path.join(dir, 'store.json');
+    const { save, flushSave } = await loadStore(file);
+    const writes = countWrites(file);
+    save();
+    flushSave();
+    const text = fs.readFileSync(file, 'utf8');
+    fs.rmSync(file);
+    save();
+    flushSave();
+    expect(writes()).toBe(2);
+    expect(fs.readFileSync(file, 'utf8')).toBe(text);
+    fs.writeFileSync(file, '{}');
+    save();
+    flushSave();
+    expect(writes()).toBe(3);
+    expect(fs.readFileSync(file, 'utf8')).toBe(text);
+  });
+});
+
 describe('B-16: copies kept beside the store', () => {
   it('makes the last good copy and damaged copies owner-only, and deletes damaged ones older than 30 days', async () => {
     const dir = freshDir();
