@@ -1,19 +1,16 @@
 import { useCallback, useEffect, useState } from 'react';
-import type { AdminOverview, AgentSetting, ApiKeyView, CloudUsage as Cloud, HealthReport, RenderUsage as Render } from '../../shared/types';
+import type { AdminOverview, AgentSetting, CloudUsage as Cloud, HealthReport, RenderUsage as Render } from '../../shared/types';
 import { api } from '../api';
 import { useSettings } from '../settings';
 import { Back, Moon, Refresh } from '../components/Icons';
-import { Keys, keysDue } from './Keys';
 import { Overview, markSeen } from './Overview';
 import { RenderUsage } from './RenderUsage';
 import { TokenUsage } from './TokenUsage';
 import { WhatsAppBudget } from './WhatsAppBudget';
 import { CloudUsage } from './CloudUsage';
-import { DeviceBot } from './DeviceBot';
 import { attentionCount, Health } from './Health';
 import { Badge } from './Badge';
 import { when } from './format';
-import { SnbBot } from './SnbBot';
 import { SECTIONS, backTo, readSection } from './sections';
 import { Logo } from '../components/Logo';
 
@@ -61,13 +58,6 @@ export function Admin() {
     api.adminRender(refresh).then((r) => { setRender(r); setRenderError(''); }).catch((e: Error) => setRenderError(e.message)).finally(() => setRenderBusy(false));
   }, []);
   const [cloud, setCloud] = useState<Cloud | null>(null);
-  // The keys are read on every visit: the menu's badge counts the ones to renew.
-  const [keyList, setKeyList] = useState<ApiKeyView[] | null>(null);
-  useEffect(() => {
-    // Keep the last known list on a transient error instead of wiping it to empty, which would hide keys that are due
-    // to renew (the menu badge counts them) and tell the user there are none.
-    api.adminKeys().then(setKeyList).catch(() => {});
-  }, [section]);
   useEffect(() => {
     if (section !== '' && section !== 'usage') return;
     const read = () => api.adminRender().then((r) => { setRender(r); setRenderError(''); }).catch((e: Error) => setRenderError(e.message));
@@ -116,8 +106,7 @@ export function Admin() {
   const outcomes = [...new Set(allAudit.map((a) => a.outcome))];
   const audit = allAudit.filter((a) => (!outcome || a.outcome === outcome) && (!query || `${a.event} ${a.who}`.toLowerCase().includes(query.toLowerCase())));
   const needs = attentionCount(health);
-  const botIssues = health ? health.checks.filter((c) => (c.id === 'bot' || c.id === 'snb-bot') && (c.status === 'fail' || c.status === 'warn')).length : 0;
-  const badge: Record<string, number> = { '': needs, bots: botIssues, audit: keysDue(keyList) };
+  const badge: Record<string, number> = { '': needs };
   const metrics = data
     ? [
         { label: 'Requests', value: data.counts.chats, note: `${data.counts.drafts} reply drafts` },
@@ -191,8 +180,6 @@ export function Admin() {
         {section === 'usage' && data && <TokenUsage rows={data.usageLog} timeZone={data.status.location.timezone} allTime={data.usage} />}
         {section === 'usage' && data && <CloudUsage maaiThirtyDayTokens={data.usageLog.reduce((a, r) => a + r.input + r.cached + r.output, 0)} />}
 
-        {section === 'bots' && <DeviceBot />}
-        {section === 'bots' && data?.status.trading && <SnbBot s={data.status.trading} />}
 
 
         {section === 'agents' && <section id="agents" aria-label="Agents" className="admin-card">
@@ -231,7 +218,6 @@ export function Admin() {
           </section>
         )}
 
-        {section === 'audit' && <Keys list={keyList} onChange={setKeyList} />}
         {section === 'audit' && <section id="audit" aria-label="Audit log" className="admin-card">
           <div className="between wrap">
             <h2 className="h2" style={{ fontSize: 18 }}>Safety &amp; audit</h2>

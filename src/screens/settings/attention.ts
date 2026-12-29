@@ -14,7 +14,7 @@ export interface Need {
 
 /** Where a failing part is put right. */
 const fixHref = (id: string): string =>
-  id === 'news' ? '#/news' : id === 'platform-ai' ? '#/settings/platforms/justice' : id.startsWith('stocksmart') || id === 'snb-bot' ? '#/stocks' : id === 'push' ? '#/settings/alerts/notifications' : id === 'calendar' || id === 'asana' || id === 'gmail' || id === 'storage' ? '#/settings/links/connections' : id === 'replies' ? '#/settings/whatsapp/whatsapp' : '#/settings/monitor';
+  id === 'news' ? '#/news' : id === 'platform-ai' ? '#/settings/platforms/justice' : id.startsWith('stocksmart') || id === 'snb-bot' ? '#/stocks' : id === 'push' ? '#/settings/alerts/notifications' : id === 'calendar' || id === 'asana' || id === 'gmail' || id === 'storage' ? '#/settings/links/connections' : id === 'replies' ? '#/settings/whatsapp/whatsapp' : id === 'bot' ? '#/settings/whatsapp/bot-status' : id === 'keys' ? '#/settings/links/keys' : '#/settings/monitor';
 
 type Conn = 'on' | 'off' | 'bad';
 

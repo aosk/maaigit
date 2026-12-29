@@ -1,15 +1,14 @@
-import { ChartUp, Chat, Gear, Key, Sun } from '../components/Icons';
+import { ChartUp, Gear, Key, Sun } from '../components/Icons';
 
 /**
- * The admin portal, five sections picked in the side menu (#/admin/<section>). Overview is health first: what needs
+ * The admin portal, four sections picked in the side menu (#/admin/<section>). Overview is health first: what needs
  * you, then every part by area. The menu shows how many things need you, so a glance tells whether to open it.
  */
 export const SECTIONS = [
   { id: '', label: 'Overview', short: 'Overview', icon: Sun },
   { id: 'usage', label: 'Usage & cost', short: 'Usage', icon: ChartUp },
-  { id: 'bots', label: 'Bots', short: 'Bots', icon: Chat },
   { id: 'agents', label: 'Agents', short: 'Agents', icon: Gear },
-  { id: 'audit', label: 'Keys & audit', short: 'Keys', icon: Key },
+  { id: 'audit', label: 'Audit log', short: 'Audit', icon: Key },
 ];
 
 /** The app screen the portal was opened from, to go back to (or «يومك»). */
@@ -22,9 +21,9 @@ export const backTo = () => {
   }
 };
 /** Old addresses, from before the sections were merged. */
-const MOVED: Record<string, string> = { health: '', integrations: '', device: 'bots', cloud: 'usage' };
+const MOVED: Record<string, string> = { health: '', integrations: '', cloud: 'usage' };
 
-/** Which admin section the address points at: #/admin/bots (or an old #/admin/device link). */
+/** Which admin section the address points at: #/admin/usage (or an old #/admin/cloud link). */
 export const readSection = () => {
   const name = window.location.hash.replace(/^#\/?(admin\/?)?/, '');
   if (name in MOVED) return MOVED[name];

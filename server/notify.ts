@@ -300,9 +300,9 @@ export async function alertPlatform(key: string, text: (lang: Lang) => Text): Pr
   await deliver({ key, kind: 'health', text }, '/#/settings/platforms/justice');
 }
 
-/** A key about to expire (or expired): told even with health alerts off, since a key that lapses stops a service. Opens Admin → Keys. */
+/** A key about to expire (or expired): told even with health alerts off, since a key that lapses stops a service. Opens Control → Links → Keys. */
 export async function alertKey(key: string, text: (lang: Lang) => Text): Promise<void> {
-  await deliver({ key, kind: 'health', text }, '/#/admin/audit');
+  await deliver({ key, kind: 'health', text }, '/#/settings/links/keys');
 }
 
 /** StockSmart: a fill, a halt, the broker account not matching, the bot needing the user. Always told; opens StockSmart. */

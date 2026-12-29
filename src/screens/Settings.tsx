@@ -21,6 +21,9 @@ import { useOnRetap } from '../nav';
 import { Home } from './settings/Home';
 import { MonitorDoor } from './settings/MonitorDoor';
 import { People } from './settings/People';
+import { BotSetup } from './settings/bots/BotSetup';
+import { KeysList } from './settings/bots/KeysList';
+import { TradingBot } from './settings/bots/TradingBot';
 import { Platforms, platformAt } from './settings/platforms/Platforms';
 import { hrefOf, inAdmin, itemAt, readDoor } from './settings/doors';
 import { noteRecent } from './settings/recent';
@@ -94,6 +97,8 @@ export function SettingsScreen() {
       <Group id="courier" title={t.groupCourier} hint={t.groupCourierHint} openNow={at.open === 'courier'}>
         <CourierSettings />
       </Group>
+
+      <BotSetup open={at.open} />
         </>
       )}
 
@@ -151,6 +156,10 @@ export function SettingsScreen() {
           )}
         </section>
       </Group>
+
+      <KeysList open={at.open} />
+
+      {status?.trading && <TradingBot s={status.trading} open={at.open} />}
 
       <Group id="calendar" title={t.groupCalendar} openNow={at.open === 'calendar'}>
         <CalendarFeed googleDirect={Boolean(status?.calendar?.write?.working)} />

@@ -37,8 +37,10 @@ describe('control centre: the doors and their search', () => {
     expect(ids('visitors')).toEqual(['site']);
     expect(ids('أضف منصة', ar)[0]).toBe('addPlatform');
     expect(hrefOf(ITEMS.find((i) => i.id === 'addPlatform')!)).toBe('#/settings/platforms/add');
-    expect(ids('رقم الطلب', ar)).toEqual(['botSetup']);
-    expect(ids('رمز الموافقة', ar)).toContain('botSetup');
+    expect(ids('رقم الطلب', ar)).toEqual(['botOrder']);
+    expect(ids('رمز الموافقة', ar)[0]).toBe('botPin');
+    expect(ids('مفتاح البوت', ar)[0]).toBe('botKey');
+    expect(ids('pairing code')).toEqual(['botLink']);
     expect(ids('المفاتيح', ar)[0]).toBe('keys');
     expect(ids('سجل العمليات', ar)[0]).toBe('audit');
     expect(ids('الوكلاء', ar)[0]).toBe('agents');
@@ -74,8 +76,13 @@ describe('control centre: the doors and their search', () => {
       const href = section.id ? `#/admin/${section.id}` : '#/admin';
       expect(DOORS.some((door) => inAdmin(door).some((i) => i.href === href)), href).toBe(true);
     }
-    expect(inAdmin('whatsapp').map((i) => i.id)).toEqual(['botSetup', 'waBudget']);
-    expect(inAdmin('links').map((i) => i.id)).toEqual(['keys', 'tradingBot']);
+    expect(inAdmin('whatsapp').map((i) => i.id)).toEqual(['waBudget']);
+    // The bots and the keys moved in beside the rest: nothing of theirs is left in the admin page.
+    expect(inAdmin('links')).toEqual([]);
+    expect(SECTIONS.some((x) => x.id === 'bots')).toBe(false);
+    const at = (id: string) => hrefOf(ITEMS.find((i) => i.id === id)!);
+    expect(['botSetup', 'botLink', 'botKey', 'botOrder', 'botPin'].map(at)).toEqual(['bot-status', 'bot-link', 'bot-key', 'bot-order', 'bot-pin'].map((g) => `#/settings/whatsapp/${g}`));
+    expect([at('keys'), at('tradingBot')]).toEqual(['#/settings/links/keys', '#/settings/links/trading-bot']);
     expect(inAdmin('alerts').map((i) => i.id)).toEqual(['audit']);
     expect(inAdmin('monitor').map((i) => i.id)).toEqual(['usage', 'agents', 'admin']);
     // The platform page is not one of them any more: it lives in «منصاتي».
@@ -114,8 +121,8 @@ describe('control centre: what needs the user', () => {
   it('lists what fails before what needs a look, each with where to put it right, then the waiting cards', () => {
     const needs = needsOf({ health: report([check('keys', 'warn', { fix: 'Renew it.' }), check('bot', 'fail'), check('calendar', 'warn')]), pending: 2 }, cc);
     expect(needs.map((n) => [n.id, n.level, n.href])).toEqual([
-      ['bot', 'bad', '#/settings/monitor'],
-      ['keys', 'warn', '#/settings/monitor'],
+      ['bot', 'bad', '#/settings/whatsapp/bot-status'],
+      ['keys', 'warn', '#/settings/links/keys'],
       ['calendar', 'warn', '#/settings/links/connections'],
       ['pending', 'warn', '#/assistant'],
     ]);
