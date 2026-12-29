@@ -82,7 +82,7 @@ const XAI_BASE = (process.env.XAI_BASE_URL || 'https://api.x.ai/v1').replace(/\/
 const SYNC_MS = Math.max(5, Number(process.env.SYNC_MINUTES) || 60) * 60_000;
 const DEVICE = 'WhatsApp bot';
 /** Shown in MAAI's server log, so it is clear which copy of the bot is running. */
-const VERSION = '2026-12-29e';
+const VERSION = '2026-12-29f';
 if (!/^https:\/\//.test(BASE) && !/^http:\/\/localhost(:\d+)?\//.test(BASE)) {
   const found = fs.readdirSync(HERE).filter((f) => f.startsWith('.env'));
   const where = !envUsed
@@ -405,6 +405,10 @@ body.locked main { grid-template-columns: minmax(0, 1fr) 300px; grid-template-ar
 .ob.busy .wave path { animation: wave .7s ease-in-out infinite alternate; } .ob.busy .wave path:nth-child(even) { animation-delay: -.35s; } @keyframes wave { to { transform: scaleY(.45); } }
 .ob:not(.awake) .me-orb { opacity: .45; filter: grayscale(1); } .ob:not(.awake) .turn { animation: none; }
 #scene { background: radial-gradient(ellipse at center, rgba(20,51,83,.34), transparent 65%), radial-gradient(ellipse at 85% 22%, rgba(52,38,120,.2), transparent 50%); border-radius: 16px; }
+#sky .glow { opacity: .28; fill: #ffd166; transition: fill 2s; } #sky .orb { opacity: .85; fill: #ffd166; transition: fill 2s; } #sky .star { fill: var(--ink); opacity: 0; transition: opacity 2s; }
+body[data-part=dawn] #sky .glow, body[data-part=dawn] #sky .orb { fill: #ff9e7a; } body[data-part=dusk] #sky .glow, body[data-part=dusk] #sky .orb { fill: #ff8552; }
+body[data-part=night] #sky .glow, body[data-part=night] #sky .orb { fill: #cfd8ff; } body[data-part=night] #sky .star { opacity: .55; animation: twinkle 6s infinite; } @keyframes twinkle { 50% { opacity: .15; } } body[data-part=night] #sky .star:nth-child(odd) { animation-delay: -3s; }
+.say { opacity: 0; transition: opacity .25s; pointer-events: none; } .nd.hot .say { opacity: 1; } .nd .lbl { transition: opacity .25s; } .nd.hot .lbl { opacity: 0; } .say rect { fill: var(--ink); } .say text { font-size: 11px; font-weight: 600; fill: var(--bg); text-anchor: middle; }
 .nd .lbl { font-size: 13px; font-weight: 600; fill: var(--ink); text-anchor: middle; paint-order: stroke; stroke: var(--panel); stroke-width: 4px; stroke-linejoin: round; }
 .cap .body { stroke-width: 1.3; } .cap .ttl { font-size: 14.5px; font-weight: 700; fill: var(--ink); text-anchor: end; } .cap .csub { font-size: 11.5px; fill: var(--soft); text-anchor: end; } .cap .tag { font-size: 11.5px; font-weight: 700; fill: var(--panel); text-anchor: middle; }
 .bridge { fill: none; stroke: var(--line); stroke-width: 2.4; stroke-dasharray: 2 6; } .bridge.flow { stroke: var(--tint); animation: dash 1.2s linear infinite; }
@@ -428,6 +432,9 @@ main[hidden], .view[hidden], [hidden] { display: none !important; }
 .checks { display: grid; gap: 6px; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); }
 .check { display: grid; grid-template-columns: 8px 1fr auto; gap: 2px 10px; align-items: center; padding: 8px 12px; border-radius: 10px; background: var(--panel2); } .check b { font-weight: 600; } .check small { grid-column: 2 / -1; color: var(--soft); direction: ltr; text-align: left; overflow-wrap: anywhere; }
 .stats { display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); } .stat { background: var(--panel2); border-radius: 12px; padding: 10px 12px; min-width: 0; } .stat span { color: var(--soft); font-size: 12px; } .stat b { display: block; font-size: 20px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.set { display: grid; gap: 10px; } .set-row { display: grid; grid-template-columns: minmax(150px, 220px) 1fr; gap: 10px; align-items: center; } .set-row > span:first-child { font-weight: 600; } .set-in { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.set select, .set input { font: inherit; min-height: 38px; padding: 0 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel2); color: var(--ink); } .set input { width: 76px; text-align: center; } .set select:focus-visible { outline: 3px solid var(--mint); outline-offset: 2px; }
+@media (max-width: 640px) { .set-row { grid-template-columns: 1fr; } }
 .acts { display: flex; gap: 8px; flex-wrap: wrap; } .acts a { font-weight: 600; min-height: 38px; padding: 0 14px; border-radius: 10px; background: var(--brand); color: var(--on-tint); text-decoration: none; display: inline-flex; align-items: center; }
 /* Frozen */
 /* The colour of the whole place, seen from across the room: green, yellow or red, with why. */
@@ -503,6 +510,7 @@ body.locked .hide-locked { display: none !important; } body.locked .nd, body.loc
         <filter id="blur-s" x="-200%" y="-200%" width="500%" height="500%"><feGaussianBlur stdDeviation="2.5"/></filter>
         <radialGradient id="coreg"><stop offset="0" style="stop-color:var(--tint);stop-opacity:.95"/><stop offset=".6" style="stop-color:var(--tint);stop-opacity:.25"/><stop offset="1" style="stop-color:var(--tint);stop-opacity:0"/></radialGradient>
       </defs>
+      <g id="sky" aria-hidden="true"><circle class="glow" cx="380" cy="40" r="30" filter="url(#blur)"/><circle class="orb" cx="380" cy="40" r="10"/><circle class="star" cx="60" cy="40" r="1.4"/><circle class="star" cx="118" cy="92" r="1"/><circle class="star" cx="330" cy="30" r="1.2"/><circle class="star" cx="430" cy="74" r="1"/><circle class="star" cx="610" cy="96" r="1.3"/><circle class="star" cx="664" cy="150" r="1"/><circle class="star" cx="40" cy="170" r="1"/></g>
       <path id="bridge" class="bridge" d="M204 270L556 270"/>
       <g id="orbits"></g>
       <g id="hub" transform="translate(380 270)"><rect class="rim" x="-27" y="-27" width="54" height="54" rx="15"/><image href="/logo.svg" x="-22" y="-22" width="44" height="44"/><text y="46" id="hub-st">…</text></g>
@@ -540,6 +548,7 @@ body.locked .hide-locked { display: none !important; } body.locked .nd, body.loc
 <section class="view" id="v-watch" aria-label="المراقبة" hidden></section>
 <section class="view" id="v-admin" aria-label="الإدارة" hidden>
   <div class="card"><h2>البوت على هذا الجهاز</h2><div class="acts" id="admin-acts"></div></div>
+  <div class="card" id="set-card"><h2>إعدادات اللوحة</h2><div class="set" id="set-body"></div></div>
   <div id="admin-body" style="display:grid;gap:12px"></div>
 </section>
 <section class="view" id="v-log" style="align-content:stretch;grid-template-rows:minmax(0,1fr)" hidden>
@@ -656,6 +665,8 @@ function pressable(g, name, fn) {
   g.setAttribute('role', 'button'); g.setAttribute('tabindex', '0'); g.setAttribute('aria-label', name);
   g.addEventListener('click', fn); g.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fn(); } });
 }
+/* What a robot says in a small bubble, in place of its name, while its step runs: fixed words, never what the message or the order holds. */
+var SAY = { in: 'وصلت رسالة', voice: 'أسمعها…', write: 'أكتب الرد…', task: 'أنفّذ المهمة', out: 'أرسلت ✓', technical: 'أقرأ الشارت…', news: 'أقرأ الأخبار…', decision: 'أقرّر…', risk: 'أفحص المخاطر', executor: 'أنفّذ الأمر' };
 Orbit.prototype.node = function (n, x, y, r, above, parent) {
   var me = this, c = 'var(--' + n.color + ')', half = r * 1.35, g = el('g', { class: 'nd' }, parent);
   el('circle', { class: 'halo', cx: x, cy: y, r: half + 5, style: 'fill:' + c, filter: 'url(#blur)' }, g);
@@ -664,6 +675,7 @@ Orbit.prototype.node = function (n, x, y, r, above, parent) {
   robot(n.icon || n.id, n.color, x, y, half * 2, el('g', { 'class': 'bob', style: 'animation-delay:-' + (Math.round(x * 7 + y * 3) % 40) / 10 + 's' }, g));
   el('text', { class: 'lbl', x: x, y: above ? y - half - 6 : y + half + 13 }, g).textContent = n.name;
   el('circle', { class: 'flag', cx: x + half * 0.75, cy: y - half * 0.75, r: 5, fill: 'var(--bad)', stroke: 'var(--panel)', 'stroke-width': 1.5 }, g);
+  if (SAY[n.id]) { var by = above ? y - half - 6 : y + half + 13, bw = SAY[n.id].length * 6.4 + 20, say = el('g', { class: 'say' }, g); el('rect', { x: x - bw / 2, y: by - 14, width: bw, height: 20, rx: 10 }, say); el('text', { x: x, y: by, direction: 'rtl' }, say).textContent = SAY[n.id]; }
   pressable(g, n.name, function () { if (!locked) me.spec.pick(n.id); });
   me.nodes[n.id] = g;
 };
@@ -869,12 +881,14 @@ function drawStrip() {
 function drawNet() { var c = navigator.connection, on = navigator.onLine; $('l-net').className = 'led ' + (on ? 'good' : 'bad'); $('v-net').textContent = on ? 'متصلة' : 'مقطوعة'; $('p-net').title = on && c && c.downlink ? 'السرعة التقريبية ' + c.downlink + ' Mb' : ''; if (typeof alertKey === 'string') { drawAlerts(); drawWall(); } }
 addEventListener('online', drawNet); addEventListener('offline', drawNet); if (navigator.connection && navigator.connection.addEventListener) navigator.connection.addEventListener('change', drawNet); drawNet();
 if (navigator.getBattery) navigator.getBattery().then(function (b) {
-  function draw() { var p = Math.round(b.level * 100); $('p-bat').hidden = false; $('l-bat').className = 'led ' + (b.charging || p >= 50 ? 'good' : p < 15 ? 'bad' : 'warn'); $('v-bat').textContent = '\u2066' + p + '%\u2069' + (b.charging ? ' ⚡' : ''); $('p-bat').title = b.charging ? 'على الشاحن' : 'بدون شاحن'; power = { level: p, charging: b.charging }; drawAlerts(); drawWall(); call('/api/power?level=' + p + '&charging=' + (b.charging ? 1 : 0), { method: 'POST' }).catch(function () {}); }
+  function draw() { var p = Math.round(b.level * 100); $('p-bat').hidden = false; $('l-bat').className = 'led ' + (b.charging || p >= lim().warn ? 'good' : p < lim().bad ? 'bad' : 'warn'); $('v-bat').textContent = '\u2066' + p + '%\u2069' + (b.charging ? ' ⚡' : ''); $('p-bat').title = b.charging ? 'على الشاحن' : 'بدون شاحن'; power = { level: p, charging: b.charging }; drawAlerts(); drawWall(); call('/api/power?level=' + p + '&charging=' + (b.charging ? 1 : 0), { method: 'POST' }).catch(function () {}); }
   b.addEventListener('levelchange', draw); b.addEventListener('chargingchange', draw); draw();
 }, function () {});
-function clock() { $('now').textContent = new Date().toLocaleTimeString('ar-SA-u-nu-latn', { hour: 'numeric', minute: '2-digit' }); }
+/* The clock also sets the sky behind the robots: dawn, day, dusk or night by this computer's hour. */
+function clock() { var d = new Date(), h = d.getHours(); $('now').textContent = d.toLocaleTimeString('ar-SA-u-nu-latn', { hour: 'numeric', minute: '2-digit' }); document.body.setAttribute('data-part', h >= 5 && h < 7 ? 'dawn' : h >= 7 && h < 17 ? 'day' : h >= 17 && h < 19 ? 'dusk' : 'night'); }
 
 /* ---------- The other views ---------- */
+function lim() { var l = state && state.limits; return { warn: (l && l.warn) || 50, bad: (l && l.bad) || 15 }; }
 function tag(name, cls, text, parent) { var e = document.createElement(name); if (cls) e.className = cls; if (text !== undefined && text !== null) e.textContent = text; if (parent) parent.append(e); return e; }
 function pct(n) { return '\u2066' + (n > 0 ? '+' : '') + n.toFixed(2) + '%\u2069'; }
 function toneOf(n) { return n > 0 ? 'up' : n < 0 ? 'down' : ''; }
@@ -977,6 +991,39 @@ $('freeze').onclick = function () {
   askPin('رقم سري لفتح الشاشة', ['اختر رقم من ٤ إلى ٨ أرقام. ينحفظ على هذا الجهاز فقط.', 'اكتبه مرة ثانية.'], function (g) { return (same(g) || post('/api/lock', { pin: g[0] })).then(function () { setLocked(true); }); });
 };
 $('unlock').onclick = function () { hold(); askPin('فتح الشاشة', ['اكتب الرقم السري.'], function (g) { return post('/api/unlock', { pin: g[0] }).then(function () { setLocked(false); toast('انفتحت الشاشة ✓'); }); }); };
+/* The panel's own settings: built once, filled from the bot until the user touches them, saved with one button. */
+var CITIES = [['الرياض', '24.71,46.68'], ['جدة', '21.54,39.17'], ['مكة المكرمة', '21.42,39.83'], ['المدينة المنورة', '24.47,39.61'], ['الدمام', '26.43,50.1'], ['الخبر', '26.28,50.21'], ['الطائف', '21.27,40.42'], ['أبها', '18.22,42.51'], ['تبوك', '28.38,36.57'], ['بريدة', '26.33,43.97'], ['حائل', '27.52,41.69'], ['جازان', '16.89,42.55'], ['نجران', '17.49,44.13'], ['الجبيل', '27,49.66'], ['ينبع', '24.09,38.06']];
+var setForm = null, setDirty = false;
+function hourName(h) { return (h % 12 || 12) + ' ' + (h < 12 ? 'ص' : 'م'); }
+function buildSettings() {
+  var root = $('set-body'), f = {};
+  function row(label) { var r = tag('label', 'set-row', null, root); tag('span', '', label, r); return tag('span', 'set-in', null, r); }
+  function pick(parent, items) { var e = tag('select', '', null, parent); items.forEach(function (x) { var o = tag('option', '', x[1], e); o.value = x[0]; }); e.onchange = function () { setDirty = true; }; return e; }
+  function num(parent) { var e = tag('input', '', null, parent); e.type = 'number'; e.min = 5; e.max = 95; e.step = 5; e.inputMode = 'numeric'; e.oninput = function () { setDirty = true; }; return e; }
+  var hours = []; for (var h = 0; h < 24; h++) hours.push([String(h), hourName(h)]);
+  var q = row('وقت الهدوء (الأحمر فقط)'); f.quietOn = pick(q, [['on', 'مفعّل'], ['off', 'موقوف']]); tag('span', 'dim', 'من', q); f.from = pick(q, hours); tag('span', 'dim', 'إلى', q); f.to = pick(q, hours);
+  var w = row('مدينة الجو'); f.city = pick(w, CITIES.map(function (c) { return [c[1] + ',' + c[0], c[0]]; }).concat([['off', 'بدون الجو']]));
+  var b = row('البطارية'); tag('span', 'dim', 'أصفر تحت', b); f.warn = num(b); tag('span', 'dim', '٪ · أحمر تحت', b); f.bad = num(b); tag('span', 'dim', '٪', b);
+  var acts = tag('div', 'acts', null, root), save = tag('button', 'primary', 'احفظ', acts); save.type = 'button';
+  save.onclick = function () {
+    var body = { quiet: f.quietOn.value === 'off' ? 'off' : f.from.value + '-' + f.to.value, warn: Number(f.warn.value), bad: Number(f.bad.value) };
+    if (f.city.value !== 'keep') body.weather = f.city.value;
+    post('/api/settings', body).then(function () { setDirty = false; toast('انحفظت الإعدادات ✓'); tick(); }, function (e) { toast(e.message || 'ما انحفظ'); });
+  };
+  return f;
+}
+function fillSettings() {
+  var v = state && state.settings; $('set-card').hidden = !v;
+  if (!v || setDirty) return;
+  if (!setForm) setForm = buildSettings();
+  var f = setForm, m = /^(\d+)-(\d+)$/.exec(v.quiet || '');
+  f.quietOn.value = m ? 'on' : 'off'; f.from.value = m ? m[1] : '23'; f.to.value = m ? m[2] : '7';
+  var known = false, i; for (i = 0; i < f.city.options.length; i++) if (f.city.options[i].value === v.weather && f.city.options[i].value !== 'keep') known = true;
+  var keep = f.city.querySelector('option[value="keep"]');
+  if (known) { if (keep) keep.remove(); f.city.value = v.weather; }
+  else { if (!keep) { keep = tag('option', '', '', f.city); keep.value = 'keep'; } keep.textContent = (String(v.weather).split(',')[2] || 'مكان مخصص') + ' (من ملف الإعدادات)'; f.city.value = 'keep'; }
+  f.warn.value = v.warn; f.bad.value = v.bad;
+}
 function changePin() {
   var has = state && state.hasPin, steps = (has ? ['اكتب الرقم الحالي.'] : []).concat(['الرقم الجديد، من ٤ إلى ٨ أرقام.', 'اكتبه مرة ثانية.']);
   askPin(has ? 'تغيير الرقم السري' : 'رقم سري لفتح الشاشة', steps, function (g) { return (same(g) || post('/api/pin', { old: has ? g[0] : '', pin: g[g.length - 1] })).then(function () { toast('انحفظ الرقم السري ✓'); }); });
@@ -1008,7 +1055,7 @@ function drawBell() { var b = $('bell'); b.textContent = sound ? '🔔' : '🔕'
 $('bell').onclick = function () { sound = !sound; try { localStorage.setItem('panel-sound', sound ? 'on' : 'off'); } catch (e) {} drawBell(); if (sound) setTimeout(beep, 50); };
 drawBell();
 function drawAlerts() {
-  var list = alertsOf(state, { now: Date.now(), down: down, online: navigator.onLine, battery: power }), tone = !list.length ? 'good' : list[0].tone, reds = {}, fresh = false;
+  var list = alertsOf(state, { now: Date.now(), down: down, online: navigator.onLine, battery: power, limits: state && state.limits }), tone = !list.length ? 'good' : list[0].tone, reds = {}, fresh = false;
   list.forEach(function (a) { if (a.tone === 'bad') { reds[a.text] = 1; if (!redKeys[a.text]) fresh = true; } }); redKeys = reds;
   /* A new red rings once, and a red left standing rings again every two minutes. */
   if (fresh || (tone === 'bad' && Date.now() - lastBeep > 120000)) beep();
@@ -1036,7 +1083,7 @@ function drawWall() {
   });
   if (!markets().length) tag('div', 'dim', 'ينتظر معي…', c);
   c = tag('div', 'card', null, root); tag('h2', '', 'هذا الجهاز', c);
-  if (power) meter(c, power.charging ? 'البطارية ⚡' : 'البطارية', power.level, power.charging || power.level >= 50 ? '' : power.level < 15 ? 'bad' : 'warn');
+  if (power) meter(c, power.charging ? 'البطارية ⚡' : 'البطارية', power.level, power.charging || power.level >= lim().warn ? '' : power.level < lim().bad ? 'bad' : 'warn');
   var r = tag('div', 'wrow', null, c); tag('span', 'led ' + (navigator.onLine ? 'good' : 'bad'), null, r); tag('span', '', 'الشبكة', r); tag('b', '', navigator.onLine ? 'متصلة' : 'مقطوعة', r);
   meter(c, 'المعالج', d.cpu); meter(c, 'الذاكرة', d.mem); meter(c, 'القرص', d.disk);
   if (b && b.health) {
@@ -1199,7 +1246,7 @@ function tick() {
   call('/api/state?after=' + after).then(function (s) {
     failures = 0; down = false; $('down').classList.remove('show');
     if (setLocked(Boolean(s.locked))) { state = s; return; }
-    show(s); drawBoard();
+    show(s); drawBoard(); fillSettings();
     if (s.lines.length) {
       var fresh = first ? undefined : s.lines[0].n;
       lines = lines.concat(s.lines).slice(-KEEP); after = lines[lines.length - 1].n;
@@ -1360,6 +1407,7 @@ function frozenState(state) {
     code: '',
     qr: '',
     app: '',
+    settings: null,
     maaiError: state.maaiError ? 'error' : '',
     health: state.health && { at: state.health.at, state: state.health.state, items: [] },
     board,
@@ -1379,9 +1427,10 @@ function alertsOf(s, e) {
   function pct(v) { return typeof v === 'number' ? v : -1; }
   if (e.down) add('down', 'bad', 'wa', 'البوت متوقف');
   if (!e.online) add('net', 'bad', '', 'شبكة الجهاز مقطوعة');
-  /* On the battery: yellow under 50%, red under 15%. Above that it is green, charger or not. */
-  if (e.battery && !e.battery.charging && e.battery.level < 50) {
-    var low = e.battery.level < 15;
+  /* On the battery: yellow under 50%, red under 15% (the panel's settings can move both). Above that it is green, charger or not. */
+  var warnAt = (e.limits && e.limits.warn) || 50, badAt = (e.limits && e.limits.bad) || 15;
+  if (e.battery && !e.battery.charging && e.battery.level < warnAt) {
+    var low = e.battery.level < badAt;
     add(low ? 'battery:15' : 'battery:50', low ? 'bad' : 'warn', '', 'بطارية الجهاز ' + e.battery.level + '%' + (low ? ' · اشحنه الحين' : ' بدون شاحن'));
   }
   if (s && !e.down) {
@@ -1451,6 +1500,27 @@ function quietAt(hour, spec) {
   if (!m) return false;
   const from = Number(m[1]) % 24, to = Number(m[2]) % 24;
   return from < to ? hour >= from && hour < to : from > to && (hour >= from || hour < to);
+}
+
+/**
+ * The panel's settings, each part checked on its own; a part that is not right is left out (so the caller can tell).
+ * quiet: "23-7" or "off". weather: "latitude,longitude,name" or "off". warn and bad: the battery's two limits.
+ */
+function checkSettings(raw) {
+  const out = {};
+  if (!raw || typeof raw !== 'object') return out;
+  const q = /^(\d{1,2})\s*-\s*(\d{1,2})$/.exec(typeof raw.quiet === 'string' ? raw.quiet.trim() : '');
+  if (raw.quiet === 'off') out.quiet = 'off';
+  else if (q && Number(q[1]) < 24 && Number(q[2]) < 24 && Number(q[1]) !== Number(q[2])) out.quiet = Number(q[1]) + '-' + Number(q[2]);
+  const w = typeof raw.weather === 'string' ? raw.weather.split(',').map((x) => x.trim()) : [];
+  const lat = Number(w[0]), lon = Number(w[1]);
+  if (raw.weather === 'off') out.weather = 'off';
+  else if (w.length >= 2 && w[0] && w[1] && Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180) out.weather = lat + ',' + lon + ',' + (w[2] || '').replace(/[\p{Cc}<>"'&]/gu, '').slice(0, 30);
+  if (Number.isInteger(raw.warn) && Number.isInteger(raw.bad) && raw.bad >= 5 && raw.bad < raw.warn && raw.warn <= 95) {
+    out.warn = raw.warn;
+    out.bad = raw.bad;
+  }
+  return out;
 }
 
 /** Wrong PINs worth telling: the third in a row ("more than two"), then every fifth. */
@@ -1588,6 +1658,21 @@ function startPanel(actions) {
     }
     // Frozen: it shows, and does nothing else.
     if (screenLock.locked()) return send(423, 'text/plain; charset=utf-8', 'الشاشة مجمّدة.');
+    if (req.method === 'POST' && url.pathname === '/api/settings') {
+      let text = '';
+      req.on('data', (chunk) => {
+        if (text.length <= 400) text += chunk;
+      });
+      req.on('end', () => {
+        let body = null;
+        try {
+          body = text.length <= 400 ? JSON.parse(text || 'null') : null;
+        } catch {}
+        const saved = body && typeof body === 'object' ? actions.settings?.(body) : null;
+        send(saved ? 200 : 400, saved ? 'application/json' : 'text/plain; charset=utf-8', saved ? JSON.stringify(saved) : 'ما انحفظ: فيه قيمة غير مقبولة.');
+      });
+      return;
+    }
     if (req.method === 'POST' && url.pathname === '/api/restart') {
       if (!process.env.MAAI_LAUNCHER) return send(409, 'text/plain', 'Started without npm start: it cannot start itself again.');
       log('Restart asked from the panel.');
@@ -1742,6 +1827,30 @@ setInterval(readPower, 2 * 60_000).unref();
 const alertWatch = createAlertWatch();
 /** QUIET_HOURS in .env: "23-7" unless set; "off" for none. */
 const QUIET_HOURS = /^(off|no|false|0)$/i.test(process.env.QUIET_HOURS ?? '') ? '' : process.env.QUIET_HOURS || '23-7';
+/**
+ * What the panel lets the user change without opening .env: the quiet hours, the weather's place and the battery's
+ * limits. Kept in .panel-settings beside the bot; a part that is not there comes from .env, then from the usual.
+ */
+const settingsFile = path.join(HERE, '.panel-settings');
+const settings = { quiet: QUIET_HOURS || 'off', weather: 'off', warn: 50, bad: 15, ...checkSettings({ weather: process.env.WEATHER || '24.71,46.68,الرياض' }) };
+try {
+  Object.assign(settings, checkSettings(JSON.parse(fs.readFileSync(settingsFile, 'utf8'))));
+} catch {}
+/** Saves what the panel sent, when every part of it is right; null when any is not. */
+function saveSettings(raw) {
+  const asked = Object.keys(raw).filter((k) => k !== 'bad');
+  const good = checkSettings(raw);
+  if (!asked.length || asked.some((k) => !(k in good))) return null;
+  const placeWas = settings.weather;
+  Object.assign(settings, good);
+  writePrivate(settingsFile, JSON.stringify(settings));
+  log('The panel changed its settings.');
+  if (settings.weather !== placeWas) {
+    panel.weather = null;
+    void readWeather();
+  }
+  return { ...settings };
+}
 const awayNote = createAwayNote({ bootAt: Date.now(), uptime: os.uptime() });
 setInterval(() => awayNote.tick(Date.now()), 15_000).unref();
 /** Errors in the log since the last message: gathered for a minute, then at most one message in a quarter of an hour. */
@@ -1757,9 +1866,9 @@ setInterval(() => {
     }
     void watchMaai(now);
     // At night only red is told; yellow and the log's errors wait for the morning. Wrong PINs and tests are never held.
-    const quiet = quietAt(new Date(now).getHours(), QUIET_HOURS);
+    const quiet = quietAt(new Date(now).getHours(), settings.quiet);
     panel.quiet = quiet;
-    const status = alertWatch(alertsOf(state, { now, down: false, online: true, battery: power }), now, quiet);
+    const status = alertWatch(alertsOf(state, { now, down: false, online: true, battery: power, limits: settings }), now, quiet);
     if (status) void tellOwner(status);
     for (const l of panel.lines) {
       if (l.n < errorsSeen.n || l.level !== 'error') continue;
@@ -1794,14 +1903,15 @@ function deviceHealth() {
 startPanel({
   extra: () => {
     try {
-      return { queue: queue.length, grok: grokModel, voice: voiceReport.state, restartable: Boolean(process.env.MAAI_LAUNCHER), device: deviceHealth(), weather: panel.weather, qr: panel.qr, alerts: panel.alerts, quiet: panel.quiet };
+      return { queue: queue.length, grok: grokModel, voice: voiceReport.state, restartable: Boolean(process.env.MAAI_LAUNCHER), device: deviceHealth(), weather: panel.weather, qr: panel.qr, alerts: panel.alerts, quiet: panel.quiet, limits: { warn: settings.warn, bad: settings.bad }, settings: { ...settings } };
     } catch {
-      return { queue: 0, grok: '', voice: '', restartable: Boolean(process.env.MAAI_LAUNCHER), device: deviceHealth(), weather: panel.weather, qr: panel.qr, alerts: panel.alerts, quiet: panel.quiet };
+      return { queue: 0, grok: '', voice: '', restartable: Boolean(process.env.MAAI_LAUNCHER), device: deviceHealth(), weather: panel.weather, qr: panel.qr, alerts: panel.alerts, quiet: panel.quiet, limits: { warn: settings.warn, bad: settings.bad }, settings: { ...settings } };
     }
   },
   sync: () => sync(),
   health: () => checkHealth(),
   alert: (body) => tellOwner(body),
+  settings: (raw) => saveSettings(raw),
   restart: async () => {
     await whenIdle();
     await closeWhatsApp();
@@ -3172,10 +3282,11 @@ async function readBoard() {
 }
 /**
  * Today's weather for the wall, from open-meteo.com (free, no key; it is sent the coordinates and nothing else).
- * WEATHER=latitude,longitude,name in .env picks the place (Riyadh unless set); WEATHER=off leaves it out.
+ * WEATHER=latitude,longitude,name in .env picks the place (Riyadh unless set); WEATHER=off leaves it out. The
+ * panel's settings can pick another.
  */
-const WEATHER = (process.env.WEATHER || '24.71,46.68,الرياض').split(',').map((x) => x.trim());
 async function readWeather() {
+  const WEATHER = settings.weather.split(',').map((x) => x.trim());
   const [lat, lon] = [Number(WEATHER[0]), Number(WEATHER[1])];
   if (WEATHER.length < 2 || !Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) return;
   try {

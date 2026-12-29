@@ -206,8 +206,9 @@ describe('device bot: the panel’s own server, running', () => {
 interface Alert { id: string; tone: 'bad' | 'warn'; who: string; text: string }
 const alertsBlock = /\/\/ ALERTS-START[^\n]*\n([\s\S]*?)\/\/ ALERTS-END/.exec(source)?.[1] ?? '';
 type Watch = (list: Alert[], now: number, quiet?: boolean) => null | { kind: string; tone: string; items: string[] };
-const { alertsOf, createAlertWatch, pinAlertDue, createAwayNote, quietAt } = vm.runInNewContext(`${alertsBlock}\n({ alertsOf, createAlertWatch, pinAlertDue, createAwayNote, quietAt });`, {}) as {
+const { alertsOf, createAlertWatch, pinAlertDue, createAwayNote, quietAt, checkSettings } = vm.runInNewContext(`${alertsBlock}\n({ alertsOf, createAlertWatch, pinAlertDue, createAwayNote, quietAt, checkSettings });`, {}) as {
   quietAt: (hour: number, spec: unknown) => boolean;
+  checkSettings: (raw: unknown) => { quiet?: string; weather?: string; warn?: number; bad?: number };
   createAwayNote: (o: { bootAt: number; uptime: number }) => { tick(now: number): void; failed(now: number, status: number): void; worked(now: number): void; why(now: number): string };
   alertsOf: (state: unknown, env: Record<string, unknown>) => Alert[];
   createAlertWatch: (opts?: { hold?: number; gap?: number }) => Watch;
@@ -355,6 +356,44 @@ describe('device bot: starting with Windows', () => {
     expect(source).toContain("windowsHide: true, env: { ...process.env, MAAI_HIDDEN: '1' }");
     expect(source).toMatch(/detached: true, stdio: 'ignore', windowsHide: true, env: \{ \.\.\.process\.env, MAAI_HIDDEN: '1' \} \}\)\.unref\(\);\n {2}process\.exit\(0\);/);
     expect(source).toMatch(/const hidden = !on\(process\.env\.SHOW_WINDOW\) && !\/\^\(off\|no\|false\|0\)\$\/i\.test\(process\.env\.PANEL_OPEN \?\? ''\);/);
+  });
+});
+
+describe('device bot: the settings changed from the panel', () => {
+  it('keeps each part that is right, tidied', () => {
+    expect({ ...checkSettings({ quiet: ' 22 - 6 ', weather: '21.54, 39.17, جدة', warn: 40, bad: 10 }) }).toEqual({ quiet: '22-6', weather: '21.54,39.17,جدة', warn: 40, bad: 10 });
+    expect({ ...checkSettings({ quiet: 'off', weather: 'off' }) }).toEqual({ quiet: 'off', weather: 'off' });
+  });
+
+  it('leaves out a part that is not right, so nothing odd is ever saved', () => {
+    for (const quiet of ['7-7', '24-3', '3-99', 'night', '', 5, null]) expect(checkSettings({ quiet })).not.toHaveProperty('quiet');
+    for (const weather of ['', 'here', '91,10,x', '10,181,x', ',,x', '10', 7]) expect(checkSettings({ weather })).not.toHaveProperty('weather');
+    for (const [warn, bad] of [[50, 50], [15, 50], [50, 4], [96, 15], [50.5, 15], ['50', '15'], [50, undefined]]) expect(checkSettings({ warn, bad })).not.toHaveProperty('warn');
+    for (const raw of [null, undefined, 'x', 3]) expect({ ...checkSettings(raw) }).toEqual({});
+  });
+
+  it('takes marks out of a place name and cuts it short', () => {
+    const out = checkSettings({ weather: `24.7,46.6,<b>"x"&'y'</b>${'ا'.repeat(60)}` }).weather ?? '';
+    expect(out).not.toMatch(/[<>"'&]/);
+    expect(out.split(',')[2].length).toBeLessThanOrEqual(30);
+  });
+
+  it('moves the battery limits of the alerts, and keeps 50 and 15 when none are given', () => {
+    const calm = { now: Date.now(), down: true, online: true };
+    const at = (level: number, limits?: unknown) => alertsOf(null, { ...calm, limits, battery: { level, charging: false } }).filter((a) => a.id.startsWith('battery')).map((a) => a.tone);
+    expect([at(60), at(49), at(14)]).toEqual([[], ['warn'], ['bad']]);
+    expect([at(49, { warn: 30, bad: 10 }), at(29, { warn: 30, bad: 10 }), at(9, { warn: 30, bad: 10 })]).toEqual([[], ['warn'], ['bad']]);
+    expect(at(49, {})).toEqual(['warn']);
+  });
+
+  it('is refused on a frozen screen, takes a short body only, and is kept beside the bot and out of git', () => {
+    const frozen = source.indexOf("if (screenLock.locked()) return send(423");
+    expect(frozen).toBeGreaterThan(0);
+    expect(source.indexOf("url.pathname === '/api/settings'")).toBeGreaterThan(frozen);
+    expect(source).toMatch(/if \(text\.length <= 400\) text \+= chunk;/);
+    expect(source).toMatch(/asked\.some\(\(k\) => !\(k in good\)\)\) return null;/);
+    expect(fs.readFileSync(new URL('../device-bot/.gitignore', import.meta.url), 'utf8')).toContain('.panel-settings');
+    expect(frozenState({ board: null, lines: [], settings: { quiet: '23-7' } })).toMatchObject({ settings: null });
   });
 });
 

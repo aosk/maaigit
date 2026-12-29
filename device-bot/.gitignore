@@ -8,6 +8,7 @@ bot.log.old
 .panel-browser/
 .panel-lock
 .panel-opened
+.panel-settings
 .queue.json
 .wwebjs_auth/
 .wwebjs_cache/
