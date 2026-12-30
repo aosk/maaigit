@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url';
 import express, { Router, type NextFunction, type Request, type Response } from 'express';
 import { BotInputError, MAX_BATCH, botStatus, finishCommand, keyMatches, noteUltron, receiveContacts, receiveFromBot, receiveLink, seen, takeCommands, waitForCommands } from '../bot.js';
 import { receiveFile } from '../media.js';
+import { understand } from '../laptop.js';
 import { audioFor, heard } from '../stt.js';
 import { alertLink } from '../notify.js';
 import { fixVoiceNotes } from '../voice-fix.js';
@@ -131,6 +132,14 @@ deviceApi.get('/commands', async (req, res) => {
   const commands = await waitForCommands(wait, (gone) => res.on('close', gone));
   if (!res.headersSent && !res.writableEnded) res.json({ commands, typing: beingAnswered(), latest: latest(), budget: budgetStatus() });
 });
+
+/** An order typed at the laptop itself, read by Claude: its steps go back to the bot, which does them there. */
+deviceApi.post('/laptop', wrap(async (req, res) => {
+  seen();
+  const text = typeof req.body?.text === 'string' ? req.body.text.trim() : '';
+  if (!text || text.length > 1000) throw new BotInputError('Send {"text": "the order"}.');
+  res.json((await understand(text)) ?? { steps: null, say: '' });
+}));
 
 /** What happened with one command: {"ok": true|false, "output": "..."}. */
 deviceApi.post('/commands/:id/result', (req, res) => {

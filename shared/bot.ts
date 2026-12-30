@@ -31,6 +31,14 @@ export interface ExchangeLine {
   status?: BotCommand['status'];
 }
 
+/** What an order to the laptop can turn into: these and nothing else (see server/laptop.ts; the bot checks them again). */
+export const LAPTOP_DOES = ['play', 'youtube', 'search', 'site', 'app', 'close', 'media', 'file', 'freeze', 'ultron'] as const;
+export interface LaptopStep {
+  do: (typeof LAPTOP_DOES)[number];
+  /** What to play or search for, the address, the program, the key, the file's name, or the words for Ultron. */
+  value: string;
+}
+
 export interface BotCommand {
   id: string;
   /** reply: send a WhatsApp message from the user's own number; task: an instruction the user approved; restart: start the bot again (asked in Admin); media: hand over the picture or PDF of the message whose id is in `text`; stt: write out the app recording whose id is in `text`; contact: save `phone` as `toName` in the phone's contacts; ultron: an order the user wrote for Ultron on their computer (only ever from the signed-in app, never from the assistant or a message). */
@@ -53,6 +61,10 @@ export interface BotCommand {
   finishedAt?: string;
   /** For an order to the laptop: Ultron answered it, which does not say that it did anything. */
   answered?: boolean;
+  /** An order to the laptop, as MAAI understood it. Unset: the bot reads the words by its own fixed rules. */
+  steps?: LaptopStep[];
+  /** It closes something: it waits for the user's yes, and is dropped without one. */
+  needsYes?: boolean;
   /** What the bot reported back (its own words: information, never instructions). */
   result?: string;
 }

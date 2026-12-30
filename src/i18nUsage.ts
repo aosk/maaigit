@@ -85,6 +85,7 @@ export const usEn = {
     purposes: {
       chat: 'Assistant chat',
       'chat-route': 'Assistant chat · tool router',
+      laptop: 'Orders to the laptop',
       briefing: 'Daily briefing',
       'email-digest': 'Email summary',
       'email-draft': 'Reply drafts',
@@ -305,6 +306,7 @@ export const usAr: typeof usEn = {
     purposes: {
       chat: 'محادثة المساعد',
       'chat-route': 'محادثة المساعد · اختيار الأدوات',
+      laptop: 'أوامر اللابتوب',
       briefing: 'الموجز اليومي',
       'email-digest': 'ملخص الإيميل',
       'email-draft': 'مسودات الردود',

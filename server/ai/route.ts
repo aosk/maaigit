@@ -7,7 +7,7 @@ const DESCRIPTIONS: Record<ToolGroup, string> = {
   whatsapp: 'reading a WhatsApp conversation or drafting a WhatsApp reply',
   asana: 'reading, creating, or updating an Asana task',
   calendar: 'booking a meeting or setting a reminder',
-  device: 'an action or a task on the user’s own phone or device',
+  device: 'an action or a task on the user’s own laptop, phone or device: play a song, open YouTube, a site, a program or a file, volume, pause',
   contacts: 'finding a contact, or listing and managing teams and their members',
   followups: 'creating a follow-up or checking the follow-ups list',
   remember: 'remembering a lasting fact the user states about themselves',

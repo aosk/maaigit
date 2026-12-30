@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events';
-import type { BotCommand, DeviceAction } from '../shared/types.js';
+import type { BotCommand, DeviceAction, LaptopStep } from '../shared/types.js';
 import { RETENTION } from './retention.js';
 import { agentEnabled, audit, id, save, state } from './store.js';
 import { alertMessage } from './notify.js';
@@ -89,7 +89,7 @@ export function watchOtpFailures(fn: (why: string) => void): void {
 /** Whether the bot is there now: it asks for work at least every half minute while it runs. */
 export const botOnline = (now = Date.now()): boolean => botConnected() && now - Date.parse(state.bot.lastSeen ?? '') < 2 * 60_000;
 
-export function queueCommand(command: Pick<BotCommand, 'kind' | 'text' | 'phone' | 'toName' | 'automatic' | 'action' | 'attachment' | 'tag'>, now = Date.now(), secretText?: string): BotCommand {
+export function queueCommand(command: Pick<BotCommand, 'kind' | 'text' | 'phone' | 'toName' | 'automatic' | 'action' | 'attachment' | 'tag' | 'steps' | 'needsYes'>, now = Date.now(), secretText?: string): BotCommand {
   if (!botConnected()) throw new BotInputError('The device bot is not connected. Make a device key first: Control → WhatsApp & replies → the bot key.');
   if (command.attachment !== undefined && !validAttachment(command.attachment)) throw new BotInputError('The attachment must be a plain picture path (jpg, jpeg, png or webp, no "..").');
   const queued: BotCommand = { id: id(), ...command, status: 'queued', createdAt: new Date(now).toISOString() };
@@ -107,7 +107,7 @@ export function queueCommand(command: Pick<BotCommand, 'kind' | 'text' | 'phone'
 }
 
 /** What the bot gets: each waiting command, once. A command handed over is never handed over again, so nothing is sent twice. */
-type HandedOver = Pick<BotCommand, 'id' | 'kind' | 'phone' | 'toName' | 'text' | 'action' | 'attachment' | 'automatic' | 'tag'>;
+type HandedOver = Pick<BotCommand, 'id' | 'kind' | 'phone' | 'toName' | 'text' | 'action' | 'attachment' | 'automatic' | 'tag' | 'steps'>;
 export function takeCommands(now = Date.now()): HandedOver[] {
   const out: HandedOver[] = [];
   for (const c of state.bot.commands) {
@@ -119,6 +119,7 @@ export function takeCommands(now = Date.now()): HandedOver[] {
       c.status = 'expired';
       continue;
     }
+    if (c.needsYes) continue;
     // A switch turned off after a command was queued still stops it (sign-in codes are not the messaging agent's).
     if ((c.kind === 'reply' && c.tag !== 'otp' && !agentEnabled('messaging')) || ((c.kind === 'task' || c.kind === 'ultron') && !agentEnabled('device'))) {
       c.status = 'expired';
@@ -126,7 +127,7 @@ export function takeCommands(now = Date.now()): HandedOver[] {
     }
     c.status = 'sent';
     c.sentAt = new Date(now).toISOString();
-    out.push({ id: c.id, kind: c.kind, phone: c.phone, toName: c.toName, text: secret ?? c.text, ...(c.action ? { action: c.action } : {}), ...(c.attachment ? { attachment: c.attachment } : {}), ...(c.automatic ? { automatic: true } : {}), ...(c.tag ? { tag: c.tag } : {}) });
+    out.push({ id: c.id, kind: c.kind, phone: c.phone, toName: c.toName, text: secret ?? c.text, ...(c.action ? { action: c.action } : {}), ...(c.attachment ? { attachment: c.attachment } : {}), ...(c.automatic ? { automatic: true } : {}), ...(c.tag ? { tag: c.tag } : {}), ...(c.steps ? { steps: c.steps } : {}) });
   }
   if (out.length) save();
   return out;
@@ -183,17 +184,42 @@ export function sendingPausedUntil(now = Date.now()): number | null {
   return now < latest + PAUSE_MS ? latest + PAUSE_MS : null;
 }
 
-/**
- * An order the user wrote for Ultron on their computer. Called by the signed-in app's own route and by nothing else:
- * the assistant has no tool for it, and no message, email or page can reach it.
- */
-export function orderUltron(text: unknown, now = Date.now()): BotCommand {
+/** Why an order to the laptop cannot be taken now, or throws nothing. Checked before Claude is asked, and again after. */
+export function laptopReady(text: unknown, now = Date.now()): string {
   const order = typeof text === 'string' ? text.trim() : '';
   if (!order || order.length > 1000) throw new BotInputError('Write the order in 1 to 1000 characters.');
   if (!agentEnabled('device')) throw new BotInputError('The device agent is paused.');
   if (!botOnline(now)) throw new BotInputError('The laptop bot is not connected right now.');
-  if (state.bot.commands.some((c) => c.kind === 'ultron' && (c.status === 'queued' || c.status === 'sent') && now - Date.parse(c.createdAt) < ULTRON_TTL_MS)) throw new BotInputError('Ultron is still on the last order.');
-  return queueCommand({ kind: 'ultron', text: order }, now);
+  if (state.bot.commands.some((c) => c.kind === 'ultron' && !c.needsYes && (c.status === 'queued' || c.status === 'sent') && now - Date.parse(c.createdAt) < ULTRON_TTL_MS)) throw new BotInputError('The laptop is still on the last order.');
+  return order;
+}
+
+/**
+ * An order for the laptop, in the user's own words, with the steps MAAI understood. Called by server/laptop.ts and by
+ * nothing else. An answer alone (a question, or that it cannot be done) is kept beside the orders, with nothing sent.
+ */
+export function queueLaptop(order: string, understood: { steps: LaptopStep[]; say: string } | null, now = Date.now()): BotCommand {
+  if (!understood) return queueCommand({ kind: 'ultron', text: order }, now);
+  // A new order takes the place of one still waiting for a yes.
+  for (const c of state.bot.commands) if (c.needsYes && c.status === 'queued') c.status = 'expired';
+  if (understood.steps.length) return queueCommand({ kind: 'ultron', text: order, steps: understood.steps, ...(understood.steps.some((x) => x.do === 'close') ? { needsYes: true } : {}) }, now);
+  const at = new Date(now).toISOString();
+  const answer: BotCommand = { id: id(), kind: 'ultron', text: order, status: 'done', answered: true, createdAt: at, finishedAt: at, result: understood.say };
+  state.bot.commands.push(answer);
+  save();
+  return answer;
+}
+
+/** The user's yes (or no) to an order that closes something. */
+export function answerLaptop(commandId: unknown, yes: boolean, now = Date.now()): void {
+  const c = state.bot.commands.find((x) => x.id === commandId && x.needsYes && x.status === 'queued');
+  if (!c || now - Date.parse(c.createdAt) > ULTRON_TTL_MS) throw new BotInputError('That order is no longer waiting. Write it again.');
+  if (yes) {
+    delete c.needsYes;
+    c.createdAt = new Date(now).toISOString();
+    queuedSignal.emit('queued');
+  } else c.status = 'expired';
+  save();
 }
 
 /** The device bot's recent task results, newest first, for the assistant. */

@@ -167,7 +167,8 @@ describe('Ultron on the laptop', () => {
   it('is away when the bot says nothing of it, and has words for every state in both languages', () => {
     expect(ultronView({ status: {}, commands: [] }, at)).toEqual({ word: 'away', level: 'off', waiting: false, orders: [] });
     expect(ultronView({ status: { ultron: 'on' }, commands: [] }, at).level).toBe('ok');
-    expect(ultronView({ status: { ultron: 'mouse' }, commands: [] }, at).level).toBe('warn');
+    expect(ultronView({ status: { ultron: 'mouse' }, commands: [] }, at).level).toBe('ok');
+    expect(ultronView({ status: { ultron: 'on' }, commands: [{ ...order('queued', 1), needsYes: true }] }, at).waiting).toBe(false);
     for (const word of ['away', 'none', 'off', 'starting', 'on', 'mouse'] as const) for (const w of [en, ar]) expect(w.ultron.state[word] && w.ultron.fix[word]).toBeTruthy();
   });
 

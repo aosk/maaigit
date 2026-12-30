@@ -24,7 +24,7 @@ import { contextNote } from './ai/context';
 import { createInnerApp, createOnlineSite } from './site';
 import { listen, raw } from './security/helpers';
 import { resetBotLimits } from './routes/bot';
-import { botStatus, createKey, keyMatches, queueCommand, receiveFromBot, receiveLink, resetLink, takeCommands, orderUltron } from './bot';
+import { botStatus, createKey, keyMatches, queueCommand, receiveFromBot, receiveLink, resetLink, takeCommands, answerLaptop, queueLaptop } from './bot';
 import { cleanName, fixedReplies, fixedReply } from './whatsapp';
 import { state } from './store';
 import { create } from './ai/claude';
@@ -336,17 +336,39 @@ describe('an order for Ultron on the laptop', () => {
   it('is dropped when the laptop does not take it within five minutes', () => {
     const now = Date.now();
     state.bot.lastSeen = new Date(now).toISOString();
-    const c = orderUltron('open notepad', now);
+    const c = queueLaptop('open notepad', null, now);
     expect(takeCommands(now + 6 * 60_000)).toEqual([]);
     expect(c.status).toBe('expired');
   });
 
-  it('is refused while the bot is away, and no other code can queue one', () => {
-    state.bot.lastSeen = new Date(Date.now() - 10 * 60_000).toISOString();
-    expect(() => orderUltron('open notepad')).toThrow(/not connected/);
+  it('that closes a program waits for the user’s yes, and goes with it', () => {
+    const now = Date.now();
+    const steps = [{ do: 'close' as const, value: 'word' }];
+    const c = queueLaptop('سكر الوورد', { steps, say: '' }, now);
+    expect(takeCommands(now)).toEqual([]);
+    expect(() => answerLaptop('nope', true, now)).toThrow();
+    answerLaptop(c.id, true, now);
+    expect(takeCommands(now)).toEqual([expect.objectContaining({ kind: 'ultron', steps })]);
+    const no = queueLaptop('سكر الوورد', { steps, say: '' }, now);
+    answerLaptop(no.id, false, now);
+    const late = queueLaptop('سكر الوورد', { steps, say: '' }, now);
+    expect(() => answerLaptop(late.id, true, now + 6 * 60_000)).toThrow(/no longer/);
+    const newer = queueLaptop('شغل محمد عبده', { steps: [{ do: 'play', value: 'محمد عبده' }], say: '' }, now);
+    expect(late.status).toBe('expired');
+    expect(takeCommands(now).map((x) => x.id)).toEqual([newer.id]);
+  });
+
+  it('that is only answered sends nothing to the laptop', () => {
+    const c = queueLaptop('اطفي الجهاز', { steps: [], say: 'ما أقدر أطفيه من هنا.' });
+    expect(c).toMatchObject({ status: 'done', answered: true, result: 'ما أقدر أطفيه من هنا.' });
+    expect(takeCommands()).toEqual([]);
+  });
+
+  it('can be queued by laptop.ts alone, which the app’s route and the chat’s own tool call', () => {
     const dir = new URL('.', import.meta.url);
-    const users = (fs.readdirSync(dir, { recursive: true }) as string[]).filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts') && fs.readFileSync(new URL(f, dir), 'utf8').includes('orderUltron(')).sort();
-    expect(users).toEqual(['bot-commands.ts', 'routes/admin.ts']);
+    const using = (word: string) => (fs.readdirSync(dir, { recursive: true }) as string[]).filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts') && fs.readFileSync(new URL(f, dir), 'utf8').includes(word)).sort();
+    expect(using('queueLaptop(')).toEqual(['bot-commands.ts', 'laptop.ts']);
+    expect(using('orderLaptop(')).toEqual(['ai/tools.ts', 'laptop.ts', 'routes/admin.ts']);
   });
 });
 

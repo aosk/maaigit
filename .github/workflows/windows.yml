@@ -1,0 +1,20 @@
+name: Windows
+# The laptop bot opens windows on the user's Windows: tried on a real one whenever the bot changes.
+on:
+  push:
+    branches: [main, claude/vibrant-sagan-q7cgr8]
+    paths: [device-bot/bot.mjs, scripts/windows-open.mjs, .github/workflows/windows.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  open:
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node scripts/windows-open.mjs

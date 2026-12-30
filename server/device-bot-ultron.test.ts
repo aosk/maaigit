@@ -11,9 +11,9 @@ interface Ultron {
   view(): { state: string; mouse: boolean; problem: string; busy: boolean; log: { text: string; from: string; ok: boolean | null; output: string }[] };
   start(): Promise<string>;
   stop(): Promise<string>;
-  ask(text: unknown, from: string): Promise<Out>;
+  ask(text: unknown, from: string, steps?: unknown): Promise<Out>;
 }
-const { createUltron, directOrder } = vm.runInNewContext(`${block}\n({ createUltron, directOrder });`, { encodeURIComponent, RegExp, JSON, Object, Array, Promise, String, Boolean, Math }) as { createUltron: (io: Record<string, unknown>) => Ultron; directOrder: (text: unknown) => null | { url?: string; program?: string; say: string } };
+const { createUltron, directOrder } = vm.runInNewContext(`${block}\n({ createUltron, directOrder });`, { encodeURIComponent, RegExp, JSON, Object, Array, Promise, String, Boolean, Math }) as { createUltron: (io: Record<string, unknown>) => Ultron; directOrder: (text: unknown) => null | { do: string; value: string } };
 
 const TOOLS = [{ name: 'open_app', on: true }];
 function make() {
@@ -21,16 +21,17 @@ function make() {
   const reply = vi.fn(async (_port: number, _body: { conversation_id: string; messages: { content: string }[] }): Promise<unknown> => ({ text: 'تم', draft_pending: false }));
   const start = vi.fn(async () => {});
   const stop = vi.fn(async () => void (pc.port = 0));
-  const open = vi.fn(async (_: { url?: string; program?: string }) => {});
+  const doStep = vi.fn(async (step: { do: string; value: string }) => ({ text: `${step.do}: ${step.value}`, sure: step.do !== 'file' }));
+  const understand = vi.fn(async (_: string): Promise<unknown> => null);
   const ultron = createUltron({
-    open, frozen: () => pc.frozen,
+    doStep, understand, frozen: () => pc.frozen,
     now: () => pc.now, id: () => `id${++pc.n}`, why: (e: Error) => e.message, installed: () => pc.installed, reply, start, stop,
     get: async (port: number) => {
       if (port !== pc.port) throw new Error('refused');
       return pc.tools;
     },
   });
-  return { pc, ultron, reply, start, stop, open };
+  return { pc, ultron, reply, start, stop, doStep, understand };
 }
 
 describe('device bot: Ultron', () => {
@@ -74,7 +75,7 @@ describe('device bot: Ultron', () => {
     pc.port = 8000;
     let finish = (_: unknown) => {};
     reply.mockImplementationOnce(() => new Promise((r) => (finish = r)));
-    const first = ultron.ask(' رتب سطح المكتب ', 'panel');
+    const first = ultron.ask(' رتب سطح المكتب ', 'site');
     expect(await ultron.ask('ثاني', 'site')).toMatchObject({ ok: false, refused: true });
     await vi.waitFor(() => expect(reply).toHaveBeenCalled());
     expect(ultron.view()).toMatchObject({ busy: true, log: [{ text: 'رتب سطح المكتب', ok: null }] });
@@ -124,68 +125,84 @@ describe('device bot: Ultron', () => {
 describe('device bot: orders it does by itself', () => {
   const q = (text: string) => {
     const d = directOrder(text);
-    if (!d?.url) return d;
-    const u = new URL(d.url);
-    return `${u.hostname}|${u.searchParams.get('search_query') ?? u.searchParams.get('q') ?? ''}`;
+    return d && `${d.do}|${d.value}`;
   };
-  const yt = 'www.youtube.com|';
-  const gg = 'www.google.com|';
 
   it('plays and searches, in Arabic and English, keeping the user’s own words', () => {
-    expect(q('شغّل محمد عبده')).toBe(`${yt}محمد عبده`);
-    expect(q('افتح يوتيوب وشغل أغنية محمد عبده')).toBe(`${yt}أغنية محمد عبده`);
-    expect(q('افتح يYouTube وشغل أغنية محمد عبده')).toBe(`${yt}أغنية محمد عبده`);
-    expect(q('Open YouTube Search music “Mohammed’s abdou”')).toBe(`${yt}music Mohammed’s abdou`);
-    expect(q('play Hello on youtube')).toBe(`${yt}Hello`);
-    expect(q('ابحث في يوتيوب عن طبخ كبسة')).toBe(`${yt}طبخ كبسة`);
-    expect(q('ابحث عن طقس الرياض')).toBe(`${gg}طقس الرياض`);
-    expect(q('ابحث عن الأهلي في قوقل')).toBe(`${gg}الأهلي`);
-    expect(q('search google for محمد عبده')).toBe(`${gg}محمد عبده`);
-    expect(q('Open google Search YouTube Start music')).toBe(`${gg}YouTube Start music`);
-    expect(q('ابحث عن a&q=b #x')).toBe(`${gg}a&q=b #x`);
+    expect(q('شغّل محمد عبده')).toBe('play|محمد عبده');
+    expect(q('افتح يوتيوب وشغل أغنية محمد عبده')).toBe('play|أغنية محمد عبده');
+    expect(q('افتح يYouTube وشغل أغنية محمد عبده')).toBe('play|أغنية محمد عبده');
+    expect(q('Open YouTube Search music “Mohammed’s abdou”')).toBe('youtube|music Mohammed’s abdou');
+    expect(q('play Hello on youtube')).toBe('play|Hello');
+    expect(q('ابحث في يوتيوب عن طبخ كبسة')).toBe('youtube|طبخ كبسة');
+    expect(q('ابحث عن طقس الرياض')).toBe('search|طقس الرياض');
+    expect(q('ابحث عن الأهلي في قوقل')).toBe('search|الأهلي');
+    expect(q('search google for محمد عبده')).toBe('search|محمد عبده');
+    expect(q('Open google Search YouTube Start music')).toBe('search|YouTube Start music');
+    expect(q('ابحث عن a&q=b #x')).toBe('search|a&q=b #x');
   });
 
   it('opens a site or one of two programs', () => {
-    for (const t of ['افتح يوتيوب', 'لو سمحت افتح اليوتيوب', 'open youtube.com', 'Open YouTube please']) expect(q(t), t).toBe(yt);
-    expect(q('افتح قوقل')).toBe(gg);
-    expect(directOrder('افتح example.com')?.url).toBe('https://example.com');
-    expect(directOrder('open https://Example.com/Path?A=1')?.url).toBe('https://Example.com/Path?A=1');
-    expect(directOrder('افتح منصة ناجز')?.url).toBe('https://najiz.sa/');
-    expect(directOrder('افتح المفكرة')?.program).toBe('notepad');
-    expect(directOrder('شغل الحاسبة')?.program).toBe('calculator');
-    expect(directOrder('open notepad')?.program).toBe('notepad');
+    for (const t of ['افتح يوتيوب', 'لو سمحت افتح اليوتيوب', 'open youtube.com', 'Open YouTube please']) expect(q(t), t).toBe('youtube|');
+    expect(q('افتح قوقل')).toBe('site|https://www.google.com/');
+    expect(q('افتح example.com')).toBe('site|https://example.com');
+    expect(q('open https://Example.com/Path?A=1')).toBe('site|https://Example.com/Path?A=1');
+    expect(q('افتح منصة ناجز')).toBe('site|https://najiz.sa/');
+    expect(q('افتح المفكرة')).toBe('app|notepad');
+    expect(q('شغل الحاسبة')).toBe('app|calculator');
   });
 
   it('leaves everything else to Ultron', () => {
     for (const t of ['', null, 'وش تقدر تسوي؟', 'لا تفتح يوتيوب', 'افتح report.pdf', 'open setup.exe', 'شغل الواي فاي', 'شغل الكاميرا', 'play pilot mode', 'ابحث عن ملف العقد', 'search my email', 'سكر المفكرة', 'what is youtube', 'افتح file:///c:/x', 'open javascript:alert(1)', 'افتح الباب', 'x'.repeat(300)]) expect(directOrder(t), String(t)).toBeNull();
   });
 
-  it('does them with Ultron stopped or busy, and says done only when it opened', async () => {
-    const { ultron, reply, open } = make();
-    expect(await ultron.ask('شغل محمد عبده', 'site')).toEqual({ ok: true, output: 'فتحت نتائج يوتيوب عن: محمد عبده' });
-    expect(open).toHaveBeenCalledTimes(1);
-    open.mockRejectedValueOnce(new Error('no browser'));
-    expect(await ultron.ask('افتح يوتيوب', 'site')).toEqual({ ok: false, output: 'ما انفتح: no browser' });
+  it('does the steps MAAI sent, stops at the first that fails, and says done only when seen', async () => {
+    const { ultron, reply, doStep, understand } = make();
+    expect(await ultron.ask('ودي أسمع شي', 'site', [{ do: 'play', value: 'محمد عبده' }, { do: 'media', value: 'volume_up' }])).toEqual({ ok: true, output: 'play: محمد عبده\nmedia: volume_up' });
+    expect(await ultron.ask('افتح العقد', 'site', [{ do: 'file', value: 'العقد' }])).toEqual({ ok: true, output: 'file: العقد', answered: true });
+    doStep.mockRejectedValueOnce(new Error('ما ظهرت'));
+    expect(await ultron.ask('x', 'site', [{ do: 'play', value: 'a' }, { do: 'play', value: 'b' }])).toEqual({ ok: false, output: 'ما تم: ما ظهرت' });
+    expect(doStep).toHaveBeenCalledTimes(4);
+    expect(understand).not.toHaveBeenCalled();
     expect(reply).not.toHaveBeenCalled();
-    expect(ultron.view().log).toHaveLength(2);
   });
 
-  it('never asks Windows to hide what it opens, and opens pages from the panel’s own browser', () => {
-    const body = (name: string) => new RegExp(`function ${name}\\([^)]*\\) \\{[\\s\\S]*?\\n\\}\\n`).exec(source)?.[0] ?? '';
-    for (const name of ['openInFront', 'openWithDefault', 'openProgram']) {
-      expect(body(name), name).toContain('spawn(');
-      expect(body(name), name).not.toContain('windowsHide: true');
-    }
-    expect(body('openInFront')).toContain('--user-data-dir=${PANEL_PROFILE}');
-    expect(source).toContain('openInFront(checkOpenUrl(order.url))');
+  it('asks MAAI what an order typed at the laptop means, unless its own rules know it', async () => {
+    const { ultron, doStep, understand } = make();
+    await ultron.ask('شغل محمد عبده', 'panel');
+    expect(understand).not.toHaveBeenCalled();
+    understand.mockResolvedValueOnce({ steps: [{ do: 'play', value: 'فيروز' }], say: '' });
+    expect(await ultron.ask('ودي بشي رايق', 'panel')).toEqual({ ok: true, output: 'play: فيروز' });
+    understand.mockResolvedValueOnce({ steps: [], say: 'أي ملف؟' });
+    expect(await ultron.ask('افتح الملف', 'panel')).toEqual({ ok: true, output: 'أي ملف؟', answered: true });
+    expect(doStep).toHaveBeenCalledTimes(2);
+    understand.mockRejectedValueOnce(new Error('offline'));
+    expect(await ultron.ask('رتب سطح المكتب', 'panel')).toMatchObject({ ok: false, refused: true });
+    expect(ultron.view().log[0].ok).toBe(false);
+  });
+
+  it('gives Ultron the words when the user named it', async () => {
+    const { pc, ultron, reply, doStep } = make();
+    pc.port = 8000;
+    await ultron.ask('خل الترون يقول الوقت', 'site', [{ do: 'ultron', value: 'الوقت' }]);
+    expect(reply).toHaveBeenCalledTimes(1);
+    expect(doStep).not.toHaveBeenCalled();
+  });
+
+  it('starts only programs from its own list, with fixed words', () => {
+    const body = /async function doStep\(step\) \{[\s\S]*?\n\}\n/.exec(source)?.[0] ?? '';
+    expect(body.match(/runTool\(|spawn\(/g)).toHaveLength(3);
+    expect(body).toContain("runTool('cmd.exe', ['/d', '/c', 'start', '', app.start])");
+    expect(body).not.toMatch(/runTool\([^)]*value/);
+    expect(source).toMatch(/openInFront[\s\S]{0,700}--user-data-dir=\$\{PANEL_PROFILE\}/);
   });
 
   it('does nothing on a frozen screen', async () => {
-    const { pc, ultron, reply, open } = make();
+    const { pc, ultron, reply, doStep } = make();
     pc.port = 8000;
     pc.frozen = true;
     for (const t of ['افتح يوتيوب', 'رتب سطح المكتب']) expect(await ultron.ask(t, 'site')).toMatchObject({ ok: false, refused: true });
-    expect(open).not.toHaveBeenCalled();
+    expect(doStep).not.toHaveBeenCalled();
     expect(reply).not.toHaveBeenCalled();
   });
 });

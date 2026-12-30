@@ -36,8 +36,8 @@ const ULTRON_WAIT_MS = 5 * 60_000;
 export function ultronView(data: { status: Pick<BotStatus, 'ultron'>; commands: BotOverview['commands'] }, now = Date.now()): { word: UltronWord | 'away'; level: Level; waiting: boolean; orders: BotCommand[] } {
   const word = data.status.ultron ?? 'away';
   const orders = data.commands.filter((c) => c.kind === 'ultron').slice(0, 5);
-  const waiting = orders.some((c) => (c.status === 'queued' || c.status === 'sent') && now - Date.parse(c.createdAt) < ULTRON_WAIT_MS);
-  return { word, level: word === 'on' ? 'ok' : word === 'mouse' || word === 'starting' ? 'warn' : 'off', waiting, orders };
+  const waiting = orders.some((c) => !c.needsYes && (c.status === 'queued' || c.status === 'sent') && now - Date.parse(c.createdAt) < ULTRON_WAIT_MS);
+  return { word, level: word === 'away' ? 'off' : 'ok', waiting, orders };
 }
 
 /** The linking code as WhatsApp shows it: two halves of four. */

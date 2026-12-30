@@ -47,6 +47,15 @@ export function Ultron({ data, open, onData }: { data: BotOverview; open?: strin
                   <strong className="wrap-anywhere"><bdi dir="auto">{c.text}</bdi></strong>
                   <span className={`md-pill ${c.answered ? 'off' : pillOf(commandLevel(c.status))}`}>{c.answered ? u.answered : t.bt.log.status[c.status]}</span>
                 </div>
+                {c.needsYes && c.status === 'queued' && (
+                  <div className="between wrap">
+                    <span className="sub">{u.asksYes}</span>
+                    <span style={{ display: 'flex', gap: 8 }}>
+                      <button className="btn primary" type="button" disabled={busy} onClick={() => void run(async () => onData(await api.answerLaptop(c.id, true)))}>{u.yes}</button>
+                      <button className="btn secondary" type="button" disabled={busy} onClick={() => void run(async () => onData(await api.answerLaptop(c.id, false)))}>{u.no}</button>
+                    </span>
+                  </div>
+                )}
                 <span className="wrap-anywhere" style={{ whiteSpace: 'pre-wrap' }}><bdi dir="auto">{c.result ?? u.answer}</bdi></span>
                 <span className="sub">{dayTime(c.createdAt, settings.lang)}</span>
               </li>

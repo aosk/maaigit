@@ -85,7 +85,7 @@ const XAI_BASE = (process.env.XAI_BASE_URL || 'https://api.x.ai/v1').replace(/\/
 const SYNC_MS = Math.max(5, Number(process.env.SYNC_MINUTES) || 60) * 60_000;
 const DEVICE = 'WhatsApp bot';
 /** Shown in MAAI's server log, so it is clear which copy of the bot is running. */
-const VERSION = '2026-12-30d';
+const VERSION = '2026-12-31a';
 if (!/^https:\/\//.test(BASE) && !/^http:\/\/localhost(:\d+)?\//.test(BASE)) {
   const found = fs.readdirSync(HERE).filter((f) => f.startsWith('.env'));
   const where = !envUsed
@@ -556,7 +556,7 @@ body.locked .hide-locked { display: none !important; } body.locked .nd, body.loc
   <div class="card" id="ul-card" hidden>
     <div class="ul-head"><h2>Ultron</h2><span class="led" id="ul-led"></span><b id="ul-st" role="status"></b><button class="primary" id="ul-start" type="button">تشغيل</button><button id="ul-stop" type="button">إيقاف</button></div>
     <div class="dim" id="ul-note"></div>
-    <div class="dim">أوامر مباشرة تشتغل حتى لو Ultron واقف: «شغّل محمد عبده»، «ابحث عن …»، «افتح يوتيوب»، «افتح المفكرة». وغيرها يروح لـUltron.</div>
+    <div class="dim">اكتب بأي صيغة، عربي أو إنجليزي: «ودي أسمع محمد عبده»، «افتح ناجز»، «ارفع الصوت»، «افتح ملف العقد». Claude يفهم الأمر والبوت ينفّذه، حتى لو Ultron واقف.</div>
     <form class="ul-ask" id="ul-form"><input id="ul-text" maxlength="1000" dir="auto" autocomplete="off" placeholder="اكتب الأمر هنا…" aria-label="أمر للابتوب"><button class="primary" id="ul-send" type="submit">أرسل</button></form>
     <ul class="ul-list" id="ul-list" aria-live="polite"></ul>
   </div>
@@ -1804,12 +1804,199 @@ function openInFront(href) {
     });
   });
 }
+/* WINDOWS-START (tests/windows-open.mjs runs this on a real Windows) */
+/**
+ * Waits for a window that was not there before, puts it in front, and says its title. Windows does not let a program
+ * in the background take the front, but does let it lift a window above the others: top-most for a moment, then not.
+ * It writes "ready" once it knows which windows were there, so what is started after that is seen as new.
+ */
+const LIFT = String.raw`
+$ErrorActionPreference = 'Stop'
+Add-Type -TypeDefinition @'
+using System; using System.Text; using System.Collections.Generic; using System.Runtime.InteropServices;
+public static class MaaiWin {
+  delegate bool Each(IntPtr h, IntPtr l);
+  [DllImport("user32.dll")] static extern bool EnumWindows(Each f, IntPtr l);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint p);
+  [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int c);
+  [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr a, int x, int y, int w, int t, uint f);
+  [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
+  public static string Title(IntPtr h) { var s = new StringBuilder(300); GetWindowText(h, s, 300); return s.ToString(); }
+  public static List<IntPtr> All(string names) {
+    var want = new HashSet<string>(names.ToLowerInvariant().Split(',')); var found = new List<IntPtr>();
+    EnumWindows((h, l) => {
+      if (!IsWindowVisible(h) || Title(h).Length == 0) return true;
+      uint p; GetWindowThreadProcessId(h, out p);
+      try { if (want.Contains(System.Diagnostics.Process.GetProcessById((int)p).ProcessName.ToLowerInvariant())) found.Add(h); } catch {}
+      return true;
+    }, IntPtr.Zero);
+    return found;
+  }
+  public static void Lift(IntPtr h) {
+    if (IsIconic(h)) ShowWindow(h, 9);
+    SetWindowPos(h, new IntPtr(-1), 0, 0, 0, 0, 0x43); SetWindowPos(h, new IntPtr(-2), 0, 0, 0, 0, 0x43); SetForegroundWindow(h);
+  }
+}
+'@
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
+$before = @([MaaiWin]::All($env:MAAI_NAMES))
+[Console]::Out.WriteLine('ready'); [Console]::Out.Flush()
+$hit = [IntPtr]::Zero
+for ($i = 0; $i -lt 50 -and $hit -eq [IntPtr]::Zero; $i++) {
+  Start-Sleep -Milliseconds 200
+  $now = @([MaaiWin]::All($env:MAAI_NAMES))
+  foreach ($h in $now) { if ($before -notcontains $h) { $hit = $h; break } }
+  if ($hit -eq [IntPtr]::Zero -and $env:MAAI_REUSE -eq '1' -and $i -ge 12 -and $now.Count) { $hit = $now[0] }
+}
+if ($hit -eq [IntPtr]::Zero) { [Console]::Out.WriteLine('none') }
+else { [MaaiWin]::Lift($hit); Start-Sleep -Milliseconds 600; [MaaiWin]::Lift($hit); [Console]::Out.WriteLine('shown ' + [MaaiWin]::Title($hit)) }
+`;
+/**
+ * Starts something and says whether its window really showed: 'shown', 'none' (nothing came in ten seconds), or
+ * 'unknown' (not Windows, or this computer does not let the check run). `reuse`: a program that may open in the
+ * window it already has.
+ */
+async function startSeen(names, start, reuse = false) {
+  if (process.platform !== 'win32') {
+    await start();
+    return 'unknown';
+  }
+  const system = process.env.SystemRoot ?? 'C:\\Windows';
+  const eye = spawn(path.join(system, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'), ['-NoProfile', '-NonInteractive', '-Command', LIFT], { windowsHide: true, stdio: ['ignore', 'pipe', process.env.CI ? 'inherit' : 'ignore'], env: { ...process.env, MAAI_NAMES: names, MAAI_REUSE: reuse ? '1' : '' } });
+  let said = '';
+  let over = false;
+  eye.stdout.on('data', (d) => (said += d));
+  const end = () => (over = true);
+  eye.once('error', end);
+  eye.once('close', end);
+  const until = async (test, ms) => {
+    for (const from = Date.now(); Date.now() - from < ms && !over && !test(); ) await new Promise((r) => setTimeout(r, 50));
+    return test();
+  };
+  const ready = await until(() => /^ready/m.test(said), 12_000);
+  await start();
+  if (ready) await until(() => /^(shown|none)/m.test(said), 14_000);
+  const out = /^(shown|none)/m.exec(said)?.[1] ?? 'unknown';
+  if (!over) eye.kill();
+  return out;
+}
+/**
+ * Runs one of Windows' own small tools with fixed words, and says whether it reported success. No pipes: a program it
+ * starts would hold them open, and the tool would seem to run until that program is closed.
+ */
+const runTool = (file, args) =>
+  new Promise((resolve) => {
+    const child = spawn(file, args, { windowsHide: true, stdio: 'ignore' });
+    const late = setTimeout(() => child.kill(), 15_000);
+    child.once('error', () => resolve(false));
+    child.once('exit', (code) => {
+      clearTimeout(late);
+      resolve(code === 0);
+    });
+  });
+/* WINDOWS-END */
+/** A page in the panel's browser, seen and put in front; if nothing showed, once more in the computer's own browser. */
+async function openPage(href) {
+  const chrome = findBrowser();
+  if (chrome) {
+    const seen = await startSeen(path.basename(chrome).replace(/\.exe$/i, ''), () => openInFront(href));
+    if (seen !== 'none') return seen;
+  }
+  return startSeen('chrome,msedge,firefox,brave,opera', () => openWithDefault(href, true), true);
+}
+/** The programs an order can open: what Windows calls each, and the names its window goes by. Nothing else is ever started. */
+const APPS = {
+  notepad: { ar: 'المفكرة', start: 'notepad', names: 'notepad', exe: ['notepad.exe'] },
+  calculator: { ar: 'الحاسبة', start: 'calc', names: 'calculatorapp,applicationframehost,win32calc', exe: ['CalculatorApp.exe', 'win32calc.exe'] },
+  paint: { ar: 'الرسام', start: 'mspaint', names: 'mspaint', exe: ['mspaint.exe'] },
+  files: { ar: 'مستكشف الملفات', start: 'explorer', names: 'explorer' },
+  settings: { ar: 'إعدادات ويندوز', start: 'ms-settings:', names: 'systemsettings,applicationframehost' },
+  word: { ar: 'Word', start: 'winword', names: 'winword', exe: ['WINWORD.EXE'] },
+  excel: { ar: 'Excel', start: 'excel', names: 'excel', exe: ['EXCEL.EXE'] },
+  powerpoint: { ar: 'PowerPoint', start: 'powerpnt', names: 'powerpnt', exe: ['POWERPNT.EXE'] },
+  outlook: { ar: 'Outlook', start: 'outlook', names: 'outlook,olk', exe: ['OUTLOOK.EXE', 'olk.exe'] },
+  teams: { ar: 'Teams', start: 'ms-teams:', names: 'ms-teams,teams', exe: ['ms-teams.exe', 'Teams.exe'] },
+};
+const windowsOnly = () => {
+  if (process.platform !== 'win32') throw new Error('هذا الأمر على ويندوز فقط.');
+};
+const KEYS = { play_pause: [179, 'ضغطت تشغيل/إيقاف مؤقت'], next: [176, 'التالي'], previous: [177, 'السابق'], volume_up: [175, 'رفعت الصوت'], volume_down: [174, 'خفضت الصوت'], mute: [173, 'ضغطت كتم الصوت'] };
+/** The first video YouTube finds, so it plays at once; '' when its page cannot be read (the results are opened then). */
+async function firstVideo(what) {
+  try {
+    const res = await fetch(`https://www.youtube.com/results?search_query=${encodeURIComponent(what)}`, { headers: { 'accept-language': 'ar,en' }, signal: AbortSignal.timeout(6000) });
+    return /"videoRenderer":\{"videoId":"([\w-]{11})"/.exec(await res.text())?.[1] ?? '';
+  } catch {
+    return '';
+  }
+}
+/** One step of an order. { text, sure }: what was done in words, and whether it was seen to happen. Throws when it was not. */
+async function doStep(step) {
+  const value = String(step?.value ?? '').slice(0, 2000);
+  const opened = (seen, text) => {
+    if (seen === 'none') throw new Error(`طلبت من ويندوز يفتحه وما ظهرت أي نافذة (${text})`);
+    return { text: seen === 'shown' ? `${text} وظهرت قدام.` : `${text}، بس ما قدرت أتأكد إنها ظهرت.`, sure: seen === 'shown' };
+  };
+  const results = (q) => (q ? `https://www.youtube.com/results?search_query=${encodeURIComponent(q)}` : 'https://www.youtube.com/');
+  switch (step?.do) {
+    case 'play': {
+      const video = await firstVideo(value);
+      return opened(await openPage(video ? `https://www.youtube.com/watch?v=${video}` : results(value)), video ? `شغّلت أول نتيجة في يوتيوب عن: ${value}` : `فتحت نتائج يوتيوب عن: ${value}`);
+    }
+    case 'youtube':
+      return opened(await openPage(results(value)), value ? `فتحت نتائج يوتيوب عن: ${value}` : 'فتحت يوتيوب');
+    case 'search':
+      return opened(await openPage(`https://www.google.com/search?q=${encodeURIComponent(value)}`), `فتحت بحث قوقل عن: ${value}`);
+    case 'site':
+      return opened(await openPage(checkOpenUrl(value)), `فتحت ${new URL(value).host}`);
+    case 'app': {
+      windowsOnly();
+      const app = Object.hasOwn(APPS, value) ? APPS[value] : null;
+      if (!app) throw new Error('هذا البرنامج مو في القائمة.');
+      return opened(await startSeen(app.names, () => runTool('cmd.exe', ['/d', '/c', 'start', '', app.start]), true), `فتحت ${app.ar}`);
+    }
+    case 'close': {
+      windowsOnly();
+      const app = Object.hasOwn(APPS, value) ? APPS[value] : null;
+      if (!app?.exe) throw new Error('هذا البرنامج ما أقفله.');
+      // Asked to close, never forced: a program with unsaved work asks about it first.
+      const any = (await Promise.all(app.exe.map((exe) => runTool('taskkill.exe', ['/IM', exe])))).some(Boolean);
+      if (!any) throw new Error(`${app.ar} مو مفتوح، أو ما قبل يقفل.`);
+      return { text: `طلبت من ${app.ar} يقفل. لو فيه شغل ما انحفظ بيسأل عنه على الشاشة.`, sure: true };
+    }
+    case 'media': {
+      windowsOnly();
+      const key = Object.hasOwn(KEYS, value) ? KEYS[value] : null;
+      if (!key) throw new Error('زر غير معروف.');
+      const times = value.startsWith('volume_') ? 5 : 1;
+      if (!(await runTool('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `$k = New-Object -ComObject WScript.Shell; 1..${times} | ForEach-Object { $k.SendKeys([char]${key[0]}) }`]))) throw new Error('ويندوز ما قبل ضغطة الزر.');
+      return { text: `${key[1]}.`, sure: true };
+    }
+    case 'file': {
+      const file = await findTarget(value);
+      if (isProgramPath(file)) throw new Error('هذا برنامج أو سكربت، وما أفتحه.');
+      if (fs.statSync(file).isFile() && !OPENABLE.test(file)) throw new Error('أفتح المستندات والصور والمقاطع فقط.');
+      await openWithDefault(file, false);
+      return { text: `طلبت فتح ${path.basename(file)}، بس ما قدرت أتأكد إنه ظهر.`, sure: false };
+    }
+    case 'freeze': {
+      const no = screenLock.hasPin() ? screenLock.lock() : 'ما فيه رقم سري للشاشة. اضغط «تجميد» من اللابتوب أول مرة واختره.';
+      if (no) throw new Error(no);
+      return { text: 'جمّدت الشاشة.', sure: true };
+    }
+    default:
+      throw new Error('خطوة غير معروفة.');
+  }
+}
 function openPanel(address) {
   const chrome = findBrowser();
   const profile = PANEL_PROFILE;
   try {
     // PANEL_KIOSK=on: the browser's own kiosk window (no way out of full screen but closing it).
-    if (chrome) spawn(chrome, [`--app=${address}`, `--user-data-dir=${profile}`, /^(on|yes|true|1)$/i.test(process.env.PANEL_KIOSK ?? '') ? '--kiosk' : '--start-fullscreen', '--no-first-run', '--no-default-browser-check'], { detached: true, stdio: 'ignore' }).unref();
+    if (chrome) spawn(chrome, [`--app=${address}`, `--user-data-dir=${profile}`, /^(on|yes|true|1)$/i.test(process.env.PANEL_KIOSK ?? '') ? '--kiosk' : '--start-fullscreen', '--no-first-run', '--no-default-browser-check', '--autoplay-policy=no-user-gesture-required'], { detached: true, stdio: 'ignore' }).unref();
     else if (process.platform === 'darwin') spawn('open', [address], { detached: true, stdio: 'ignore' }).unref();
     else if (process.platform === 'win32') spawn('cmd', ['/c', 'start', '', address], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
     else spawn('xdg-open', [address], { detached: true, stdio: 'ignore' }).unref();
@@ -1975,21 +2162,21 @@ function deviceHealth() {
 
 // ULTRON-START (server/device-bot-ultron.test.ts runs this block on its own; keep it free of other names)
 /**
- * Orders plain enough for the bot to do by itself, with no model that may answer without doing: open or search
+ * Orders plain enough to need no model, as one step (see doStep). Used at the laptop, and when Claude cannot be asked: open or search
  * YouTube, search Google, open a site, and two harmless programs. In Arabic or English. Anything else is null, and is
  * Ultron's. What is searched for is only ever put in a search address, never run.
  */
 const SITES = [
-  [/^(?:ال)?(?:جيميل|gmail)$/, 'Gmail', 'https://mail.google.com/'],
-  [/^(?:خرائط|خرايط)(?: (?:قوقل|جوجل))?$|^google maps$/, 'خرائط قوقل', 'https://maps.google.com/'],
-  [/^(?:تويتر|منصه اكس|twitter)$/, 'X', 'https://x.com/'],
-  [/^(?:منصه )?ناجز$|^najiz$/, 'ناجز', 'https://najiz.sa/'],
-  [/^(?:منصه )?ابشر$|^absher$/, 'أبشر', 'https://www.absher.sa/'],
-  [/^(?:نتفلكس|نتفليكس|netflix)$/, 'Netflix', 'https://www.netflix.com/'],
+  [/^(?:ال)?(?:جيميل|gmail)$/, 'https://mail.google.com/'],
+  [/^(?:خرائط|خرايط)(?: (?:قوقل|جوجل))?$|^google maps$/, 'https://maps.google.com/'],
+  [/^(?:تويتر|منصه اكس|twitter)$/, 'https://x.com/'],
+  [/^(?:منصه )?ناجز$|^najiz$/, 'https://najiz.sa/'],
+  [/^(?:منصه )?ابشر$|^absher$/, 'https://www.absher.sa/'],
+  [/^(?:نتفلكس|نتفليكس|netflix)$/, 'https://www.netflix.com/'],
 ];
 const PROGRAMS = [
-  [/^(?:ال)?مفكره$|^notepad$/, 'المفكرة', 'notepad'],
-  [/^(?:الاله )?(?:ال)?حاسبه$|^(?:the )?calc(?:ulator)?$/, 'الحاسبة', 'calculator'],
+  [/^(?:ال)?مفكره$|^notepad$/, 'notepad'],
+  [/^(?:الاله )?(?:ال)?حاسبه$|^(?:the )?calc(?:ulator)?$/, 'calculator'],
 ];
 function directOrder(said) {
   const text = String(said ?? '').normalize('NFC').replace(/[\u064B-\u0652\u0640\u200E\u200F]/g, '').replace(/["'“”«»]/g, (q) => (q === "'" ? q : ' ')).replace(/\s+/g, ' ').trim()
@@ -2007,13 +2194,14 @@ function directOrder(said) {
     const skip = new RegExp(`^ ?(?:(?:و|ثم |and |then )? ?(?:${PLAY}|${FIND}|start)(?= |$))? ?(?:(?:عن|for) )?`).exec(flat.slice(from, to));
     return text.slice(from + (skip ? skip[0].length : 0), to).trim();
   };
-  const youtube = (q) => (q ? { url: `https://www.youtube.com/results?search_query=${encodeURIComponent(q)}`, say: `فتحت نتائج يوتيوب عن: ${q}` } : { url: 'https://www.youtube.com/', say: 'فتحت يوتيوب.' });
-  const google = (q) => (q ? { url: `https://www.google.com/search?q=${encodeURIComponent(q)}`, say: `فتحت بحث قوقل عن: ${q}` } : { url: 'https://www.google.com/', say: 'فتحت قوقل.' });
+  const youtube = (q, play = false) => ({ do: play && q ? 'play' : 'youtube', value: q });
+  const google = (q) => (q ? { do: 'search', value: q } : { do: 'site', value: 'https://www.google.com/' });
+  const plays = new RegExp(`(?:^| |و)${PLAY} `).test(flat);
 
   let m = new RegExp(`^(?:${OPEN} )?(?:موقع )?(${YT})$`).exec(flat);
   if (m) return youtube('');
   m = new RegExp(`^${OPEN} (?:علي |في )?(?:${YT})(?= )`).exec(flat);
-  if (m) return youtube(rest(m[0].length));
+  if (m) return youtube(rest(m[0].length), plays);
   m = new RegExp(`^${OPEN} ${GG}$`).exec(flat);
   if (m) return google('');
   m = new RegExp(`^${OPEN} ${GG}(?= )(?! (?:maps|drive|chrome|docs))`).exec(flat);
@@ -2022,19 +2210,19 @@ function directOrder(said) {
   m = new RegExp(`^(?:${OPEN}|${PLAY}|start) (?:موقع |تطبيق |برنامج )?(.+)$`).exec(flat);
   if (m) {
     const site = SITES.find(([name]) => name.test(m[1]));
-    if (site) return { url: site[2], say: `فتحت ${site[1]}.` };
+    if (site) return { do: 'site', value: site[1] };
     const program = PROGRAMS.find(([name]) => name.test(m[1]));
-    if (program) return { program: program[2], say: `فتحت ${program[1]}. لو ما شفتها، هي ورا شاشة «مكتب معي»: Alt+Tab.` };
+    if (program) return { do: 'app', value: program[1] };
   }
   // A web address, and not a file's name.
   m = new RegExp(`^${OPEN} (?:موقع )?((?:https?://)?(?:[a-z0-9-]+\\.)+[a-z]{2,24}(?:[/?#]\\S*)?)$`).exec(flat);
   if (m && !/^[^/]+\.(?:exe|msi|bat|cmd|com|ps1|vbs|js|sh|py|zip|rar|docx?|xlsx?|pptx?|pdf|txt|csv|jpe?g|png|gif|mp[34]|mov)$/.test(m[1].replace(/^https?:\/\//, '')) || (m && /^(?:https?:\/\/)?(?:www\.)?[a-z0-9-]+\.com$/.test(m[1]))) {
     const typed = text.slice(text.length - m[1].length);
-    return { url: /^https?:/i.test(typed) ? typed : `https://${typed}`, say: `فتحت ${typed}` };
+    return { do: 'site', value: /^https?:/i.test(typed) ? typed : `https://${typed}` };
   }
   // "play ..." is a song or a clip, unless it is a part of the computer or two orders in one.
   m = new RegExp(`^${PLAY} (.+?)(?: (?:في|علي|من|on|in) (?:${YT}))?$`).exec(flat);
-  if (m && !/(?:^|\s)(?:ال)?(?:جهاز|كمبيوتر|لابتوب|واي فاي|وايفاي|بلوتوث|كاميرا|شاشه|بوت|وضع|برنامج|تطبيق|ملف|ultron|الترون|اولترون|pilot|mode|bluetooth|wifi|camera)(?:\s|$)/.test(m[1])) return youtube(text.slice(flat.indexOf(m[1]), flat.indexOf(m[1]) + m[1].length));
+  if (m && !/(?:^|\s)(?:ال)?(?:جهاز|كمبيوتر|لابتوب|واي فاي|وايفاي|بلوتوث|كاميرا|شاشه|بوت|وضع|برنامج|تطبيق|ملف|ultron|الترون|اولترون|pilot|mode|bluetooth|wifi|camera)(?:\s|$)/.test(m[1])) return youtube(text.slice(flat.indexOf(m[1]), flat.indexOf(m[1]) + m[1].length), true);
 
   m = new RegExp(`^${FIND} (?:في |ب|علي |on |in )?(${YT}|${GG})(?= )`).exec(flat);
   if (m) return new RegExp(`^(?:${YT})$`).test(m[1]) ? youtube(rest(m[0].length)) : google(rest(m[0].length));
@@ -2128,30 +2316,54 @@ function createUltron(io) {
       return s.state === 'on' ? 'Ultron لسه شغّال: اقفله من المكان اللي شغّلته منه.' : '';
     },
     /** One order, and what came of it: { ok, output }. Never throws. */
-    async ask(text, from) {
+    async ask(text, from, given = null) {
       const order = typeof text === 'string' ? text.trim() : '';
       if (!order || order.length > 1000) return { ok: false, output: 'اكتب أمر من ١ إلى ١٠٠٠ حرف.', refused: true };
       // Whoever is beside a frozen screen must not find a browser or a program opened over it.
       if (io.frozen()) return { ok: false, output: 'شاشة اللابتوب مجمّدة. افتحها برقمك السري عشان تنفّذ الأوامر.', refused: true };
-      const direct = directOrder(order);
-      if (direct) {
-        const entry = note(order, from);
-        try {
-          await io.open(direct);
-          Object.assign(entry, { ok: true, output: direct.say });
-        } catch (error) {
-          Object.assign(entry, { ok: false, output: `ما انفتح: ${io.why(error)}` });
+      const plain = given ? null : directOrder(order);
+      let steps = given ?? (plain ? [plain] : null);
+      let entry = null;
+      if (!steps && from === 'panel') {
+        // Typed here: read by Claude through MAAI, as one written in the app is before it comes.
+        entry = note(order, from);
+        const read = await io.understand(order).catch(() => null);
+        if (Array.isArray(read?.steps) && read.steps.length) steps = read.steps;
+        else if (Array.isArray(read?.steps) && read.say) {
+          Object.assign(entry, { ok: true, output: String(read.say).slice(0, 300) });
+          return { ok: true, output: entry.output, answered: true };
         }
-        return { ok: entry.ok, output: entry.output };
       }
-      if (busy) return { ok: false, output: 'Ultron ينفّذ أمر قبله. جرّب بعد ما يخلص.', refused: true };
+      if (Array.isArray(steps) && steps.length === 1 && steps[0]?.do === 'ultron') steps = null;
+      if (steps) {
+        entry ??= note(order, from);
+        const said = [];
+        let sure = true;
+        try {
+          for (const step of steps.slice(0, 4)) {
+            const out = await io.doStep(step);
+            said.push(out.text);
+            sure = sure && out.sure;
+          }
+          Object.assign(entry, { ok: true, output: said.join('\n') });
+          return { ok: true, output: entry.output, ...(sure ? {} : { answered: true }) };
+        } catch (error) {
+          Object.assign(entry, { ok: false, output: [...said, `ما تم: ${io.why(error)}`].join('\n') });
+          return { ok: false, output: entry.output };
+        }
+      }
+      const drop = (out) => {
+        if (entry) Object.assign(entry, { ok: out.ok, output: out.output });
+        return out;
+      };
+      if (busy) return drop({ ok: false, output: 'Ultron ينفّذ أمر قبله. جرّب بعد ما يخلص.', refused: true });
       busy = true;
       try {
         // Looked at again just before: it may have been started by hand, with the mouse, since the last look.
         await check();
-        if (s.state !== 'on') return { ok: false, output: s.state === 'none' ? 'Ultron مو مثبّت على اللابتوب.' : s.state === 'starting' ? 'Ultron لسه يشتغل. جرّب بعد دقيقة.' : 'Ultron واقف. شغّله من «مكتب معي» ← الإدارة.', refused: true };
-        if (s.mouse) return { ok: false, output: 'التحكم بالماوس مفتوح في Ultron. وقّفه وشغّله من «مكتب معي» عشان تنرسل له الأوامر.', refused: true };
-        const entry = note(order, from);
+        if (s.state !== 'on') return drop({ ok: false, output: s.state === 'none' ? 'Ultron مو مثبّت على اللابتوب.' : s.state === 'starting' ? 'Ultron لسه يشتغل. جرّب بعد دقيقة.' : 'Ultron واقف. شغّله من «مكتب معي» ← الإدارة.', refused: true });
+        if (s.mouse) return drop({ ok: false, output: 'التحكم بالماوس مفتوح في Ultron. وقّفه وشغّله من «مكتب معي» عشان تنرسل له الأوامر.', refused: true });
+        entry ??= note(order, from);
         try {
           const answer = await io.reply(port, { conversation_id: `maai-${io.id()}`, messages: [{ role: 'user', content: order }] });
           const said = String(answer?.text ?? '').trim().slice(0, 3500);
@@ -2175,19 +2387,6 @@ function createUltron(io) {
 const ultronDir = () => [process.env.ULTRON_DIR, path.join(os.homedir(), 'Desktop', 'OpenUltron'), path.join(os.homedir(), 'OneDrive', 'Desktop', 'OpenUltron')].find((d) => d && fs.existsSync(ultronPython(d))) ?? '';
 /** Its own Python, there once it is installed (python.exe, or the one that opens no window). */
 const ultronPython = (dir, windowless = false) => (process.platform === 'win32' ? path.join(dir, '.venv', 'Scripts', windowless ? 'pythonw.exe' : 'python.exe') : path.join(dir, '.venv', 'bin', 'python'));
-/** The two programs an order can open, by their own fixed place in Windows; nothing the user or a page wrote is ever run. */
-function openProgram(name) {
-  const file = { notepad: 'notepad.exe', calculator: 'calc.exe' }[name];
-  if (process.platform !== 'win32' || !file) return Promise.reject(new Error('هذا البرنامج يفتح على ويندوز فقط.'));
-  return new Promise((resolve, reject) => {
-    const child = spawn(path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', file), [], { detached: true, stdio: 'ignore' });
-    child.once('error', reject);
-    child.once('spawn', () => {
-      child.unref();
-      resolve();
-    });
-  });
-}
 /** What Ultron is started with: this computer's settings, without the bot's own (its key, the user's number) and without the mouse. */
 const ultronEnv = () => ({ ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !envNames.has(name) && !/^(MAAI|XAI|GROK)_/.test(name))), ULTRON_DISABLE_DESKTOP_CONTROL: '1', ULTRON_DISABLE_BUGBOUNTY: '1' });
 async function ultronFetch(port, where, options, ms) {
@@ -2202,7 +2401,8 @@ const ultron = createUltron({
   why: (error) => (error?.name === 'TimeoutError' ? 'طوّل أكثر من ٤ دقايق' : why(error)),
   installed: () => Boolean(ultronDir()),
   frozen: () => screenLock.locked(),
-  open: (order) => (order.program ? openProgram(order.program) : openInFront(checkOpenUrl(order.url))),
+  doStep,
+  understand: (text) => askMaai('POST', '/laptop', { text }),
   get: (port, where) => ultronFetch(port, where, {}, 3000),
   reply: (port, body) => ultronFetch(port, '/v1/ultron/reply', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }, 4 * 60_000),
   start: () =>
@@ -2235,10 +2435,10 @@ async function ultronAct(what, order) {
   return no;
 }
 /** The log says that an order came and how it ended, never what was asked or answered. */
-async function ultronAsk(order, from) {
+async function ultronAsk(order, from, steps = null) {
   busyCommands++;
   try {
-    const out = await ultron.ask(order, from);
+    const out = await ultron.ask(order, from, steps);
     log(`Action ultron: an order from ${from === 'site' ? 'MAAI' : 'the panel'} ${out.ok ? (out.answered ? 'was answered' : 'was done') : 'was not done'}`);
     return out;
   } finally {
@@ -3584,7 +3784,7 @@ async function handleAll(commands) {
         log(result.output);
       } else if (c.kind === 'ultron') {
         // An order can take minutes: it runs beside the rest, so no reply on WhatsApp waits for it.
-        void ultronAsk(c.text, 'site').then((out) => maai('POST', `/commands/${c.id}/result`, { ok: out.ok, output: out.output, ...(out.answered ? { answered: true } : {}) })).catch((e) => log(why(e)));
+        void ultronAsk(c.text, 'site', Array.isArray(c.steps) ? c.steps : null).then((out) => maai('POST', `/commands/${c.id}/result`, { ok: out.ok, output: out.output, ...(out.answered ? { answered: true } : {}) })).catch((e) => log(why(e)));
         continue;
       } else if (c.kind === 'task' && c.action) {
         log(`Action ${c.action}: ${c.text.slice(0, 80)}`);

@@ -8,6 +8,8 @@ export type UsagePurpose =
   | 'chat'
   /** The cheap first pass that picks which chat tools to offer this turn (see server/ai/route.ts). */
   | 'chat-route'
+  /** Orders to the user's laptop, turned into steps (see server/laptop.ts). */
+  | 'laptop'
   | 'briefing'
   | 'email-digest'
   | 'email-draft'

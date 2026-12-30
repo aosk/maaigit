@@ -253,6 +253,7 @@ async function answer(conversation: Conversation, userText: string, lang: Lang, 
   const said = [...conversation.turns.filter((t) => t.role === 'user').slice(-SAID_TURNS).map((t) => t.text), userText, ...(picked ? [picked.label] : [])].join('\n');
   const choices: ChatChoice[] = [];
   const ctx: ToolContext = {
+    message: userText,
     offered,
     offer: (more) => {
       for (const c of more) if (choices.length < 6 && !choices.some((x) => x.label === c.label)) choices.push(c);
