@@ -20,7 +20,7 @@ import { claimInbound } from './inbound.js';
 // The key, the checks on what the bot sends and the commands have their own files; the rest of the server still imports them from here.
 export { BotInputError } from './bot-input.js';
 export { botConnected, createKey, keyMatches, revokeKey } from './bot-key.js';
-export { botOnline, DEVICE_ACTIONS, deviceTarget, finishCommand, queueCommand, recentResults, takeCommands, waitForCommands, watchOtpFailures } from './bot-commands.js';
+export { botOnline, DEVICE_ACTIONS, deviceTarget, finishCommand, queueCommand, recentResults, sendingPausedUntil, takeCommands, waitForCommands, watchOtpFailures } from './bot-commands.js';
 
 /** Most messages in one delivery. */
 export const MAX_BATCH = 200;

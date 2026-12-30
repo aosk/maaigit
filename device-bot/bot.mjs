@@ -82,7 +82,7 @@ const XAI_BASE = (process.env.XAI_BASE_URL || 'https://api.x.ai/v1').replace(/\/
 const SYNC_MS = Math.max(5, Number(process.env.SYNC_MINUTES) || 60) * 60_000;
 const DEVICE = 'WhatsApp bot';
 /** Shown in MAAI's server log, so it is clear which copy of the bot is running. */
-const VERSION = '2026-12-29f';
+const VERSION = '2026-12-30a';
 if (!/^https:\/\//.test(BASE) && !/^http:\/\/localhost(:\d+)?\//.test(BASE)) {
   const found = fs.readdirSync(HERE).filter((f) => f.startsWith('.env'));
   const where = !envUsed
@@ -2634,7 +2634,8 @@ async function sendVoice(msg, item) {
   // MAAI cannot be reached: say so on WhatsApp straight from here.
   const notice = '🤖 MAAI\nما قدرت أوصل رسالتك الصوتية لـ MAAI. أرسلها مرة ثانية بعد قليل أو اكتبها.\nCould not pass your voice note to MAAI. Send it again in a moment, or type it.';
   rememberSent(msg.from, notice);
-  await withTimeout(wa.sendMessage(msg.from, notice), 45_000, 'sending a notice').catch(() => {});
+  await typeLikeAPerson(msg.from, notice, 'prompt').catch(() => {});
+  await withTimeout(wa.sendMessage(msg.from, notice), 45_000, 'sending a notice').catch(() => {}).finally(() => typing.stop(msg.from));
 }
 
 async function onMessage(msg) {
@@ -3001,6 +3002,24 @@ function createTyping(io) {
     },
   };
 }
+/**
+ * How a message is typed, by who is waiting for it. Every message to a person shows "typing…" first, for about as
+ * long as its text takes to type, and never with the same timing twice:
+ * - normal: MAAI's own replies and reminders (a pause as if reading, then 4 to 7 characters a second, 2 to 14 s).
+ * - prompt: a reply the user approved in the app and expects to go now (a short pause, faster typing, at most 7 s).
+ * - quick: a sign-in code someone is waiting for (at most 3 s).
+ */
+const PACES = {
+  normal: { wait: [1500, 6000], perChar: [140, 250], least: 2000, most: 14_000 },
+  prompt: { wait: [400, 1200], perChar: [90, 160], least: 1500, most: 7000 },
+  quick: { wait: [500, 1500], perChar: [140, 250], least: 2000, most: 3000 },
+};
+/** How long to wait before "typing…" shows, and how long it shows, for a text of this many characters. */
+function typingPlan(pace, length, between) {
+  const p = PACES[pace] ?? PACES.normal;
+  return { wait: between(...p.wait), type: Math.min(p.most, Math.max(p.least, length * between(...p.perChar))) };
+}
+
 // GUARDS-END
 const MAX_FILE_MB = 60;
 
@@ -3149,13 +3168,13 @@ const typingTo = (phones) => {
   if (Array.isArray(phones)) void typing.set(phones.map((p) => chatOf[p]).filter(Boolean));
 };
 
-/** Before an automatic reply: "typing…" for about as long as typing the text takes, or a last moment when it already shows. */
-async function typeLikeAPerson(target, text, quick = false) {
+/** Before any message: a short pause, then "typing…" for about as long as its text takes to type (see typingPlan). */
+async function typeLikeAPerson(target, text, pace = 'normal') {
   if (typing.hold(target)) return pause(between(1500, 4000));
-  await pause(quick ? between(500, 1500) : between(1500, 6000));
+  const plan = typingPlan(pace, String(text ?? '').length, between);
+  await pause(plan.wait);
   await typing.start(target);
-  // About 4 to 7 characters a second, at least 2 seconds and at most 14.
-  await pause(Math.min(quick ? 3000 : 14_000, Math.max(2000, String(text ?? '').length * between(140, 250))));
+  await pause(plan.type);
 }
 
 async function handleAll(commands) {
@@ -3176,9 +3195,9 @@ async function handleAll(commands) {
         if (!chatOf[c.phone] && found === null) throw new Error(`+${c.phone} is not on WhatsApp`);
         const target = chatOf[c.phone] || idText(found) || `${c.phone}@c.us`;
         rememberSent(target, c.text);
-        // An automatic reply to a person comes like one typed by hand: a short pause, then "typing…" for about as
-        // long as the text takes to type (never the same timing twice). Notes to the user himself come the same way.
-        if (c.automatic) await typeLikeAPerson(target, c.text, c.tag === 'otp'); // someone is waiting for a sign-in code
+        // Every message comes like one typed by hand: a short pause, then "typing…" for about as long as the text
+        // takes to type (see PACES). A reply the user approved in the app goes the same way, only sooner.
+        await typeLikeAPerson(target, c.text, c.tag === 'otp' ? 'quick' : c.automatic ? 'normal' : 'prompt');
         // With a picture: the text is its caption. If the picture cannot be used, the text goes alone and the result says why.
         let media = null;
         let note = '';

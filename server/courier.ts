@@ -8,6 +8,7 @@ import { askForFile, fileBlock, type MediaFile } from './media.js';
 import { alertMessage } from './notify.js';
 import { RETENTION } from './retention.js';
 import { agentEnabled, save, state } from './store.js';
+import { oneOf } from './vary.js';
 
 /**
  * Replies to delivery couriers (the owner switches it on in the Couriers settings). A stranger's private message is
@@ -105,9 +106,18 @@ type Lang = 'ar' | 'en';
 const langOf = (code: string): Lang => (code === 'ar' ? 'ar' : 'en');
 
 const TEXTS = {
-  short: { ar: (a: string) => `الله يحييك، هذا العنوان:\n${a}`, en: (a: string) => `Hello, here is the address:\n${a}` },
-  details: { ar: (d: string) => `الله يحييك، هذه تفاصيل الموقع:\n${d.slice(0, 900)}`, en: (d: string) => `Hello, here are the location details:\n${d.slice(0, 900)}` },
-  payment: { ar: 'لحظة، أبلّغ عبدالرحمن', en: 'One moment, I will tell him' },
+  short: {
+    ar: (a: string) => `${oneOf(['الله يحييك، هذا العنوان:', 'حياك الله، العنوان:', 'هلا، تفضل العنوان:', 'الله يحييك، العنوان هنا:'])}\n${a}`,
+    en: (a: string) => `${oneOf(['Hello, here is the address:', 'Hi, the address is:', 'Hello, this is the address:'])}\n${a}`,
+  },
+  details: {
+    ar: (d: string) => `${oneOf(['الله يحييك، هذه تفاصيل الموقع:', 'حياك الله، تفاصيل الموقع:', 'تفضل، هذي تفاصيل الموقع:'])}\n${d.slice(0, 900)}`,
+    en: (d: string) => `${oneOf(['Hello, here are the location details:', 'Hi, these are the location details:', 'Hello, the details of the location:'])}\n${d.slice(0, 900)}`,
+  },
+  payment: {
+    ar: () => oneOf(['لحظة، أبلّغ عبدالرحمن', 'لحظة من فضلك، بخبّر عبدالرحمن', 'ثواني، أبلّغ عبدالرحمن وأرجع لك']),
+    en: () => oneOf(['One moment, I will tell him', 'Just a moment, I will let him know', 'One second, I will tell him and come back to you']),
+  },
 };
 
 function log(entry: Omit<CourierLogEntry, 'at'>, now: number): void {
@@ -201,7 +211,7 @@ function act(message: InboxMessage & { phone: string }, verdict: Verdict | 'voic
   if (stage === 'payment') {
     keep();
     if (f.paymentAt && now - f.paymentAt < PAYMENT_EVERY_MS) return ignore('payment asked again; the owner was just told');
-    if (!send(phone, name, TEXTS.payment[lang])) return fallback();
+    if (!send(phone, name, TEXTS.payment[lang]())) return fallback();
     f.paymentAt = now;
     const line = cleanText(message.text, 120);
     const alertPhone = state.teamSettings.alertPhone;

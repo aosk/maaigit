@@ -157,6 +157,28 @@ export function finishCommand(commandId: string, body: unknown, now = Date.now()
   return c;
 }
 
+/** This many sends failing one after another, inside this long, pause the automatic messages for a while. */
+const FAILS_IN_A_ROW = 3;
+const FAIL_WINDOW_MS = 30 * 60_000;
+const PAUSE_MS = 2 * 3_600_000;
+
+/**
+ * When WhatsApp stops taking messages from the bot (three sends in a row fail within half an hour), pushing more at
+ * it is the wrong thing to do: reminders and automatic replies wait for two hours, or until a send goes through.
+ * A number that is simply not on WhatsApp does not count. Returns when the pause ends, or null when there is none.
+ */
+export function sendingPausedUntil(now = Date.now()): number | null {
+  const last = state.bot.commands
+    .filter((c) => c.kind === 'reply' && c.finishedAt && (c.status === 'done' || c.status === 'failed') && !/not on WhatsApp/i.test(c.result ?? ''))
+    .sort((a, b) => (a.finishedAt ?? '').localeCompare(b.finishedAt ?? ''))
+    .slice(-FAILS_IN_A_ROW);
+  if (last.length < FAILS_IN_A_ROW || last.some((c) => c.status !== 'failed')) return null;
+  const first = Date.parse(last[0].finishedAt!);
+  const latest = Date.parse(last[last.length - 1].finishedAt!);
+  if (latest - first > FAIL_WINDOW_MS) return null;
+  return now < latest + PAUSE_MS ? latest + PAUSE_MS : null;
+}
+
 /** The device bot's recent task results, newest first, for the assistant. */
 export function recentResults(now = Date.now(), within = 24 * 3_600_000): BotCommand[] {
   return state.bot.commands

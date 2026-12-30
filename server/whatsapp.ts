@@ -5,6 +5,7 @@ import { config } from './config.js';
 import { RETENTION } from './retention.js';
 import { agentEnabled, audit, id, save, state } from './store.js';
 import { cleanText } from './ai/untrusted.js';
+import { oneOf } from './vary.js';
 
 /**
  * WhatsApp through Twilio, on a separate business number. Messages people send to that number
@@ -72,9 +73,20 @@ export function cleanName(name: string): string {
 }
 
 /** The fixed note, in the user's own voice (no mention of an assistant or AI), with the sender's name. Nothing a sender writes can change the rest of it. */
-export function fixedReply(name: string): string {
+export function fixedReply(name: string, turn?: number): string {
+  return oneOf(fixedReplies(name), turn);
+}
+
+/** The busy note in each of its wordings: the user's own words, said a few ways so it is not the same line to everyone. */
+export function fixedReplies(name: string): string[] {
   const who = cleanName(name);
-  return `الله يحييك${who ? ` ${who}` : ''}، مشغول الحين وما اقدر اسمع تسجيل او اشوف صور او مرفقات. فضلا اكتب لي تفاصيل رسالتك وبرد عليك باسرع وقت`;
+  const to = who ? ` ${who}` : '';
+  return [
+    `الله يحييك${to}، مشغول الحين وما اقدر اسمع تسجيل او اشوف صور او مرفقات. فضلا اكتب لي تفاصيل رسالتك وبرد عليك باسرع وقت`,
+    `حياك الله${to}، مشغول حاليا وما اقدر افتح تسجيلات ولا صور ولا مرفقات. اكتب لي رسالتك وبرد عليك باقرب وقت`,
+    `هلا${to} الله يحييك، انا مشغول الحين وما اقدر اسمع التسجيل او افتح المرفقات. فضلا اكتب لي اللي تبيه وارد عليك باسرع وقت`,
+    `الله يحييك${to}، ما اقدر الحين اسمع تسجيل او اشوف صور ومرفقات لاني مشغول. اكتب لي التفاصيل وبرجع لك باسرع وقت`,
+  ];
 }
 
 /** Records that this number gets the note now; false if it already got one in the last 6 hours (from either the business number or the device bot). */

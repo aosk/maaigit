@@ -1,4 +1,5 @@
 import { ZONE, ZONE_WORDS } from './zone.js';
+import { sendingPausedUntil } from './bot-commands.js';
 import { SCHEMA, SYSTEM } from './intake-prompt.js';
 import type { InboxMessage } from '../shared/types.js';
 import { client, create, textOf } from './ai/claude.js';
@@ -137,6 +138,7 @@ export function whyNot(message: InboxMessage, now = Date.now()): string | null {
   if (message.group) return 'group';
   if (state.replyRules.quiet.includes(message.phone)) return 'on your never-answer-automatically list';
   if (message.replied) return 'you already answered';
+  if (sendingPausedUntil(now)) return 'WhatsApp refused the last sends: automatic messages are paused for a while';
   const handover = Date.parse(state.intake[message.phone]?.handoverAt ?? '');
   if (Number.isFinite(handover) && now - handover < ROUND_MS) return 'they asked whether it is really you: waiting for you to answer yourself';
   if (now - Date.parse(message.receivedAt) > FRESH_MS) return 'older than 30 minutes';

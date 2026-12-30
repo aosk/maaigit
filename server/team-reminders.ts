@@ -1,10 +1,11 @@
 import { ZONE } from './zone.js';
 import { queueOwnerNotice } from './owner-notice.js';
 import type { Duty } from '../shared/types.js';
-import { queueCommand } from './bot.js';
+import { queueCommand, sendingPausedUntil } from './bot.js';
 import { alertFollowup } from './notify.js';
 import { audit, save, state } from './store.js';
-import { escalationText, reminderText } from './team-text.js';
+import { DIGEST_MOST, digestText, escalationText, reminderText } from './team-text.js';
+import { steady } from './vary.js';
 import { beingRead } from './team-replies.js';
 import { memberOf, openDuties } from './teams.js';
 
@@ -14,11 +15,24 @@ import { memberOf, openDuties } from './teams.js';
  * user set, and after the second goes unanswered the user is told. Nothing goes out on the team's days off or outside
  * the sending hours, and nobody gets more than a few messages a day. A person who answers stops the chain: what the
  * answer means is read in server/team-replies.ts.
+ *
+ * So the number does not behave like a machine: what one person owes goes in one message, not one each; two messages
+ * to the same person are at least twenty minutes apart; people are written to a few minutes apart, never all in the
+ * same minute; nothing goes out on the dot (each person has their own few minutes of lateness, new every day); and
+ * when WhatsApp stops taking messages, the reminders wait (see sendingPausedUntil).
  */
 
 const DAY_MS = 86_400_000;
-/** Most reminders to one person in a day, across everything they owe. */
+const MINUTE_MS = 60_000;
+/** Most reminder messages to one person in a day, across everything they owe. */
 const MAX_PER_PERSON_DAY = 6;
+/** Between two reminder messages to the same person: what falls due in between goes together in the next one. */
+const PERSON_GAP_MS = 20 * MINUTE_MS;
+
+/** How late this person's reminders run today, 1 to 9 minutes: the same all day, different tomorrow and for someone else. */
+const lateness = (phone: string, now: Date): number => (1 + (steady(`${phone}:${now.toISOString().slice(0, 10)}`) % 9)) * MINUTE_MS;
+/** How long after a reminder to one person the next person is written to: 2 to 6 minutes, never the same twice running. */
+const gapAfter = (at: string): number => (2 + (steady(at) % 5)) * MINUTE_MS;
 
 /** Whether a message to this person may go out now: not on their team's days off, and inside the sending hours (Riyadh). */
 function mayMessageNow(duty: Duty, now: Date): boolean {
@@ -51,8 +65,8 @@ export function nextAction(duty: Duty, now: Date): Action {
   return duty.escalatedAt ? null : { do: 'escalate' };
 }
 
-const sentToday = (phone: string, now: Date) =>
-  state.duties.reduce((n, d) => n + (d.phone === phone ? d.reminders.filter((r) => now.getTime() - Date.parse(r.at) < DAY_MS).length : 0), 0);
+/** When reminder messages went to this person (to everyone, with no phone), oldest first. One message for several follow-ups counts once. */
+const sentAt = (phone?: string): string[] => [...new Set(state.duties.flatMap((d) => (!phone || d.phone === phone ? d.reminders.map((r) => r.at) : [])))].sort();
 
 /** The "did not answer" alert on the user's WhatsApp. True when it is queued or there is no number to send it to. */
 function alertOnWhatsApp(duty: Duty, now: Date): boolean {
@@ -69,6 +83,7 @@ function alertOnWhatsApp(duty: Duty, now: Date): boolean {
 export function teamReminderTick(now = new Date()): number {
   if (!state.teamSettings.enabled) return 0;
   let sent = 0;
+  const due = new Map<string, { n: 1 | 2 | 3; duty: Duty }[]>();
   for (const duty of openDuties()) {
     const member = memberOf(duty.phone);
     if (!member) continue;
@@ -79,7 +94,9 @@ export function teamReminderTick(now = new Date()): number {
     }
     // Their answer is being read this moment: what it says decides what comes next.
     if (beingRead(duty.phone)) continue;
-    const action = nextAction(duty, now);
+    // Looked at as it was a few minutes ago, so nothing goes out on the dot.
+    const then = new Date(now.getTime() - lateness(duty.phone, now));
+    const action = nextAction(duty, then);
     if (!action) continue;
     if (action.do === 'escalate') {
       // The user is told at any hour (it is for them, not for the team).
@@ -92,16 +109,31 @@ export function teamReminderTick(now = new Date()): number {
       sent += 1;
       continue;
     }
-    if (!mayMessageNow(duty, now) || sentToday(duty.phone, now) >= MAX_PER_PERSON_DAY) continue;
-    const text = reminderText(action.n, duty, member);
+    if (!mayMessageNow(duty, now) || !mayMessageNow(duty, then)) continue;
+    due.set(duty.phone, [...(due.get(duty.phone) ?? []), { n: action.n, duty }]);
+  }
+  // WhatsApp is refusing messages: nothing more is pushed at it until the pause ends.
+  if (!due.size || sendingPausedUntil(now.getTime())) return sent;
+  for (const [phone, all] of due) {
+    const member = memberOf(phone)!;
+    const before = sentAt(phone);
+    if (before.filter((at) => now.getTime() - Date.parse(at) < DAY_MS).length >= MAX_PER_PERSON_DAY) continue;
+    if (before.length && now.getTime() - Date.parse(before[before.length - 1]) < PERSON_GAP_MS) continue;
+    // One person at a time, a few minutes apart: the others wait for a later pass.
+    const lastAny = sentAt().at(-1);
+    if (lastAny && now.getTime() - Date.parse(lastAny) < gapAfter(lastAny)) break;
+    const items = all.slice(0, DIGEST_MOST);
+    // The wording moves on with every message to this person, starting somewhere different for each of them.
+    const turn = before.length + (steady(phone) % 12);
+    const text = items.length === 1 ? reminderText(items[0].n, items[0].duty, member, turn) : digestText(items, member, turn);
     try {
-      queueCommand({ kind: 'reply', phone: duty.phone, toName: member.name, text, automatic: true, tag: 'team' }, now.getTime());
+      queueCommand({ kind: 'reply', phone, toName: member.name, text, automatic: true, tag: 'team' }, now.getTime());
     } catch (error) {
       // The device bot is not connected right now: the same reminder is tried again at the next pass.
       console.error('Team reminder not sent:', (error as Error).message);
       continue;
     }
-    duty.reminders.push({ at: now.toISOString(), n: action.n, text });
+    for (const { n, duty } of items) duty.reminders.push({ at: now.toISOString(), n, text });
     save();
     sent += 1;
   }

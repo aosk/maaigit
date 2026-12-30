@@ -14,9 +14,10 @@ vi.hoisted(() => {
   });
 });
 
-import { createKey, resetLink, revokeKey, takeCommands } from './bot';
+import { createKey, finishCommand, queueCommand, resetLink, revokeKey, sendingPausedUntil, takeCommands } from './bot';
 import { state } from './store';
 import { nextAction, teamReminderTick } from './team-reminders';
+import { ackText, digestText, reminderText } from './team-text';
 import { addTeam, createDuty, saveMember, saveTeamSettings, updateDuty } from './teams';
 
 const PHONE = '966501111111';
@@ -70,11 +71,13 @@ describe('the reminders', () => {
     teamReminderTick(t1);
     takeCommands(0);
     expect(teamReminderTick(at(t1, 3.9))).toBe(0);
-    expect(teamReminderTick(at(t1, 4))).toBe(1);
-    expect(sent()[0].text).toContain('تذكير ثاني');
+    // Not on the dot either: each person's reminders run a few minutes late (at most nine).
+    expect(teamReminderTick(at(t1, 4))).toBe(0);
+    expect(teamReminderTick(at(t1, 4.2))).toBe(1);
+    expect(sent()[0].text).toMatch(/تذكير ثاني|مرة ثانية|ما وصلني رد/);
     expect(duty().reminders.map((r) => r.n)).toEqual([1, 2]);
     // No answer to the second one either: the user is told (on WhatsApp to the alert number), once.
-    expect(teamReminderTick(at(t1, 8))).toBe(1);
+    expect(teamReminderTick(at(t1, 8.5))).toBe(1);
     const alert = takeCommands(0).find((c) => c.phone === ALERT)!;
     expect(alert.text).toContain('ما رد على تذكيرين');
     expect(alert.text).toContain('أحمد');
@@ -94,9 +97,10 @@ describe('the reminders', () => {
     expect(teamReminderTick(at(t1, 6))).toBe(0);
     // It falls due: one reminder, then the user if that goes unanswered.
     const due = new Date('2026-11-18T12:00:00+03:00');
-    expect(teamReminderTick(due)).toBe(1);
-    expect(sent()[0].text).toContain('حان موعد');
-    expect(teamReminderTick(at(due, 4))).toBe(1);
+    expect(teamReminderTick(due)).toBe(0);
+    expect(teamReminderTick(at(due, 0.2))).toBe(1);
+    expect(sent()[0].text).toMatch(/حان موعد|اليوم موعد|وصل موعد|موعده الحين/);
+    expect(teamReminderTick(at(due, 4.5))).toBe(1);
     expect(takeCommands(0).some((c) => c.phone === ALERT)).toBe(true);
   });
 
@@ -184,5 +188,137 @@ describe('telling the user when the device bot is away', () => {
     expect(duty().alertUnsent).toBe(false);
     expect(takeCommands(0).filter((c) => c.phone === ALERT)).toHaveLength(1);
     expect(teamReminderTick(at(late, 0.3))).toBe(0);
+  });
+});
+
+describe('not behaving like a machine', () => {
+  const T1 = new Date('2026-11-17T13:00:00+03:00'); // Tuesday, 23 hours before the due time
+  const SECOND = '966502222222';
+  const more = (title: string, phone = PHONE) => createDuty({ title, phone, due: '2026-11-18T12:00:00+03:00' }, SUN);
+  const to = (phone: string) => takeCommands(0).filter((c) => c.phone === phone);
+
+  it('puts everything one person owes in one message, not one each', () => {
+    setUp();
+    more('رفع المستندات');
+    more('سداد الرسوم');
+    expect(teamReminderTick(T1)).toBe(1);
+    const messages = to(PHONE);
+    expect(messages).toHaveLength(1);
+    for (const title of ['تقديم الطلب في ناجز', 'رفع المستندات', 'سداد الرسوم']) expect(messages[0].text).toContain(`• ${title} — `);
+    expect(messages[0].text).toMatch(/3 متابعات|هذي المتابعات/);
+    expect(messages[0].text).toContain('كلها تم');
+    expect(messages[0].text).toContain('🤖');
+    // Each follow-up has it on record, and it counts as one message of the day's six.
+    expect(state.duties.map((d) => d.reminders.length)).toEqual([1, 1, 1]);
+    expect(new Set(state.duties.map((d) => d.reminders[0].at)).size).toBe(1);
+    // The second round comes as one message too, saying which are second reminders.
+    expect(teamReminderTick(at(T1, 4.2))).toBe(1);
+    const again = to(PHONE);
+    expect(again).toHaveLength(1);
+    expect(again[0].text.match(/تذكير ثاني/g)).toHaveLength(3);
+    expect(again[0].text).not.toBe(messages[0].text);
+  });
+
+  it('names at most eight in one message; the rest follow twenty minutes later, never right after', () => {
+    setUp();
+    for (let i = 2; i <= 10; i++) more(`متابعة رقم ${i}`);
+    expect(teamReminderTick(T1)).toBe(1);
+    expect(to(PHONE)[0].text.match(/^• /gm)).toHaveLength(8);
+    expect(teamReminderTick(at(T1, 0.1))).toBe(0);
+    expect(teamReminderTick(at(T1, 0.3))).toBe(0);
+    expect(teamReminderTick(at(T1, 0.35))).toBe(1);
+    expect(to(PHONE)[0].text.match(/^• /gm)).toHaveLength(2);
+  });
+
+  it('writes to people a few minutes apart, never all in the same minute', () => {
+    setUp();
+    saveMember({ phone: '0502222222', name: 'سالم', teamIds: [state.teams[0].id] });
+    saveMember({ phone: '0503333333', name: 'نورة', teamIds: [state.teams[0].id] });
+    more('رفع المستندات', SECOND);
+    more('سداد الرسوم', '966503333333');
+    const sentAt: number[] = [];
+    for (let minute = 0; minute <= 30; minute++) if (teamReminderTick(new Date(T1.getTime() + minute * 60_000)) === 1) sentAt.push(minute);
+    expect(sentAt).toHaveLength(3);
+    expect(new Set(takeCommands(0).map((c) => c.phone)).size).toBe(3);
+    for (let i = 1; i < sentAt.length; i++) {
+      expect(sentAt[i] - sentAt[i - 1]).toBeGreaterThanOrEqual(2);
+      expect(sentAt[i] - sentAt[i - 1]).toBeLessThanOrEqual(6);
+    }
+  });
+
+  it('never sends on the dot: each person runs a few minutes late, the same all day', () => {
+    setUp('2026-11-18T13:00:00+03:00');
+    // Exactly a day before: not yet. Within ten minutes: sent.
+    const exact = new Date('2026-11-17T13:00:00+03:00');
+    expect(teamReminderTick(exact)).toBe(0);
+    let minute = 0;
+    while (minute < 12 && teamReminderTick(new Date(exact.getTime() + ++minute * 60_000)) === 0);
+    expect(minute).toBeGreaterThanOrEqual(1);
+    expect(minute).toBeLessThanOrEqual(9);
+  });
+
+  it('changes the wording from one message to the next, and keeps saying it is automatic', () => {
+    setUp();
+    const member = { name: 'أحمد', lang: 'ar' };
+    for (const n of [1, 2, 3] as const) {
+      const texts = [0, 1, 2, 3].map((turn) => reminderText(n, duty(), member, turn));
+      expect(new Set(texts).size).toBe(4);
+      for (const text of texts) {
+        expect(text).toContain('أحمد');
+        expect(text).toContain('تقديم الطلب في ناجز');
+        expect(text).toMatch(/\n\n🤖 .*(آلي|آلية)/);
+      }
+      // Four wordings and three ways to say it is automatic: the same message comes round only every twelfth time.
+      expect(new Set(Array.from({ length: 12 }, (_, turn) => reminderText(n, duty(), member, turn))).size).toBe(12);
+      expect(reminderText(n, duty(), member, 12)).toBe(texts[0]);
+    }
+    for (const kind of ['done', 'doneAll', 'ack', 'moved', 'passed', 'received'] as const) {
+      expect(ackText(kind, duty(), member, 0)).not.toBe(ackText(kind, duty(), member, 1));
+      expect(ackText(kind, duty(), { name: 'Sam', lang: 'en' }, 0)).toMatch(/\n\n🤖 .*[Aa]utomated/);
+    }
+    const two = [{ n: 1 as const, duty: duty() }, { n: 3 as const, duty: duty() }];
+    expect(digestText(two, member, 0)).toContain('متابعتين');
+    expect(digestText(two, member, 0)).toContain('(حان موعده)');
+    expect(digestText(two, { name: 'Sam', lang: 'en' }, 1)).toMatch(/all done/);
+    expect(new Set([0, 1, 2].map((turn) => digestText(two, member, turn))).size).toBe(3);
+  });
+
+  it('waits when WhatsApp refuses three sends in a row, and carries on once one goes through', () => {
+    setUp();
+    const fail = (minute: number, why = 'Timed out sending a reply') => {
+      const c = queueCommand({ kind: 'reply', phone: SECOND, text: 'x', automatic: true, tag: 'reply' }, T1.getTime() + minute * 60_000);
+      takeCommands(T1.getTime() + minute * 60_000);
+      finishCommand(c.id, { ok: false, output: why }, T1.getTime() + minute * 60_000);
+    };
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    fail(-30);
+    fail(-20);
+    expect(sendingPausedUntil(T1.getTime())).toBeNull();
+    // A number that is not on WhatsApp is not WhatsApp refusing: it does not count.
+    fail(-15, '+966502222222 is not on WhatsApp');
+    expect(sendingPausedUntil(T1.getTime())).toBeNull();
+    fail(-10);
+    expect(sendingPausedUntil(T1.getTime())).toBe(T1.getTime() - 10 * 60_000 + 2 * H);
+    expect(teamReminderTick(T1)).toBe(0);
+    expect(duty().reminders).toEqual([]);
+    // Two hours later it is tried again by itself.
+    expect(sendingPausedUntil(T1.getTime() + 2 * H)).toBeNull();
+    // Or at once, when a message goes through (one the user sent from the app).
+    const ok = queueCommand({ kind: 'reply', phone: SECOND, text: 'y' }, T1.getTime());
+    takeCommands(T1.getTime());
+    finishCommand(ok.id, { ok: true }, T1.getTime());
+    expect(sendingPausedUntil(T1.getTime())).toBeNull();
+    expect(teamReminderTick(T1)).toBe(1);
+  });
+
+  it('does not count failures spread over a long time as WhatsApp refusing', () => {
+    setUp();
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    for (const minute of [-200, -100, -5]) {
+      const c = queueCommand({ kind: 'reply', phone: SECOND, text: 'x', automatic: true }, T1.getTime() + minute * 60_000);
+      takeCommands(T1.getTime() + minute * 60_000);
+      finishCommand(c.id, { ok: false, output: 'Timed out' }, T1.getTime() + minute * 60_000);
+    }
+    expect(sendingPausedUntil(T1.getTime())).toBeNull();
   });
 });

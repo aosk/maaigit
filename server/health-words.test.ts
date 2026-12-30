@@ -86,6 +86,11 @@ describe('the words of the health checks', () => {
     expect(check('bot').ar).toMatchObject({ detail: expect.stringContaining('النسخة old-one (الأحدث '), fix: expect.stringContaining('npm start') });
     state.replyMode = 'off';
     expect(check('replies').ar!.detail).toBe('مطفي من التحكم.');
+    // Three sends in a row refused: a warning, whatever the reply mode, saying until when it waits.
+    const at = (minutesAgo: number) => new Date(Date.now() - minutesAgo * 60_000).toISOString();
+    state.bot.commands = [9, 6, 2].map((m, i) => ({ id: `f${i}`, kind: 'reply' as const, phone: '966500000001', text: 'x', automatic: true, status: 'failed' as const, createdAt: at(m + 1), finishedAt: at(m), result: 'Timed out' }));
+    expect(check('replies')).toMatchObject({ status: 'warn', detail: expect.stringMatching(/^Paused until \d\d:\d\d: three sends in a row failed/), ar: { detail: expect.stringMatching(/^متوقفة لين \d\d:\d\d: ثلاث رسائل/), fix: expect.stringContaining('الواتساب') } });
+    state.bot.commands = [];
   });
 
   it('writes the alert in the phone’s language', async () => {

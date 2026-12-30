@@ -12,7 +12,7 @@ import { clearInbound } from './inbound';
 import { PER_PERSON_DAY, beingAnswered, dropWaitingReplies, holdWhy, isStranger, whyNot } from './intake';
 import { bookable, freeSlots } from './meeting-slots';
 import { state } from './store';
-import { fixedReply } from './whatsapp';
+import { fixedReplies } from './whatsapp';
 
 const PHONE = '966522222222';
 const NOW = new Date('2026-11-16T07:00:00Z'); // Monday 10:00 in Riyadh
@@ -136,7 +136,7 @@ describe('past the month\'s WhatsApp AI limit', () => {
     receiveFromBot({ messages: [wa('السلام عليكم')] });
     await vi.advanceTimersByTimeAsync(50);
     expect(create).not.toHaveBeenCalled();
-    expect(replies()[0].text).toBe(fixedReply('Sara'));
+    expect(fixedReplies('Sara')).toContain(replies()[0].text);
   });
 });
 

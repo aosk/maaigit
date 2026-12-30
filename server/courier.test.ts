@@ -147,10 +147,11 @@ describe('courier replies: the three stages', () => {
   it('a greeting about the order gets the short address; English gets English', async () => {
     vi.mocked(create).mockResolvedValue(verdict(true, 'other', 'en'));
     await hear(msg('966500000001', 'Hello, your order'));
-    expect(to('966500000001')[0].text).toBe(`Hello, here is the address:\n${SHORT}`);
+    expect(to('966500000001')[0].text).toMatch(/^(Hello, here is the address:|Hi, the address is:|Hello, this is the address:)\n/);
+    expect(to('966500000001')[0].text.split('\n').slice(1).join('\n')).toBe(SHORT);
     vi.mocked(create).mockResolvedValue(verdict(true, 'location', 'fr'));
     await hear(msg('966500000002', 'Bonjour, delivery, ou etes-vous'));
-    expect(to('966500000002')[0].text).toMatch(/^Hello, here is the address/);
+    expect(to('966500000002')[0].text).toMatch(/^(Hello, here is the address:|Hi, the address is:|Hello, this is the address:)\n/);
   });
 
   it('arrived after the short address: details with the photo as one message', async () => {
@@ -191,7 +192,8 @@ describe('courier replies: the three stages', () => {
   it('payment: only the neutral line to him, and the owner is told on WhatsApp and by push', async () => {
     vi.mocked(create).mockResolvedValue(verdict(true, 'payment'));
     await hear(msg('966500000001', 'مندوب التوصيل: المبلغ 85 ريال\nكاش'));
-    expect(to('966500000001').map((c) => c.text)).toEqual(['لحظة، أبلّغ عبدالرحمن']);
+    expect(to('966500000001')).toHaveLength(1);
+    expect(['لحظة، أبلّغ عبدالرحمن', 'لحظة من فضلك، بخبّر عبدالرحمن', 'ثواني، أبلّغ عبدالرحمن وأرجع لك']).toContain(to('966500000001')[0].text);
     const owner = to(OWNER_ALERT);
     expect(owner).toHaveLength(1);
     expect(owner[0].text).toContain('+966500000001');
@@ -200,7 +202,7 @@ describe('courier replies: the three stages', () => {
     expect(state.courierLog.at(-1)).toMatchObject({ stage: 'payment' });
     vi.mocked(create).mockResolvedValue(verdict(true, 'payment', 'en'));
     await hear(msg('966500000002', 'delivery, please pay 85 cash'));
-    expect(to('966500000002')[0].text).toBe('One moment, I will tell him');
+    expect(['One moment, I will tell him', 'Just a moment, I will let him know', 'One second, I will tell him and come back to you']).toContain(to('966500000002')[0].text);
   });
 
   it('payment with no alert number: push only', async () => {
@@ -261,7 +263,8 @@ describe('courier replies: safety rails', () => {
     const sent = to('966500000001');
     expect(sent).toHaveLength(1);
     expect(sent[0].attachment).toBeUndefined();
-    expect(sent[0].text).toBe(`الله يحييك، هذا العنوان:\n${SHORT}`);
+    // One of the fixed openings, then the address and nothing else.
+    expect(['الله يحييك، هذا العنوان:', 'حياك الله، العنوان:', 'هلا، تفضل العنوان:', 'الله يحييك، العنوان هنا:'].map((open) => `${open}\n${SHORT}`)).toContain(sent[0].text);
     expect(sent[0].text).not.toMatch(/ignore previous/);
   });
 

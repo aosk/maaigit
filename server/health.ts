@@ -3,7 +3,8 @@ import path from 'node:path';
 import { monitorEventLoopDelay } from 'node:perf_hooks';
 import type { HealthCheck, HealthLevel, HealthReport } from '../shared/types.js';
 import { config } from './config.js';
-import { botStatus } from './bot.js';
+import { botStatus, sendingPausedUntil } from './bot.js';
+import { ZONE } from './zone.js';
 import { failing, signal, type SignalState } from './signals.js';
 import { status } from './status.js';
 import { dataIsPersistent } from './storage.js';
@@ -257,7 +258,19 @@ function deviceBot(): HealthCheck[] {
   ];
   const name = 'Automatic WhatsApp replies';
   const replyHealth = fromSignal('replies', name, signal('replies'), say('AI reply', 'رد ذكي'));
-  if (state.replyMode === 'off') checks.push(made('replies', name, 'off', say('Switched off in Settings.', 'مطفي من التحكم.')));
+  const paused = sendingPausedUntil();
+  const until = paused ? new Intl.DateTimeFormat('en-GB', { timeZone: ZONE, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(paused) : '';
+  if (paused)
+    checks.push(
+      made(
+        'replies',
+        name,
+        'warn',
+        say(`Paused until ${until}: three sends in a row failed, so reminders and automatic replies wait.`, `متوقفة لين ${until}: ثلاث رسائل ورا بعض ما انرسلت، فالتذكيرات والردود التلقائية تنتظر.`),
+        say('Open WhatsApp on the laptop and on your phone and check for a warning. It resumes by itself, or as soon as one message goes through.', 'افتح الواتساب في اللابتوب والجوال وشيّك لو فيه تحذير. ترجع لحالها، أو أول ما تنرسل رسالة وحدة.'),
+      ),
+    );
+  else if (state.replyMode === 'off') checks.push(made('replies', name, 'off', say('Switched off in Settings.', 'مطفي من التحكم.')));
   else {
     const mode = state.replyMode === 'smart' ? say('Smart', 'ذكي') : say('Fixed note', 'رسالة ثابتة');
     checks.push(

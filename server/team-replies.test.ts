@@ -122,6 +122,49 @@ describe('what a team member answers', () => {
   });
 });
 
+describe('one answer about several follow-ups', () => {
+  it('"all done" closes every one of theirs, with one thank-you and one line to the user', async () => {
+    setUp(3);
+    reads({ dutyId: null, all: true, intent: 'done' });
+    await handleTeamMessage(message('كلها تم الحمد لله'), NOW);
+    expect([0, 1, 2].map((i) => duty(i).status)).toEqual(['done', 'done', 'done']);
+    expect([0, 1, 2].every((i) => duty(i).closedAt === NOW.toISOString() && duty(i).replies.length === 1)).toBe(true);
+    const answers = toMember();
+    expect(answers).toHaveLength(1);
+    expect(answers[0].text).toMatch(/كلها/);
+    expect(answers[0].text).toContain('🤖');
+  });
+
+  it('"got them all" marks each as acknowledged, with one short answer', async () => {
+    setUp(2);
+    reads({ dutyId: null, all: true, intent: 'ack' });
+    await handleTeamMessage(message('وصلت كلها ان شاء الله'), NOW);
+    expect([0, 1].map((i) => duty(i).status)).toEqual(['acknowledged', 'acknowledged']);
+    expect(toMember()).toHaveLength(1);
+  });
+
+  it('a bare "done" with several open closes nothing: the user is asked', async () => {
+    setUp(3);
+    reads({ dutyId: null, all: false, intent: 'done' });
+    await handleTeamMessage(message('تم'), NOW);
+    expect([0, 1, 2].map((i) => duty(i).status)).toEqual(['open', 'open', 'open']);
+    expect(toMember()).toHaveLength(0);
+    expect(toOwner()).toHaveLength(1);
+  });
+
+  it('"all" never stretches past done or acknowledged, nor to one named follow-up', async () => {
+    setUp(2);
+    // Stuck on "all of them": a person decides, nothing is changed.
+    reads({ dutyId: null, all: true, intent: 'blocked' });
+    await handleTeamMessage(message('كلها متعطلة'), NOW);
+    expect([0, 1].map((i) => duty(i).status)).toEqual(['open', 'open']);
+    // A named follow-up wins over "all".
+    reads({ dutyId: ids[1], all: true, intent: 'done' });
+    await handleTeamMessage(message('الثانية تمت'), NOW);
+    expect([0, 1].map((i) => duty(i).status)).toEqual(['open', 'done']);
+  });
+});
+
 describe('what cannot be trusted', () => {
   it('a reply cannot name a follow-up that is not theirs, nor close everything', async () => {
     setUp(2);

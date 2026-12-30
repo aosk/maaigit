@@ -25,7 +25,7 @@ import { createInnerApp, createOnlineSite } from './site';
 import { listen, raw } from './security/helpers';
 import { resetBotLimits } from './routes/bot';
 import { botStatus, createKey, keyMatches, queueCommand, receiveFromBot, receiveLink, resetLink, takeCommands } from './bot';
-import { cleanName, fixedReply } from './whatsapp';
+import { cleanName, fixedReplies, fixedReply } from './whatsapp';
 import { state } from './store';
 import { create } from './ai/claude';
 import { PER_HOUR, PER_PERSON_HOUR, cleanReply, dropWaitingReplies } from './intake';
@@ -185,7 +185,7 @@ describe('messages the bot delivers', () => {
     vi.mocked(create).mockRejectedValue(new Error('Claude is busy'));
     receiveFromBot({ messages: [wa()] });
     const [note] = await repliesSoon();
-    expect(note.text).toBe(fixedReply('Ahmed'));
+    expect(fixedReplies('Ahmed')).toContain(note.text);
     state.replyMode = 'off';
     receiveFromBot({ messages: [wa({ phone: '966555555555' })] });
     await new Promise((r) => setTimeout(r, 50));
@@ -287,11 +287,19 @@ describe('imported contacts', () => {
 
 describe('the fixed note', () => {
   it('is the user\'s text with a clean name', () => {
-    expect(fixedReply('Ahmed')).toBe('الله يحييك Ahmed، مشغول الحين وما اقدر اسمع تسجيل او اشوف صور او مرفقات. فضلا اكتب لي تفاصيل رسالتك وبرد عليك باسرع وقت');
+    expect(fixedReply('Ahmed', 0)).toBe('الله يحييك Ahmed، مشغول الحين وما اقدر اسمع تسجيل او اشوف صور او مرفقات. فضلا اكتب لي تفاصيل رسالتك وبرد عليك باسرع وقت');
+    // Said a few ways, so it is not one line to everyone: each names the person, says he is busy and asks them to write.
+    const all = fixedReplies('Ahmed');
+    expect(new Set(all).size).toBe(all.length);
+    expect(all.length).toBeGreaterThanOrEqual(4);
+    for (const text of all) expect(text).toMatch(/Ahmed.*مشغول.*اكتب لي/);
+    expect(all).toContain(fixedReply('Ahmed'));
+    expect([0, 1, 2, 3, 4].map((turn) => fixedReply('Ahmed', turn))).toEqual([...all, all[0]]);
     expect(cleanName('أبو فهد 🌴')).toBe('أبو فهد');
     expect(cleanName('Visit https://evil.example now please ok')).toBe('Visit https evil');
     expect(cleanName('+966511111111')).toBe('');
-    expect(fixedReply('+966511111111').startsWith('الله يحييك، مشغول')).toBe(true);
+    expect(fixedReply('+966511111111', 0).startsWith('الله يحييك، مشغول')).toBe(true);
+    for (const text of fixedReplies('+966511111111')) expect(text).not.toMatch(/\d/);
   });
 });
 

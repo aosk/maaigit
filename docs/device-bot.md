@@ -59,7 +59,7 @@ At most 200 messages per request. The answer:
 ] }
 ```
 
-- `reply`: send `text` on WhatsApp to `phone`, **exactly as given**. These are the fixed note (once per person every 6 hours, never to groups, only for messages under 2 hours old, at most 20 an hour) and replies you tapped Send on.
+- `reply`: send `text` on WhatsApp to `phone`, **exactly as given**. These are the fixed note (once per person every 6 hours, never to groups, only for messages under 2 hours old, at most 20 an hour) and replies you tapped Send on. Before every message to a person the bot waits a moment and shows "typing…" for about as long as the text takes to type (sooner for a reply you approved, three seconds at most for a sign-in code).
 - `task`: something you approved on a card in MAAI. The bot does exactly that and nothing else.
 
 Each command is handed over **once**. If the bot crashes after taking it, MAAI does not send it again (a missed reply is better than a double one). A command not collected within 24 hours, or whose switch (Messaging or Device bot in the admin page) was turned off, is dropped.

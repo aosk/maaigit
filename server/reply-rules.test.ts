@@ -59,6 +59,19 @@ describe('numbers that are never answered automatically', () => {
   });
 });
 
+describe('when WhatsApp refuses the sends', () => {
+  it('nobody is answered automatically for a while: the message waits for the user', () => {
+    const message = { id: 'x', from: 'S', phone: SARA, channel: 'whatsapp' as const, via: 'bot' as const, text: 'hi', receivedAt: NOW.toISOString(), replied: false };
+    expect(whyNot(message, NOW.getTime())).toBeNull();
+    const failedAt = (minutesAgo: number) => new Date(NOW.getTime() - minutesAgo * 60_000).toISOString();
+    state.bot.commands = [12, 8, 3].map((m, i) => ({ id: `f${i}`, kind: 'reply' as const, phone: '966544444444', text: 'x', automatic: true, status: 'failed' as const, createdAt: failedAt(m + 1), finishedAt: failedAt(m), result: 'Timed out sending a reply' }));
+    expect(whyNot(message, NOW.getTime())).toMatch(/paused/);
+    // Two hours after the last failure it is tried again.
+    expect(whyNot({ ...message, receivedAt: new Date(NOW.getTime() + 2 * 3_600_000).toISOString() }, NOW.getTime() + 2 * 3_600_000)).toBeNull();
+    state.bot.commands = [];
+  });
+});
+
 describe('someone in the contacts', () => {
   it('is found by the end of the number, in the phone\'s contacts or the imported cards', () => {
     state.contacts = [{ name: 'سارة العتيبي', phone: '966522222222' }];

@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 // This runs just the block between the GUARDS markers.
 const source = fs.readFileSync(new URL('../device-bot/bot.mjs', import.meta.url), 'utf8');
 const block = /\/\/ GUARDS-START[^\n]*\n([\s\S]*?)\/\/ GUARDS-END/.exec(source)?.[1] ?? '';
-const guards = vm.runInNewContext(`${block}\n({ OPENABLE, RUNNABLE, FAR_AWAY, isProgramPath, isPrivateHost, checkOpenUrl, isPhone, attachmentProblem, MAX_ATTACHMENT_BYTES, healthReport, createTyping });`, { URL, Date: { now: () => Date.now() } }) as {
+const guards = vm.runInNewContext(`${block}\n({ OPENABLE, RUNNABLE, FAR_AWAY, isProgramPath, isPrivateHost, checkOpenUrl, isPhone, attachmentProblem, MAX_ATTACHMENT_BYTES, healthReport, createTyping, typingPlan });`, { URL, Date: { now: () => Date.now() } }) as {
   OPENABLE: RegExp;
   RUNNABLE: RegExp;
   FAR_AWAY: RegExp;
@@ -17,6 +17,7 @@ const guards = vm.runInNewContext(`${block}\n({ OPENABLE, RUNNABLE, FAR_AWAY, is
   attachmentProblem: (file: unknown, size: number, isAllowed: (file: string) => boolean) => string;
   MAX_ATTACHMENT_BYTES: number;
   createTyping: (io: Record<string, unknown>) => { start(t: string): Promise<void>; stop(t: string): Promise<string>; hold(t: string): boolean; set(t: string[]): Promise<void>; beat(): Promise<void> };
+  typingPlan: (pace: string, length: number, between: (low: number, high: number) => number) => { wait: number; type: number };
   healthReport: (facts: Record<string, unknown>) => { state: string; items: { id: string; state: string; text: string; fix: string }[] };
 };
 
@@ -196,5 +197,35 @@ describe('device bot: "typing…"', () => {
     expect(typing.hold('a')).toBe(false);
     expect(await typing.stop('a')).toBe('typing not shown: no chat');
     expect(await typing.stop('a')).toBe('');
+  });
+});
+
+describe('device bot: how long a message is typed', () => {
+  const low = (a: number) => a;
+  const high = (_a: number, b: number) => b;
+
+  it('types every kind of message, longer for a longer text, within limits', () => {
+    // MAAI's own replies and reminders: a pause as if reading, then two to fourteen seconds of typing.
+    expect(guards.typingPlan('normal', 5, low)).toEqual({ wait: 1500, type: 2000 });
+    expect(guards.typingPlan('normal', 40, low)).toEqual({ wait: 1500, type: 5600 });
+    expect(guards.typingPlan('normal', 40, high)).toEqual({ wait: 6000, type: 10_000 });
+    expect(guards.typingPlan('normal', 900, high).type).toBe(14_000);
+    // A reply the user approved in the app is typed too, only sooner (it used to go with no typing at all).
+    expect(guards.typingPlan('prompt', 40, low)).toEqual({ wait: 400, type: 3600 });
+    expect(guards.typingPlan('prompt', 900, high)).toEqual({ wait: 1200, type: 7000 });
+    expect(guards.typingPlan('prompt', 1, low).type).toBe(1500);
+    // A sign-in code someone is waiting for: three seconds at most.
+    expect(guards.typingPlan('quick', 200, high)).toEqual({ wait: 1500, type: 3000 });
+    // An unknown pace is the careful one.
+    expect(guards.typingPlan('other', 40, low)).toEqual(guards.typingPlan('normal', 40, low));
+  });
+
+  it('sends nothing to a person without typing first', () => {
+    // Every send to a chat in the script comes after typeLikeAPerson, except the file sent to the user's own chat.
+    const sends = [...source.matchAll(/wa\.sendMessage\(([^,)]+)/g)].map((m) => m[1].trim());
+    expect(sends.sort()).toEqual(['me', 'msg.from', 'target', 'target', 'target']);
+    const typed = [...source.matchAll(/await typeLikeAPerson\(([^,)]+)/g)].map((m) => m[1].trim());
+    expect(typed.sort()).toEqual(['msg.from', 'target', 'target']);
+    expect(source).not.toMatch(/if \(c\.automatic\) await typeLikeAPerson/);
   });
 });
