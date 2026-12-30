@@ -234,6 +234,14 @@ export interface ChatTurn {
   proposalIds?: string[];
   /** Files shown with this message (names only: their contents are never kept). */
   attachments?: { name: string; kind: 'image' | 'pdf' }[];
+  /** Names offered with this reply, to tap instead of typing one (on WhatsApp: answered by number). */
+  choices?: ChatChoice[];
+}
+
+/** One name the user can pick. `asked` is what they had written, kept so it is learnt once they pick. */
+export interface ChatChoice {
+  label: string;
+  asked?: string;
 }
 
 /** What POST /api/uploads answers: an id to attach to the next chat message. */
@@ -251,7 +259,7 @@ export type ChatEvent =
   | { type: 'text'; text: string };
 
 /** What POST /api/chat/stream sends: progress events, then exactly one done or error. */
-export type StreamEvent = ChatEvent | { type: 'done'; reply: string; proposals: Proposal[] } | { type: 'error'; error: string };
+export type StreamEvent = ChatEvent | { type: 'done'; reply: string; proposals: Proposal[]; choices?: ChatChoice[] } | { type: 'error'; error: string };
 
 /** GET /api/today */
 export interface TodayData {

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Proposal } from '../../../shared/types';
 import { AttachError } from '../../attach';
 import { strings } from '../../i18n';
-import { addContact, attachProblem, bubbleShown, dropPending, markUploaded, offered, outgoing, proposalsById, replySaved, sendReady, userTurn, type Pending } from './chat';
+import { addContact, attachProblem, bubbleShown, dropPending, markUploaded, offered, offeredNames, outgoing, proposalsById, replySaved, sendReady, userTurn, type Pending } from './chat';
 
 const t = strings.en;
 const photo: Pending = { key: 1, name: 'receipt.jpg', kind: 'image', preview: 'blob:one', status: 'ready', id: 'up-1' };
@@ -154,5 +154,16 @@ describe('the send button', () => {
 
   it('never shows while listening', () => {
     expect(sendReady('hi', [photo], true)).toBe(false);
+  });
+});
+
+describe('the names offered with a reply', () => {
+  const choices = [{ label: 'Khalid Almithal' }, { label: 'Khalid Alnamoothaj' }];
+
+  it('are shown only while that reply is the last thing said', () => {
+    expect(offeredNames([{ role: 'user', text: 'ذكّر خالد' }, { role: 'assistant', text: 'أي خالد؟', choices }])).toEqual(choices);
+    expect(offeredNames([{ role: 'assistant', text: 'أي خالد؟', choices }, { role: 'user', text: 'Khalid Almithal' }])).toEqual([]);
+    expect(offeredNames([{ role: 'assistant', text: 'تم.' }])).toEqual([]);
+    expect(offeredNames([])).toEqual([]);
   });
 });

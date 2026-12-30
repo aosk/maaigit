@@ -1,4 +1,4 @@
-import type { ChatTurn, Lang, Proposal } from '../../../shared/types';
+import type { ChatChoice, ChatTurn, Lang, Proposal } from '../../../shared/types';
 import { AttachError, type AttachKind } from '../../attach';
 import type { Strings } from '../../i18n';
 
@@ -59,3 +59,9 @@ export const offered = (ideas: { lang: Lang; list: string[] } | null, lang: Lang
 /** The send button takes the microphone's place once there is something to send, but never while listening. */
 export const sendReady = (input: string, pending: Pending[], live: boolean): boolean =>
   Boolean((input.trim() || pending.some((p) => p.id)) && !live);
+
+/** The names offered with the last reply, while it is still the last thing said. */
+export const offeredNames = (turns: ChatTurn[]): ChatChoice[] => {
+  const last = turns[turns.length - 1];
+  return last?.role === 'assistant' ? (last.choices ?? []) : [];
+};

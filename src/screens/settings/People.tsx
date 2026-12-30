@@ -155,7 +155,7 @@ function Editor({ person, view, onChanged, onClose }: { person: Person; view: Pe
   return (
     <div className="pp-edit">
       {member ? (
-        <PersonForm teams={view.teams} person={{ phone: person.phone, name: person.name ?? '', teamIds: person.teamIds, lang: person.lang ?? 'ar' }} onCancel={onClose} onSaved={async () => { onClose(); await onChanged(); }} />
+        <PersonForm teams={view.teams} person={{ phone: person.phone, name: person.name ?? '', teamIds: person.teamIds, lang: person.lang ?? 'ar', ...(person.aka ? { aka: person.aka } : {}) }} onCancel={onClose} onSaved={async () => { onClose(); await onChanged(); }} />
       ) : (
         <button className="btn secondary" type="button" onClick={() => openQuickAdd({ name: person.name, phone: person.phone })}>{c.addToTeam}</button>
       )}

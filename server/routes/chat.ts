@@ -52,7 +52,7 @@ assistant.post('/chat/stream', async (req, res) => {
   try {
     const reply = await chat(current, message, lang(req.body.lang), send, files, req.body.voice === 'ar' || req.body.voice === 'en' ? req.body.voice : undefined, req.body.spoken === true);
     releaseUploads(files);
-    send({ type: 'done', reply: reply.text, proposals: reply.proposals });
+    send({ type: 'done', reply: reply.text, proposals: reply.proposals, ...(reply.choices ? { choices: reply.choices } : {}) });
   } catch (error) {
     send({ type: 'error', error: explain(error).error });
   } finally {

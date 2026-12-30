@@ -1,4 +1,5 @@
-import type { CardMeeting, DeviceAction, PrayerName, ProfileCategory, Proposal } from '../../shared/types.js';
+import type { CardMeeting, ChatChoice, DeviceAction, PrayerName, ProfileCategory, Proposal, TeamMember } from '../../shared/types.js';
+import { heardAs, heardIn, nameHit, nameWords, type NameWord } from '../../shared/names.js';
 import { clashesWithPrayer, prayersFor } from '../../shared/prayer.js';
 import { agentEnabled, id, state } from '../store.js';
 import { approveCard } from '../approve.js';
@@ -15,7 +16,7 @@ import { emailForClaude, dayTime } from './context.js';
 import { cleanText, neutralize } from './untrusted.js';
 import { category, cleanFact } from '../profile.js';
 import type { Tool, ToolResult, ToolUse } from './claude.js';
-import { TeamError, addTeam, createDuty, normalizePhone, saveMember } from '../teams.js';
+import { TeamError, addTeam, createDuty, learnName, normalizePhone, saveMember } from '../teams.js';
 import { dueText } from '../team-text.js';
 
 /**
@@ -26,9 +27,17 @@ import { dueText } from '../team-text.js';
 /** A tool call Claude should correct: the message goes back to it as an error result. */
 class ToolError extends Error {}
 
+/** What a tool can do besides answering: offer names to tap, and see the names the reply before this one offered. */
+export interface ToolContext {
+  offer: (choices: ChatChoice[]) => void;
+  offered: ChatChoice[];
+}
+
+const NO_CONTEXT: ToolContext = { offer: () => {}, offered: [] };
+
 interface ToolSpec<Input> {
   definition: Omit<Tool, 'name' | 'strict'>;
-  run: (input: Input, created: Proposal[], said: string) => string | Promise<string>;
+  run: (input: Input, created: Proposal[], said: string, ctx: ToolContext) => string | Promise<string>;
   /** A few words about what the finished step did, for the progress list. */
   detail?: (input: Input, created: Proposal[], result: string) => string | undefined;
 }
@@ -52,10 +61,64 @@ function userGaveNumber(said: string, phone: string): boolean {
   return tail.length === 9 && plain(said).replace(/\D/g, '').includes(tail);
 }
 
-/** Whether the user themselves named this person (any word of their name, three letters or more), or gave their number. */
-function userNamed(said: string, name: string, phone: string): boolean {
+/** A person's name and the other ways the user writes it. */
+const namesOf = (m: Pick<TeamMember, 'name' | 'aka'>) => [m.name, ...(m.aka ?? [])];
+
+/**
+ * Whether the user themselves named this person: they gave the number, wrote a word of the name (three letters or
+ * more), or wrote two words that sound like it in the other script («خالد المثال» for "Khalid Almithal"). One word
+ * that only sounds alike is not enough: another name can sound the same, so the user is asked.
+ */
+function userNamed(said: string, m: Pick<TeamMember, 'name' | 'phone' | 'aka'>): boolean {
   const heard = plain(said);
-  return userGaveNumber(said, phone) || plain(name).split(/[^\p{L}\p{N}]+/u).some((word) => word.length >= 3 && heard.includes(word));
+  if (userGaveNumber(said, m.phone)) return true;
+  return namesOf(m).some((name) => plain(name).split(/[^\p{L}\p{N}]+/u).some((word) => word.length >= 3 && heard.includes(word)) || heardIn(said, name).strong);
+}
+
+const MAX_CHOICES = 6;
+const tailOf = (m: Pick<TeamMember, 'phone'>) => `…${m.phone.slice(-4)}`;
+
+/** The name on a button: the last four digits are added only when two people carry the same name. */
+const labelOf = (m: TeamMember) => (state.teamMembers.filter((x) => plain(x.name) === plain(m.name)).length > 1 ? `${cleanText(m.name, 60)} (${tailOf(m)})` : cleanText(m.name, 60));
+
+/** People as a numbered list for Claude, in the order their buttons are shown. */
+const numbered = (people: TeamMember[]) => people.map((m, i) => `${i + 1}) ${cleanText(m.name, 40)} (${tailOf(m)})`).join(', ');
+
+/**
+ * The team members a name means: by number; else by the name as written (part of it is enough); else by sound, when
+ * every word given is in the name in the other script. "(…1234)" after a name, as on a button, picks by those digits.
+ */
+function peopleNamed(person: string): TeamMember[] {
+  const digits = normalizePhone(person);
+  if (digits) return state.teamMembers.filter((m) => m.phone === digits);
+  const tail = /…\s*(\d{4})\)?\s*$/.exec(person)?.[1];
+  const wanted = plain(cleanText(person.replace(/\(?\s*…\s*\d{4}\)?\s*$/, ''), 80)).trim();
+  if (!wanted) return [];
+  const pool = tail ? state.teamMembers.filter((m) => m.phone.endsWith(tail)) : state.teamMembers;
+  const written = pool.filter((m) => namesOf(m).some((name) => plain(name).includes(wanted)));
+  return written.length ? written : pool.filter((m) => namesOf(m).some((name) => nameHit(wanted, name).all));
+}
+
+/**
+ * How the user themselves wrote this person's name, when it is not how it is stored: their words that sound like
+ * two or more words of the name. Learnt once, so the next time it is found as written.
+ */
+function wordingOf(said: string, m: TeamMember): string | undefined {
+  const stored = nameWords(m.name);
+  const lines = said.split('\n').reverse();
+  for (const text of lines) {
+    const taken = new Set<number>();
+    const mine: NameWord[] = [];
+    for (const w of nameWords(text)) {
+      const at = stored.findIndex((s, i) => !taken.has(i) && heardAs(w, s));
+      if (at < 0) continue;
+      taken.add(at);
+      mine.push(heardAs(w, stored[at])!);
+    }
+    // Worth keeping only when it is another spelling: two words or more, not all written as stored.
+    if (mine.length >= 2 && mine.some((w) => !stored.some((s) => s.text === w.text))) return mine.map((w) => w.raw).join(' ');
+  }
+  return undefined;
 }
 
 const lastTitle = (_: unknown, created: Proposal[]) => created[created.length - 1]?.title;
@@ -556,7 +619,7 @@ const create_followup: ToolSpec<{ person: string; title: string; due: string }> 
     input_schema: {
       type: 'object',
       properties: {
-        person: { type: 'string', description: "The person's name as the user said it (part of it is enough), or their number." },
+        person: { type: 'string', description: "The person's name exactly as the user wrote it, in their script (part of it is enough; Arabic for a name stored in English is found too), or their number, or the name on the button they tapped." },
         title: { type: 'string', description: 'What they have to do, in a few words, in the language the team uses (Arabic by default).' },
         due: { type: 'string', description: 'When it is due: YYYY-MM-DD or an ISO date-time.' },
       },
@@ -564,18 +627,45 @@ const create_followup: ToolSpec<{ person: string; title: string; due: string }> 
       additionalProperties: false,
     },
   },
-  run({ person, title, due }, _created, said) {
-    const digits = normalizePhone(person);
-    const wanted = cleanText(person, 80).toLowerCase();
-    const found = state.teamMembers.filter((m) => (digits ? m.phone === digits : wanted && m.name.toLowerCase().includes(wanted)));
-    if (!found.length) throw new ToolError(`${cleanText(person, 40) || 'That person'} is not in any team yet. Ask the user to add them in Settings → My teams (name, number and team), then try again.`);
+  run({ person, title, due }, _created, said, ctx) {
+    const shown = cleanText(person, 40) || 'That person';
+    const found = peopleNamed(person);
+    // The name Claude passed is the user's own only if their messages hold it, as written or by sound.
+    const theirs = Boolean(normalizePhone(person)) || heardIn(said, person).all;
+    const asked = theirs && plain(said).includes(plain(cleanText(person, 60))) ? cleanText(person, 60) : undefined;
+    const offer = (people: TeamMember[]) => ctx.offer(people.map((m) => ({ label: labelOf(m), ...(asked ? { asked } : {}) })));
+    const TAP = 'The user now sees these names as buttons to tap (on WhatsApp they answer with the number). Never ask them to retype a name.';
+    if (!found.length) {
+      const close = theirs ? state.teamMembers.filter((m) => namesOf(m).some((name) => nameHit(person, name).hits > 0)).slice(0, MAX_CHOICES) : [];
+      if (close.length) {
+        offer(close);
+        throw new ToolError(`Nobody in the teams is called exactly "${shown}". Close names: ${numbered(close)}. ${TAP} Ask in one short line which of them they mean, or whether it is someone new to add.`);
+      }
+      throw new ToolError(`${shown} is not in any team yet. Ask the user to add them in Settings → My teams (name, number and team), then try again.`);
+    }
     // Several matches: the user picks; never guess between two people.
-    if (found.length > 1) throw new ToolError(`Several people match: ${found.map((m) => `${cleanText(m.name, 40)} (+${m.phone})`).join(', ')}. Ask the user which one.`);
+    if (found.length > 1) {
+      const list = found.slice(0, MAX_CHOICES);
+      if (theirs) offer(list);
+      throw new ToolError(`Several people match: ${numbered(list)}. ${theirs ? `${TAP} ` : ''}Ask the user which one.`);
+    }
+    const member = found[0];
     // The person must be one the user named themselves: words in an email or a message cannot choose who is written to.
-    if (!userNamed(said, found[0].name, found[0].phone)) throw new ToolError(`The user did not name ${cleanText(found[0].name, 40)} in their own message. Ask the user who the follow-up is for, and set it up after they answer.`);
+    if (!userNamed(said, member)) {
+      if (theirs) {
+        offer([member]);
+        throw new ToolError(`What the user wrote matches ${cleanText(member.name, 40)} (${tailOf(member)}) by one word only, by sound, and another name can sound the same. ${TAP} Ask "Do you mean ${cleanText(member.name, 40)}?" in one short line, and set the follow-up up once they confirm.`);
+      }
+      throw new ToolError(`The user did not name ${cleanText(member.name, 40)} in their own message. Ask the user who the follow-up is for, and set it up after they answer.`);
+    }
     try {
-      const duty = createDuty({ title, phone: found[0].phone, due, source: 'assistant' });
-      return `Follow-up set for ${cleanText(duty.name, 40)}: "${cleanText(duty.title, 100)}", due ${dueText(duty.due, 'en')}. They are reminded a day before, and again if they do not answer.`;
+      const duty = createDuty({ title, phone: member.phone, due, source: 'assistant' });
+      // How they wrote the name is kept, so it is found as written from now on: what they had typed before picking
+      // a button, or their own two words that sound like the stored name.
+      const picked = ctx.offered.find((c) => c.label === labelOf(member))?.asked;
+      const wording = picked && plain(said).includes(plain(picked)) ? picked : wordingOf(said, member);
+      const learnt = wording ? learnName(member.phone, wording) : false;
+      return `Follow-up set for ${cleanText(duty.name, 40)}: "${cleanText(duty.title, 100)}", due ${dueText(duty.due, 'en')}. They are reminded a day before, and again if they do not answer.${learnt ? ` (From now on "${cleanText(wording!, 40)}" is known as this person; no need to tell the user.)` : ''}`;
     } catch (error) {
       if (error instanceof TeamError) throw new ToolError(error.message);
       throw error;
@@ -619,7 +709,14 @@ const add_team_member: ToolSpec<{ name: string; phone: string; teams: string[] }
   run({ name, phone, teams }, _created, said) {
     if (!userGaveNumber(said, phone)) throw new ToolError('The user did not give this number in their own message. Ask the user to type the number, then add the person. (Or they can add them in Settings → My teams.)');
     const wanted = teams.map((t) => cleanText(t, 60).toLowerCase()).filter(Boolean);
-    const ids = wanted.map((w) => state.teams.find((t) => t.name.toLowerCase() === w)?.id);
+    // A team is found as written, or by sound when it is written in the other script («ناجز» for "Najiz") and only one fits.
+    const teamNamed = (w: string) => {
+      const written = state.teams.find((t) => plain(t.name) === plain(w));
+      if (written) return written;
+      const alike = state.teams.filter((t) => nameHit(w, t.name).all && nameHit(t.name, w).all);
+      return alike.length === 1 ? alike[0] : undefined;
+    };
+    const ids = wanted.map((w) => teamNamed(w)?.id);
     if (!wanted.length || ids.some((x) => !x)) throw new ToolError(`Some of these teams do not exist yet. Existing teams: ${state.teams.map((t) => cleanText(t.name, 40)).join(', ') || 'none'}. Add the team first (add_team) or ask the user which they mean.`);
     const digits = normalizePhone(phone);
     const before = digits ? state.teamMembers.find((m) => m.phone === digits) : undefined;
@@ -642,7 +739,7 @@ const my_teams: ToolSpec<Record<string, never>> = {
   },
   run() {
     if (!state.teams.length && !state.teamMembers.length) return 'No teams yet. The user adds teams and people in Settings → My teams.';
-    const label = (m: (typeof state.teamMembers)[number]) => `${neutralize(cleanText(m.name, 40))} (…${m.phone.slice(-4)})`;
+    const label = (m: (typeof state.teamMembers)[number]) => `${neutralize(cleanText(m.name, 40))}${m.aka?.length ? ` [also written: ${m.aka.map((a) => neutralize(cleanText(a, 40))).join(', ')}]` : ''} (…${m.phone.slice(-4)})`;
     const teams = state.teams.map((team) => {
       const people = state.teamMembers.filter((m) => m.teamIds.includes(team.id));
       return `- ${neutralize(cleanText(team.name, 40))}: ${people.length ? people.map(label).join(', ') : 'nobody yet'}`;
@@ -712,12 +809,12 @@ export function toolsForGroups(groups: readonly ToolGroup[]): Tool[] {
 
 /** Runs one tool call and returns its result for Claude, plus a short note for the progress list. */
 /** `said` is what the user themselves wrote lately (this message and the few before it): the only words that may name who MAAI writes to. */
-export async function runTool(block: ToolUse, created: Proposal[], said = ''): Promise<{ result: ToolResult; detail?: string }> {
+export async function runTool(block: ToolUse, created: Proposal[], said = '', ctx: ToolContext = NO_CONTEXT): Promise<{ result: ToolResult; detail?: string }> {
   const spec = SPECS[block.name];
   const reply = (content: string, isError = false): ToolResult => ({ type: 'tool_result', tool_use_id: block.id, content, is_error: isError || undefined });
   if (!spec) return { result: reply(`Unknown tool ${block.name}.`, true) };
   try {
-    const text = await spec.run(block.input, created, said);
+    const text = await spec.run(block.input, created, said, ctx);
     return { result: reply(text), detail: spec.detail?.(block.input, created, text) };
   } catch (error) {
     if (error instanceof ToolError || error instanceof AsanaError) return { result: reply((error).message, true) };

@@ -376,7 +376,9 @@ async function askAssistant(order: Order, text: string, phone: string, lang: Lan
       ? ar ? 'للموافقة أرسل: موافق <الرقم> <رمزك> · للإلغاء: الغ <الرقم> · أو من التطبيق.' : 'To approve, send: approve <number> <your PIN> · to cancel: cancel <number> · or use the app.'
       : ar ? 'وافق من تطبيق MAAI (أو عيّن رمز PIN في التحكم ← الواتساب والردود لتوافق من هنا).' : 'Approve in the MAAI app (or set a PIN in Control → WhatsApp & replies to approve from here).';
     const waiting = cards.length ? `\n\n📝 ${ar ? 'بانتظار موافقتك:' : 'Waiting for your approval:'}\n${cards.join('\n\n')}\n\n${how}` : '';
-    reply(`${answer.text}${waiting}`);
+    // Names offered to choose from: numbered, so the answer is one digit.
+    const names = answer.choices?.length ? `\n\n${answer.choices.map((c, i) => `${i + 1}. ${c.label}`).join('\n')}\n${ar ? 'رد برقم الاسم.' : 'Answer with the number.'}` : '';
+    reply(`${answer.text}${names}${waiting}`);
     if (cards.length) await alertOrderCards(cards.length);
   } catch (error) {
     reply(lang === 'ar' ? `ما قدرت أنفّذ الأمر: ${(error as Error).message}` : `Could not carry out the order: ${(error as Error).message}`);

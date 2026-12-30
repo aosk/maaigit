@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Duty, Team, TeamMember } from '../shared/types';
-import { dueFromInput, dueText, groupByTeam, hoursOk, inputFromDue, langChoice, langOk, memberLang, phoneOk, plusDigits, splitDuties, toggleDay } from './teamsLogic';
+import { akaList, dueFromInput, dueText, groupByTeam, hoursOk, inputFromDue, langChoice, langOk, memberLang, phoneOk, plusDigits, splitDuties, toggleDay } from './teamsLogic';
 
 const teams: Team[] = [{ id: 'a', name: 'Najiz', offDays: [5, 6] }, { id: 'b', name: 'Lawyers', offDays: [5, 6] }];
 const members: TeamMember[] = [
@@ -56,5 +56,11 @@ describe('teams logic', () => {
     expect(langChoice('ur')).toBe('other');
     expect(langChoice('ar')).toBe('ar');
     expect(plusDigits('966501234567')).toBe('+966501234567');
+  });
+
+  it('reads the other names of a person from one line, whichever comma is used', () => {
+    expect(akaList('خالد المثال، أبو فهد , Khalid; KM')).toEqual(['خالد المثال', 'أبو فهد', 'Khalid', 'KM']);
+    expect(akaList('  ')).toEqual([]);
+    expect(akaList('خالد\n،')).toEqual(['خالد']);
   });
 });

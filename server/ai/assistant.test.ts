@@ -31,7 +31,7 @@ import { mirrorToGoogle } from '../gwrite';
 import { createTask, updateTask } from '../asana';
 import { state, type Conversation } from '../store';
 import { stream } from './claude';
-import { chat, isQuickOrder } from './chat';
+import { chat, isQuickOrder, pickedChoice } from './chat';
 
 const scripted = vi.mocked(stream);
 const sentMail = vi.mocked(sendMail);
@@ -120,6 +120,42 @@ describe('the assistant never acts on its own', () => {
     await chat(c, 'by Thursday', 'en');
     expect(state.duties).toMatchObject([{ name: 'Layla', title: 'Send the contract' }]);
     state.inbox = [];
+  });
+
+  it('offers names to tap when a name is not sure, and takes a tap or a number as the user choosing', async () => {
+    state.teams = [{ id: 'tm1', name: 'ناجز', offDays: [5, 6] }];
+    state.teamMembers = [
+      { phone: '966501111111', name: 'Ahmed Almithal', teamIds: ['tm1'], lang: 'ar' },
+      { phone: '966502222222', name: 'Ahmed Alnamoothaj', teamIds: ['tm1'], lang: 'ar' },
+    ];
+    state.duties = [];
+    const due = new Date(Date.now() + 3 * 86_400_000).toISOString();
+    const c = conversation();
+    script(reply([tool('create_followup', { person: 'أحمد', title: 'العقد', due })], 'tool_use'), reply([say('أي أحمد تقصد؟')], 'end_turn'));
+    const asked = await chat(c, 'ذكّر أحمد يرسل العقد', 'ar');
+    expect(asked.choices).toEqual([{ label: 'Ahmed Almithal', asked: 'أحمد' }, { label: 'Ahmed Alnamoothaj', asked: 'أحمد' }]);
+    expect(c.turns.at(-1)).toMatchObject({ role: 'assistant', choices: asked.choices });
+    expect(state.duties).toEqual([]);
+    // On WhatsApp the answer is a number: it stands for the name that was offered, and Claude is told which.
+    script(reply([tool('create_followup', { person: 'Ahmed Alnamoothaj', title: 'العقد', due })], 'tool_use'), reply([say('تم.')], 'end_turn'));
+    const done = await chat(c, '(from my WhatsApp) ٢', 'ar');
+    expect(JSON.stringify(seen.at(-2))).toContain('The user picked from the names offered: \\"Ahmed Alnamoothaj\\"');
+    expect(state.duties).toMatchObject([{ phone: '966502222222', title: 'العقد' }]);
+    expect(done.choices).toBeUndefined();
+    expect(c.turns.at(-1)?.choices).toBeUndefined();
+    // A number with nothing offered picks nobody.
+    script(reply([tool('create_followup', { person: 'Ahmed Almithal', title: 'x', due })], 'tool_use'), reply([say('من تقصد؟')], 'end_turn'));
+    await chat(conversation(), '1', 'ar');
+    expect(state.duties).toHaveLength(1);
+  });
+
+  it('reads a short answer as a pick only when it is a number or an ordinal', () => {
+    const offered = [{ label: 'A' }, { label: 'B' }, { label: 'C' }];
+    for (const [text, label] of [['1', 'A'], ['٢', 'B'], ['2.', 'B'], ['رقم 3', 'C'], ['الأول', 'A'], ['الأولى', 'A'], ['الثاني', 'B'], ['الثانية', 'B'], ['the second', 'B'], ['Third', 'C'], ['(from my WhatsApp) 2', 'B']] as const) {
+      expect(pickedChoice(text, offered)?.label, text).toBe(label);
+    }
+    for (const text of ['4', '0', '12', 'B', 'ذكّر أحمد', 'الثاني من الشهر', '']) expect(pickedChoice(text, offered), text).toBeNull();
+    expect(pickedChoice('1', [])).toBeNull();
   });
 
   it('offers web search five times a turn at most, and not at all once an email has been read in that turn', async () => {

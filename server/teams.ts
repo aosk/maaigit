@@ -1,4 +1,5 @@
 import { zoneOffsetMs } from './zone.js';
+import { plainName } from '../shared/names.js';
 import type { CourierSettings, Duty, Team, TeamMember, TeamSettings, TeamsView } from '../shared/types.js';
 import { stripInvisible } from './ai/untrusted.js';
 import { RETENTION } from './retention.js';
@@ -88,8 +89,36 @@ export function removeTeam(teamId: string): void {
 
 // ---------- Members ----------
 
+const MAX_AKA = 4;
+
+/** A person's other names, tidied: short lines, none twice, none that only repeats the name. */
+function otherNames(list: unknown[], name: string): string[] {
+  const seen = new Set([plainName(name)]);
+  const out: string[] = [];
+  for (const raw of list) {
+    const one = line(raw, 60);
+    const key = plainName(one);
+    if (one.length < 2 || seen.has(key)) continue;
+    seen.add(key);
+    out.push(one);
+  }
+  return out.slice(-MAX_AKA);
+}
+
+/** Remembers one more way the user writes this person's name (from the assistant, once the user confirmed who they meant). */
+export function learnName(phone: string, alias: string): boolean {
+  const member = state.teamMembers.find((m) => m.phone === phone);
+  if (!member) return false;
+  const next = otherNames([...(member.aka ?? []), alias], member.name);
+  if (next.length === (member.aka ?? []).length && next.every((n, i) => n === member.aka?.[i])) return false;
+  member.aka = next;
+  audit(`Another name learnt for ${member.name}`, 'Assistant', 'done');
+  save();
+  return true;
+}
+
 /** Adds a person to the teams (or changes which ones, or their language). A person in no team is removed. */
-export function saveMember(input: { phone?: unknown; name?: unknown; teamIds?: unknown; lang?: unknown }): TeamMember {
+export function saveMember(input: { phone?: unknown; name?: unknown; teamIds?: unknown; lang?: unknown; aka?: unknown }): TeamMember {
   const phone = normalizePhone(input.phone);
   if (!phone) throw new TeamError('That phone number does not look right.');
   const name = line(input.name, 80);
@@ -101,6 +130,8 @@ export function saveMember(input: { phone?: unknown; name?: unknown; teamIds?: u
   const existing = state.teamMembers.find((m) => m.phone === phone);
   if (!existing && state.teamMembers.length >= MAX_MEMBERS) throw new TeamError(`At most ${MAX_MEMBERS} people.`);
   const member: TeamMember = { phone, name, teamIds: ids, lang };
+  // Other names are kept as they are unless the caller sends a list (an empty one clears them).
+  if (Array.isArray(input.aka)) member.aka = otherNames(input.aka, name);
   if (existing) Object.assign(existing, member);
   else state.teamMembers.push(member);
   audit(`Team member saved: ${name}`, 'User', 'done');

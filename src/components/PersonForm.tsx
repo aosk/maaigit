@@ -3,7 +3,7 @@ import type { Team, TeamMember } from '../../shared/types';
 import type { AddressCard } from '../../shared/vcard';
 import { api } from '../api';
 import { useSettings } from '../settings';
-import { langChoice, langOk, memberLang, phoneOk, plusDigits } from '../teamsLogic';
+import { akaList, langChoice, langOk, memberLang, phoneOk, plusDigits } from '../teamsLogic';
 import { useAction } from '../useAction';
 
 /** Adds a person (found in the contacts, or typed) to teams, or, with `person`, changes their teams and language. */
@@ -15,6 +15,7 @@ export function PersonForm({ teams, person, onSaved, onCancel }: { teams: Team[]
   const [teamIds, setTeamIds] = useState<string[]>(person?.teamIds ?? []);
   const [choice, setChoice] = useState(langChoice(person?.lang ?? 'ar'));
   const [other, setOther] = useState(person && langChoice(person.lang) === 'other' ? person.lang : '');
+  const [aka, setAka] = useState((person?.aka ?? []).join('، '));
   const { busy, error, setError, run } = useAction();
   const uid = person?.phone ?? 'new';
 
@@ -26,13 +27,14 @@ export function PersonForm({ teams, person, onSaved, onCancel }: { teams: Team[]
       if (!phoneOk(phone)) return setError(t.tm.errPhone);
       if (!teamIds.length) return setError(t.tm.errTeam);
       if (choice === 'other' && !langOk(other)) return setError(t.tm.errLang);
-      await api.saveMember({ phone, name, teamIds, lang: memberLang(choice, other) });
+      await api.saveMember({ phone, name, teamIds, lang: memberLang(choice, other), aka: akaList(aka) });
       if (!editing) {
         setName('');
         setPhone('');
         setTeamIds([]);
         setChoice('ar');
         setOther('');
+        setAka('');
       }
       await onSaved();
     });
@@ -84,6 +86,11 @@ export function PersonForm({ teams, person, onSaved, onCancel }: { teams: Team[]
             <input id={`tm-lother-${uid}`} value={other} maxLength={8} dir="ltr" autoCapitalize="none" onChange={(e) => setOther(e.target.value)} />
           </>
         )}
+      </div>
+      <div className="field">
+        <label htmlFor={`tm-aka-${uid}`}>{t.tm.aka}</label>
+        <input id={`tm-aka-${uid}`} value={aka} maxLength={260} dir="auto" autoComplete="off" onChange={(e) => setAka(e.target.value)} aria-describedby={`tm-aka-hint-${uid}`} />
+        <span className="sub" id={`tm-aka-hint-${uid}`}>{t.tm.akaHint}</span>
       </div>
       <div className="row wrap">
         <button className="btn primary" type="submit" disabled={busy}>{editing ? t.tm.save : t.tm.addPerson}</button>

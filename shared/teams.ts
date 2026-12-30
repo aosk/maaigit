@@ -16,6 +16,8 @@ export interface TeamMember {
   teamIds: string[];
   /** The language they are written to: Arabic, or the one they last wrote in. */
   lang: string;
+  /** Other ways the user writes this name (in Arabic when it is stored in English, a short name): found like the name itself. */
+  aka?: string[];
 }
 
 type DutyStatus = 'open' | 'acknowledged' | 'done' | 'blocked' | 'cancelled';
@@ -73,6 +75,8 @@ export interface Person {
   teamIds: string[];
   /** The language a team member is written to. */
   lang?: string;
+  /** Other ways the user writes a team member's name. */
+  aka?: string[];
   /** Never answered automatically. */
   quiet: boolean;
   /** The user's own numbers: the one whose messages are orders, and the one that is told about the teams. */

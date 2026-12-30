@@ -17,6 +17,7 @@ import type {
   AppAlert,
   Briefing,
   BriefingFacts,
+  ChatChoice,
   ChatEvent,
   CalendarEvent,
   CloudUsage,
@@ -144,7 +145,7 @@ async function call<T>(method: string, url: string, body?: unknown, background =
 const IDLE_MS = 60_000;
 
 /** Reads server-sent events ("data: {...}" blocks) and resolves with the final reply. */
-async function readStream(res: Response, onEvent: (e: ChatEvent) => void, idleMs = IDLE_MS): Promise<{ reply: string; proposals: Proposal[] }> {
+async function readStream(res: Response, onEvent: (e: ChatEvent) => void, idleMs = IDLE_MS): Promise<{ reply: string; proposals: Proposal[]; choices?: ChatChoice[] }> {
   if (!res.body) throw new Error('This browser cannot read live replies.');
   const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
   // A phone that went to sleep or lost signal leaves the socket half open: without this the screen would wait for ever.
@@ -171,7 +172,7 @@ async function readStream(res: Response, onEvent: (e: ChatEvent) => void, idleMs
         buffer = buffer.slice(cut + 2);
         if (!line) continue;
         const event = JSON.parse(line.slice(6)) as StreamEvent;
-        if (event.type === 'done') return { reply: event.reply, proposals: event.proposals };
+        if (event.type === 'done') return { reply: event.reply, proposals: event.proposals, ...(event.choices?.length ? { choices: event.choices } : {}) };
         if (event.type === 'error') throw new Error(event.error);
         onEvent(event);
       }
@@ -276,7 +277,7 @@ export const api = {
   addTeam: (name: string) => call<Team>('POST', '/teams', { name }),
   updateTeam: (id: string, patch: { name?: string; offDays?: number[] }) => call<Team>('PATCH', `/teams/${encodeURIComponent(id)}`, patch),
   deleteTeam: (id: string) => call<void>('DELETE', `/teams/${encodeURIComponent(id)}`),
-  saveMember: (member: { phone: string; name: string; teamIds: string[]; lang?: string }) => call<TeamMember>('PUT', '/team-members', member),
+  saveMember: (member: { phone: string; name: string; teamIds: string[]; lang?: string; aka?: string[] }) => call<TeamMember>('PUT', '/team-members', member),
   deleteMember: (phone: string) => call<void>('DELETE', `/team-members/${encodeURIComponent(phone)}`),
   sent: () => call<{ messages: SentMessage[] }>('GET', '/sent', undefined, true),
   /** Why the microphone heard nothing, as the phone reported it (times and yes/no only), for the server log. */

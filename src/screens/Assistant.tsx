@@ -12,9 +12,10 @@ import { canRecord, record } from '../recorder';
 import { ContactPicker } from '../components/ContactPicker';
 import { WorkingBubble } from '../components/WorkingBubble';
 import { addEvent, emptyProgress, type Progress } from '../progress';
-import { addContact, attachProblem, dropPending, markUploaded, offered, outgoing, proposalsById, replySaved, sendReady, userTurn, type Pending } from './assistant/chat';
+import { addContact, attachProblem, dropPending, markUploaded, offered, offeredNames, outgoing, proposalsById, replySaved, sendReady, userTurn, type Pending } from './assistant/chat';
 import { computerAway, heardTrace, hearWhy, listenTrace, problemNote, silenceMs, unheardTrace } from './assistant/mic';
 import { Attachments } from './assistant/Attachments';
+import { Choices } from './assistant/Choices';
 import { Examples } from './assistant/Examples';
 import { Head } from './assistant/Head';
 import { Hint } from './assistant/Hint';
@@ -185,7 +186,7 @@ export function Assistant() {
       for (const f of files) if (f.preview) forgetPreview(f.preview);
       if (!alive.current) return;
       setProposals((ps) => ({ ...ps, ...proposalsById(res.proposals) }));
-      setTurns((ts) => [...ts, { role: 'assistant', text: res.reply, proposalIds: res.proposals.map((p) => p.id) }]);
+      setTurns((ts) => [...ts, { role: 'assistant', text: res.reply, proposalIds: res.proposals.map((p) => p.id), ...(res.choices ? { choices: res.choices } : {}) }]);
       if (voiceOut?.spoke) voiceOut.end();
       else if (voiceOut?.current) speak(res.reply, lang, settings.toggles.slow);
     } catch (e) {
@@ -351,6 +352,9 @@ export function Assistant() {
         {turns.map((turn, i) => (
           <Turn key={i} turn={turn} proposals={proposals} gmail={Boolean(status?.mail?.configured)} onProposal={(p) => setProposals((ps) => ({ ...ps, [p.id]: p }))} />
         ))}
+
+        {/* Names MAAI offered with its last reply: one tap answers, nothing to type. */}
+        {!busy && offeredNames(turns).length > 0 && <Choices list={offeredNames(turns)} onPick={(name) => { void unlockSpeech(); void send(name); }} />}
 
         {busy && <WorkingBubble progress={progress} />}
         {error && <div className="error" role="alert">{error}</div>}

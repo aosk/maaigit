@@ -69,3 +69,6 @@ export const memberLang = (choice: 'ar' | 'en' | 'other', other: string): string
 
 /** The choice that shows a saved language. */
 export const langChoice = (lang: string): 'ar' | 'en' | 'other' => (lang === 'ar' || lang === 'en' ? lang : 'other');
+
+/** What was typed in «also written as», as a list: names apart by a comma (Arabic or Latin), a semicolon or a new line. */
+export const akaList = (typed: string): string[] => typed.split(/[,،؛;\n]+/).map((x) => x.trim()).filter(Boolean);

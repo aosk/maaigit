@@ -21,7 +21,7 @@ export function peopleFrom(from: Sources, nameOf: (phone: string) => string | un
     if (!person) byPhone.set(phone, (person = { phone, teamIds: [], quiet: false, mine: [] }));
     return person;
   };
-  for (const m of from.members) Object.assign(at(m.phone), { name: m.name, teamIds: [...m.teamIds], lang: m.lang });
+  for (const m of from.members) Object.assign(at(m.phone), { name: m.name, teamIds: [...m.teamIds], lang: m.lang, ...(m.aka?.length ? { aka: [...m.aka] } : {}) });
   for (const phone of from.quiet) at(phone).quiet = true;
   if (from.orderPhone) at(from.orderPhone).mine.push('orders');
   if (from.alertPhone) at(from.alertPhone).mine.push('alerts');

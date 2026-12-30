@@ -16,6 +16,7 @@ vi.hoisted(() => {
 
 import { state } from '../store';
 import { addTeam, saveMember } from '../teams';
+import type { ChatChoice } from '../../shared/types';
 import { runTool, tools } from './tools';
 
 const SOON = new Date(Date.now() + 10 * 86_400_000).toISOString().slice(0, 10);
@@ -152,5 +153,113 @@ describe('the follow-up tools', () => {
     expect(text).toContain('Open (1)');
     expect(text).toContain('تجديد الرخصة');
     expect(text).not.toContain('</context>');
+  });
+});
+
+describe('a name written in the other script', () => {
+  /** Runs the follow-up tool and keeps the names it offered. */
+  const follow = async (person: string, said: string, offered: ChatChoice[] = []) => {
+    const offers: ChatChoice[] = [];
+    const { result } = await runTool({ type: 'tool_use', id: 't1', name: 'create_followup', input: { person, title: 'التقرير', due: SOON } } as never, [], said, { offered, offer: (more) => offers.push(...more) });
+    return { result, offers, text: String(result.content) };
+  };
+  const team = () => state.teams[0].id;
+
+  it('finds a name stored in English from its Arabic spelling, sets the follow-up up, and remembers the spelling', async () => {
+    saveMember({ phone: '0504444444', name: 'Khalid Almithal ORG', teamIds: [team()] });
+    const first = await follow('خالد المثال', 'سوّ متابعة مع خالد المثال عن التقرير');
+    expect(first.result.is_error).toBeUndefined();
+    expect(first.text).toMatch(/Follow-up set for Khalid Almithal ORG/);
+    expect(first.offers).toEqual([]);
+    // The spelling is kept as the user wrote it, marks and all.
+    saveMember({ phone: '0507777777', name: 'Sarah Alnamoothaj', teamIds: [team()] });
+    await follow('سارة النموذج', 'ذكّري سارة النموذج بالعقد');
+    expect(state.teamMembers.find((m) => m.phone === '966507777777')?.aka).toEqual(['سارة النموذج']);
+    state.duties = state.duties.filter((d) => d.phone !== '966507777777');
+    expect(state.duties).toMatchObject([{ phone: '966504444444', title: 'التقرير' }]);
+    expect(state.teamMembers.find((m) => m.phone === '966504444444')?.aka).toEqual(['خالد المثال']);
+    // A particle joined to the name («لخالد») is not part of it: the name is still heard, and learnt without it.
+    saveMember({ phone: '0508888888', name: 'Fahad Alnamoothaj', teamIds: [team()] });
+    expect((await follow('فهد النموذج', 'جهّز لفهد النموذج نفس المتابعات')).result.is_error).toBeUndefined();
+    expect(state.teamMembers.find((m) => m.phone === '966508888888')?.aka).toEqual(['فهد النموذج']);
+    state.duties = state.duties.filter((d) => d.phone !== '966508888888');
+    // And the other way round: stored in Arabic, written in English.
+    expect((await follow('Ahmed Alotaibi', 'remind Ahmed Alotaibi about the report')).text).toMatch(/Follow-up set for أحمد العتيبي/);
+    expect(state.teamMembers.find((m) => m.name === 'أحمد العتيبي')?.aka).toEqual(['Ahmed Alotaibi']);
+  });
+
+  it('asks with one button when only one word sounds alike, and learns the spelling once the user taps it', async () => {
+    saveMember({ phone: '0504444444', name: 'Dana Almithal', teamIds: [team()] });
+    const asked = await follow('دانة', 'ذكّر دانة بالتقرير');
+    expect(asked.result.is_error).toBe(true);
+    expect(asked.text).toMatch(/Do you mean Dana Almithal\?/);
+    expect(asked.text).toMatch(/buttons to tap/);
+    expect(asked.offers).toEqual([{ label: 'Dana Almithal', asked: 'دانة' }]);
+    expect(state.duties).toEqual([]);
+    // The tap arrives as the user's own message.
+    const done = await follow('Dana Almithal', 'ذكّر دانة بالتقرير\nDana Almithal', asked.offers);
+    expect(done.result.is_error).toBeUndefined();
+    expect(state.teamMembers.find((m) => m.name === 'Dana Almithal')?.aka).toEqual(['دانة']);
+    // From now on the Arabic spelling is found as written, with nothing to ask.
+    state.duties = [];
+    const next = await follow('دانة', 'ذكّر دانة بالعقد');
+    expect(next.result.is_error).toBeUndefined();
+    expect(next.offers).toEqual([]);
+  });
+
+  it('offers the people to choose from when several match, with the last digits when two carry one name', async () => {
+    const two = await follow('أحمد', 'ذكّر أحمد يرسل العقد');
+    expect(two.result.is_error).toBe(true);
+    expect(two.offers.map((c) => c.label)).toEqual(['أحمد العتيبي', 'أحمد الحربي']);
+    saveMember({ phone: '0506666666', name: 'سارة', teamIds: [team()] });
+    const same = await follow('سارة', 'ذكّر سارة ترسل العقد');
+    expect(same.offers.map((c) => c.label)).toEqual(['سارة (…3333)', 'سارة (…6666)']);
+    // The button's own text names one of them.
+    const picked = await follow('سارة (…6666)', 'ذكّر سارة ترسل العقد\nسارة (…6666)', same.offers);
+    expect(picked.result.is_error).toBeUndefined();
+    expect(state.duties).toMatchObject([{ phone: '966506666666' }]);
+  });
+
+  it('offers close names when nothing matches fully, and says so plainly when nothing is close', async () => {
+    saveMember({ phone: '0504444444', name: 'Khalid Almithal', teamIds: [team()] });
+    const close = await follow('خالد سالم', 'ذكّر خالد سالم بالتقرير');
+    expect(close.result.is_error).toBe(true);
+    expect(close.text).toMatch(/Close names: 1\) Khalid Almithal/);
+    expect(close.offers.map((c) => c.label)).toEqual(['Khalid Almithal']);
+    const none = await follow('منصور', 'ذكّر منصور بالتقرير');
+    expect(none.text).toMatch(/not in any team yet/);
+    expect(none.offers).toEqual([]);
+  });
+
+  it('still refuses a person the user did not name, however the name is spelled, and offers nothing', async () => {
+    saveMember({ phone: '0504444444', name: 'Khalid Almithal', teamIds: [team()] });
+    // The name comes from somewhere else (an email, a message): the user's own words do not hold it.
+    for (const person of ['خالد المثال', 'Khalid Almithal', 'Khalid', 'خالد']) {
+      for (const said of ['', 'what is new?', 'لخّص لي البريد', 'ذكّر أحمد يرسل العقد']) {
+        const refused = await follow(person, said);
+        expect(refused.result.is_error, `${person} / ${said}`).toBe(true);
+        expect(refused.offers, `${person} / ${said}`).toEqual([]);
+      }
+    }
+    expect(state.duties).toEqual([]);
+    expect(state.teamMembers.every((m) => !m.aka?.length)).toBe(true);
+  });
+
+  it('finds a team from its name in the other script', async () => {
+    const added = await call('add_team_member', { name: 'ليلى', phone: '0505555555', teams: ['Najiz'] });
+    expect(added.result.is_error).toBeUndefined();
+    expect(state.teamMembers.find((m) => m.phone === '966505555555')?.teamIds).toEqual([team()]);
+    expect((await call('add_team_member', { name: 'ليلى', phone: '0505555555', teams: ['Lawyers'] })).result.is_error).toBe(true);
+  });
+
+  it('shows the other names of a person in the list of teams', async () => {
+    saveMember({ phone: '0504444444', name: 'Khalid Almithal', teamIds: [team()], aka: ['خالد المثال', ' ', 'Khalid Almithal', 'خالد المثال'] });
+    expect(state.teamMembers.find((m) => m.phone === '966504444444')?.aka).toEqual(['خالد المثال']);
+    expect(String((await call('my_teams', {})).result.content)).toMatch(/Khalid Almithal \[also written: خالد المثال\] \(…4444\)/);
+    // Saving the person again without a list keeps them; an empty list clears them.
+    saveMember({ phone: '0504444444', name: 'Khalid Almithal', teamIds: [team()] });
+    expect(state.teamMembers.find((m) => m.phone === '966504444444')?.aka).toEqual(['خالد المثال']);
+    saveMember({ phone: '0504444444', name: 'Khalid Almithal', teamIds: [team()], aka: [] });
+    expect(state.teamMembers.find((m) => m.phone === '966504444444')?.aka).toEqual([]);
   });
 });
