@@ -85,7 +85,7 @@ const XAI_BASE = (process.env.XAI_BASE_URL || 'https://api.x.ai/v1').replace(/\/
 const SYNC_MS = Math.max(5, Number(process.env.SYNC_MINUTES) || 60) * 60_000;
 const DEVICE = 'WhatsApp bot';
 /** Shown in MAAI's server log, so it is clear which copy of the bot is running. */
-const VERSION = '2026-12-30c';
+const VERSION = '2026-12-30d';
 if (!/^https:\/\//.test(BASE) && !/^http:\/\/localhost(:\d+)?\//.test(BASE)) {
   const found = fs.readdirSync(HERE).filter((f) => f.startsWith('.env'));
   const where = !envUsed
@@ -1786,9 +1786,27 @@ function openPanelOnce(address) {
   } catch {}
   openPanel(address);
 }
+const PANEL_PROFILE = path.join(HERE, '.panel-browser');
+/**
+ * Opens a page where the user sees it: a new window of the panel's own browser. The panel fills the screen, and Windows
+ * keeps a window opened by a program in the background behind it; the panel's browser is already in front, so its own
+ * new window comes on top. Without Chrome or Edge, the default browser.
+ */
+function openInFront(href) {
+  const chrome = findBrowser();
+  if (!chrome) return openWithDefault(href, true);
+  return new Promise((resolve, reject) => {
+    const child = spawn(chrome, [`--user-data-dir=${PANEL_PROFILE}`, '--no-first-run', '--no-default-browser-check', '--new-window', href], { detached: true, stdio: 'ignore' });
+    child.once('error', reject);
+    child.once('spawn', () => {
+      child.unref();
+      resolve();
+    });
+  });
+}
 function openPanel(address) {
   const chrome = findBrowser();
-  const profile = path.join(HERE, '.panel-browser');
+  const profile = PANEL_PROFILE;
   try {
     // PANEL_KIOSK=on: the browser's own kiosk window (no way out of full screen but closing it).
     if (chrome) spawn(chrome, [`--app=${address}`, `--user-data-dir=${profile}`, /^(on|yes|true|1)$/i.test(process.env.PANEL_KIOSK ?? '') ? '--kiosk' : '--start-fullscreen', '--no-first-run', '--no-default-browser-check'], { detached: true, stdio: 'ignore' }).unref();
@@ -2006,7 +2024,7 @@ function directOrder(said) {
     const site = SITES.find(([name]) => name.test(m[1]));
     if (site) return { url: site[2], say: `فتحت ${site[1]}.` };
     const program = PROGRAMS.find(([name]) => name.test(m[1]));
-    if (program) return { program: program[2], say: `فتحت ${program[1]}.` };
+    if (program) return { program: program[2], say: `فتحت ${program[1]}. لو ما شفتها، هي ورا شاشة «مكتب معي»: Alt+Tab.` };
   }
   // A web address, and not a file's name.
   m = new RegExp(`^${OPEN} (?:موقع )?((?:https?://)?(?:[a-z0-9-]+\\.)+[a-z]{2,24}(?:[/?#]\\S*)?)$`).exec(flat);
@@ -2184,7 +2202,7 @@ const ultron = createUltron({
   why: (error) => (error?.name === 'TimeoutError' ? 'طوّل أكثر من ٤ دقايق' : why(error)),
   installed: () => Boolean(ultronDir()),
   frozen: () => screenLock.locked(),
-  open: (order) => (order.program ? openProgram(order.program) : openWithDefault(checkOpenUrl(order.url), true)),
+  open: (order) => (order.program ? openProgram(order.program) : openInFront(checkOpenUrl(order.url))),
   get: (port, where) => ultronFetch(port, where, {}, 3000),
   reply: (port, body) => ultronFetch(port, '/v1/ultron/reply', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }, 4 * 60_000),
   start: () =>
@@ -3429,7 +3447,8 @@ function openWithDefault(target, isLink) {
       ? isLink ? ['rundll32.exe', ['url.dll,FileProtocolHandler', target]] : ['explorer.exe', [target]]
       : [process.platform === 'darwin' ? 'open' : 'xdg-open', [target]];
   return new Promise((resolve, reject) => {
-    const child = spawn(cmd, args, { detached: true, stdio: 'ignore', windowsHide: true });
+    // Not windowsHide: these pass "hidden" on to the window they open, which then never shows.
+    const child = spawn(cmd, args, { detached: true, stdio: 'ignore' });
     child.on('error', reject);
     // Explorer reports exit code 1 even when it worked: give it a moment and take it as started.
     setTimeout(resolve, 500);

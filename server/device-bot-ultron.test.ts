@@ -170,6 +170,16 @@ describe('device bot: orders it does by itself', () => {
     expect(ultron.view().log).toHaveLength(2);
   });
 
+  it('never asks Windows to hide what it opens, and opens pages from the panel’s own browser', () => {
+    const body = (name: string) => new RegExp(`function ${name}\\([^)]*\\) \\{[\\s\\S]*?\\n\\}\\n`).exec(source)?.[0] ?? '';
+    for (const name of ['openInFront', 'openWithDefault', 'openProgram']) {
+      expect(body(name), name).toContain('spawn(');
+      expect(body(name), name).not.toContain('windowsHide: true');
+    }
+    expect(body('openInFront')).toContain('--user-data-dir=${PANEL_PROFILE}');
+    expect(source).toContain('openInFront(checkOpenUrl(order.url))');
+  });
+
   it('does nothing on a frozen screen', async () => {
     const { pc, ultron, reply, open } = make();
     pc.port = 8000;
