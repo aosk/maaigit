@@ -141,6 +141,7 @@ export function finishCommand(commandId: string, body: unknown, now = Date.now()
   c.status = b.ok ? 'done' : 'failed';
   c.finishedAt = new Date(now).toISOString();
   c.result = str(b.output, 4000) || undefined;
+  if (c.kind === 'ultron' && b.ok && b.answered === true) c.answered = true;
   // The bot's words about a sign-in code are kept without any code in them.
   if (c.tag === 'otp') c.result = c.result?.replace(/\d{4,}/g, '…');
   // Why something failed goes to the server log too (the bot's own error words: no message text is in them; what Ultron answered is left out).

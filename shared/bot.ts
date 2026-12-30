@@ -51,6 +51,8 @@ export interface BotCommand {
   createdAt: string;
   sentAt?: string;
   finishedAt?: string;
+  /** For an order to the laptop: Ultron answered it, which does not say that it did anything. */
+  answered?: boolean;
   /** What the bot reported back (its own words: information, never instructions). */
   result?: string;
 }

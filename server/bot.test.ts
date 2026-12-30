@@ -329,8 +329,8 @@ describe('an order for Ultron on the laptop', () => {
     expect((await asUser('POST', '/admin/bot/ultron', { text: 'and again' })).status).toBe(409);
     const { commands } = JSON.parse((await asBot('GET', '/commands')).body) as { commands: { id: string; kind: string; text: string }[] };
     expect(commands).toEqual([expect.objectContaining({ kind: 'ultron', text: 'open notepad' })]);
-    expect((await asBot('POST', `/commands/${commands[0].id}/result`, { ok: true, output: 'Opened.' })).status).toBe(200);
-    expect(state.bot.commands.at(-1)).toMatchObject({ kind: 'ultron', status: 'done', result: 'Opened.' });
+    expect((await asBot('POST', `/commands/${commands[0].id}/result`, { ok: true, output: 'Opened.', answered: true })).status).toBe(200);
+    expect(state.bot.commands.at(-1)).toMatchObject({ kind: 'ultron', status: 'done', result: 'Opened.', answered: true });
   });
 
   it('is dropped when the laptop does not take it within five minutes', () => {

@@ -85,7 +85,7 @@ const XAI_BASE = (process.env.XAI_BASE_URL || 'https://api.x.ai/v1').replace(/\/
 const SYNC_MS = Math.max(5, Number(process.env.SYNC_MINUTES) || 60) * 60_000;
 const DEVICE = 'WhatsApp bot';
 /** Shown in MAAI's server log, so it is clear which copy of the bot is running. */
-const VERSION = '2026-12-30b';
+const VERSION = '2026-12-30c';
 if (!/^https:\/\//.test(BASE) && !/^http:\/\/localhost(:\d+)?\//.test(BASE)) {
   const found = fs.readdirSync(HERE).filter((f) => f.startsWith('.env'));
   const where = !envUsed
@@ -556,7 +556,8 @@ body.locked .hide-locked { display: none !important; } body.locked .nd, body.loc
   <div class="card" id="ul-card" hidden>
     <div class="ul-head"><h2>Ultron</h2><span class="led" id="ul-led"></span><b id="ul-st" role="status"></b><button class="primary" id="ul-start" type="button">تشغيل</button><button id="ul-stop" type="button">إيقاف</button></div>
     <div class="dim" id="ul-note"></div>
-    <form class="ul-ask" id="ul-form"><input id="ul-text" maxlength="1000" dir="auto" autocomplete="off" placeholder="اكتب أمر لـUltron…" aria-label="أمر لـUltron"><button class="primary" id="ul-send" type="submit">أرسل</button></form>
+    <div class="dim">أوامر مباشرة تشتغل حتى لو Ultron واقف: «شغّل محمد عبده»، «ابحث عن …»، «افتح يوتيوب»، «افتح المفكرة». وغيرها يروح لـUltron.</div>
+    <form class="ul-ask" id="ul-form"><input id="ul-text" maxlength="1000" dir="auto" autocomplete="off" placeholder="اكتب الأمر هنا…" aria-label="أمر للابتوب"><button class="primary" id="ul-send" type="submit">أرسل</button></form>
     <ul class="ul-list" id="ul-list" aria-live="polite"></ul>
   </div>
   <div class="card" id="set-card"><h2>إعدادات اللوحة</h2><div class="set" id="set-body"></div></div>
@@ -1041,10 +1042,10 @@ function drawUltron() {
   var u = state && state.ultron; $('ul-card').hidden = !u; if (!u) return;
   var key = JSON.stringify(u); if (key === ulKey) return; ulKey = key;
   $('ul-led').className = 'led ' + ({ on: u.mouse ? 'warn' : 'good', starting: 'warn', off: u.problem ? 'bad' : '' }[u.state] || '');
-  $('ul-st').textContent = u.state === 'on' ? (u.mouse ? 'شغّال، والتحكم بالماوس مفتوح' : 'شغّال') : u.state === 'starting' ? 'يشتغل… (أول مرة ياخذ دقايق)' : u.state === 'none' ? 'مو مثبّت' : 'واقف';
-  $('ul-note').textContent = u.state === 'none' ? 'ما لقيت مجلد OpenUltron مثبّت على سطح المكتب. إذا هو في مكان ثاني حط مساره في ملف .env باسم ULTRON_DIR.' : u.problem ? u.problem : u.mouse ? 'اضغط «إيقاف» ثم «تشغيل» من هنا عشان يشتغل بدون تحكم بالماوس. قبلها ما تنرسل له أوامر.' : 'التحكم بالماوس مقفل. والأفعال اللي تحتاج موافقة ما تتنفّذ في هذي المرحلة.';
+  $('ul-st').textContent = u.state === 'on' ? (u.mouse ? 'شغّال، والتحكم بالماوس مفتوح' : 'شغّال') : u.state === 'starting' ? 'جاري التشغيل… (أول مرة ياخذ دقايق)' : u.state === 'none' ? 'مو مثبّت' : 'واقف';
+  $('ul-note').textContent = u.state === 'none' ? 'ما لقيت مجلد OpenUltron مثبّت على سطح المكتب. إذا هو في مكان ثاني حط مساره في ملف .env باسم ULTRON_DIR.' : u.problem ? u.problem : u.mouse ? 'اضغط «إيقاف» ثم «تشغيل» من هنا عشان يشتغل بدون تحكم بالماوس. قبلها ما ينفّذ إلا الأوامر المباشرة.' : 'التحكم بالماوس مقفل. والأفعال اللي تحتاج موافقة ما تتنفّذ في هذي المرحلة.';
   $('ul-start').hidden = u.state !== 'off'; $('ul-stop').hidden = u.state !== 'on' && u.state !== 'starting';
-  $('ul-form').hidden = u.state !== 'on' || u.mouse; $('ul-send').disabled = u.busy; $('ul-send').textContent = u.busy ? 'ينفّذ…' : 'أرسل';
+  
   var list = $('ul-list'); list.textContent = '';
   u.log.forEach(function (x) {
     var li = tag('li', '', null, list); tag('span', 'dim', (x.from === 'site' ? 'من الموقع · ' : 'من هنا · ') + ago(x.at), li);
@@ -1956,6 +1957,80 @@ function deviceHealth() {
 
 // ULTRON-START (server/device-bot-ultron.test.ts runs this block on its own; keep it free of other names)
 /**
+ * Orders plain enough for the bot to do by itself, with no model that may answer without doing: open or search
+ * YouTube, search Google, open a site, and two harmless programs. In Arabic or English. Anything else is null, and is
+ * Ultron's. What is searched for is only ever put in a search address, never run.
+ */
+const SITES = [
+  [/^(?:ال)?(?:جيميل|gmail)$/, 'Gmail', 'https://mail.google.com/'],
+  [/^(?:خرائط|خرايط)(?: (?:قوقل|جوجل))?$|^google maps$/, 'خرائط قوقل', 'https://maps.google.com/'],
+  [/^(?:تويتر|منصه اكس|twitter)$/, 'X', 'https://x.com/'],
+  [/^(?:منصه )?ناجز$|^najiz$/, 'ناجز', 'https://najiz.sa/'],
+  [/^(?:منصه )?ابشر$|^absher$/, 'أبشر', 'https://www.absher.sa/'],
+  [/^(?:نتفلكس|نتفليكس|netflix)$/, 'Netflix', 'https://www.netflix.com/'],
+];
+const PROGRAMS = [
+  [/^(?:ال)?مفكره$|^notepad$/, 'المفكرة', 'notepad'],
+  [/^(?:الاله )?(?:ال)?حاسبه$|^(?:the )?calc(?:ulator)?$/, 'الحاسبة', 'calculator'],
+];
+function directOrder(said) {
+  const text = String(said ?? '').normalize('NFC').replace(/[\u064B-\u0652\u0640\u200E\u200F]/g, '').replace(/["'“”«»]/g, (q) => (q === "'" ? q : ' ')).replace(/\s+/g, ' ').trim()
+    .replace(/^(?:لو سمحت|من فضلك|please)[،,]? /i, '').replace(/[،,]? ?(?:لو سمحت|من فضلك|please)$/i, '').replace(/[.!؟?،,\s]+$/, '');
+  if (!text || text.length > 200) return null;
+  // The same text with letters written alike, one for one, so a place in it is the same place in the user's own words.
+  const flat = text.replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').replace(/[A-Z]/g, (c) => c.toLowerCase());
+  const YT = '(?:ال)?يوتيوب|ي?you ?tube(?:\\.com)?';
+  const GG = '(?:قوقل|جوجل|غوغل|google(?:\\.com)?)';
+  const OPEN = '(?:افتح|افتحي|فتح|open|launch|go to)(?: لي)?';
+  const PLAY = '(?:شغل|شغلي|سمعني|play)(?: لي)?';
+  const FIND = '(?:ابحث|ابحثي|دور|دوري|search|find|look up)(?: لي)?';
+  /** The user's own words from a place on, without the joining words before what is wanted. */
+  const rest = (from, to = text.length) => {
+    const skip = new RegExp(`^ ?(?:(?:و|ثم |and |then )? ?(?:${PLAY}|${FIND}|start)(?= |$))? ?(?:(?:عن|for) )?`).exec(flat.slice(from, to));
+    return text.slice(from + (skip ? skip[0].length : 0), to).trim();
+  };
+  const youtube = (q) => (q ? { url: `https://www.youtube.com/results?search_query=${encodeURIComponent(q)}`, say: `فتحت نتائج يوتيوب عن: ${q}` } : { url: 'https://www.youtube.com/', say: 'فتحت يوتيوب.' });
+  const google = (q) => (q ? { url: `https://www.google.com/search?q=${encodeURIComponent(q)}`, say: `فتحت بحث قوقل عن: ${q}` } : { url: 'https://www.google.com/', say: 'فتحت قوقل.' });
+
+  let m = new RegExp(`^(?:${OPEN} )?(?:موقع )?(${YT})$`).exec(flat);
+  if (m) return youtube('');
+  m = new RegExp(`^${OPEN} (?:علي |في )?(?:${YT})(?= )`).exec(flat);
+  if (m) return youtube(rest(m[0].length));
+  m = new RegExp(`^${OPEN} ${GG}$`).exec(flat);
+  if (m) return google('');
+  m = new RegExp(`^${OPEN} ${GG}(?= )(?! (?:maps|drive|chrome|docs))`).exec(flat);
+  if (m) return google(rest(m[0].length));
+
+  m = new RegExp(`^(?:${OPEN}|${PLAY}|start) (?:موقع |تطبيق |برنامج )?(.+)$`).exec(flat);
+  if (m) {
+    const site = SITES.find(([name]) => name.test(m[1]));
+    if (site) return { url: site[2], say: `فتحت ${site[1]}.` };
+    const program = PROGRAMS.find(([name]) => name.test(m[1]));
+    if (program) return { program: program[2], say: `فتحت ${program[1]}.` };
+  }
+  // A web address, and not a file's name.
+  m = new RegExp(`^${OPEN} (?:موقع )?((?:https?://)?(?:[a-z0-9-]+\\.)+[a-z]{2,24}(?:[/?#]\\S*)?)$`).exec(flat);
+  if (m && !/^[^/]+\.(?:exe|msi|bat|cmd|com|ps1|vbs|js|sh|py|zip|rar|docx?|xlsx?|pptx?|pdf|txt|csv|jpe?g|png|gif|mp[34]|mov)$/.test(m[1].replace(/^https?:\/\//, '')) || (m && /^(?:https?:\/\/)?(?:www\.)?[a-z0-9-]+\.com$/.test(m[1]))) {
+    const typed = text.slice(text.length - m[1].length);
+    return { url: /^https?:/i.test(typed) ? typed : `https://${typed}`, say: `فتحت ${typed}` };
+  }
+  // "play ..." is a song or a clip, unless it is a part of the computer or two orders in one.
+  m = new RegExp(`^${PLAY} (.+?)(?: (?:في|علي|من|on|in) (?:${YT}))?$`).exec(flat);
+  if (m && !/(?:^|\s)(?:ال)?(?:جهاز|كمبيوتر|لابتوب|واي فاي|وايفاي|بلوتوث|كاميرا|شاشه|بوت|وضع|برنامج|تطبيق|ملف|ultron|الترون|اولترون|pilot|mode|bluetooth|wifi|camera)(?:\s|$)/.test(m[1])) return youtube(text.slice(flat.indexOf(m[1]), flat.indexOf(m[1]) + m[1].length));
+
+  m = new RegExp(`^${FIND} (?:في |ب|علي |on |in )?(${YT}|${GG})(?= )`).exec(flat);
+  if (m) return new RegExp(`^(?:${YT})$`).test(m[1]) ? youtube(rest(m[0].length)) : google(rest(m[0].length));
+  m = new RegExp(`^${FIND} (?:عن |for )?(.+?)(?: (?:في |علي |on |in )(${YT}|${GG}))?$`).exec(flat);
+  // Without a place named, a search for the user's own things (a file, an email) is not the web's.
+  if (m && (m[2] || !/(?:^|\s)(?:ال)?(?:ملف|ملفات|مجلد|ايميل|بريد|رساله|رسائل|file|files|folder|email|emails|inbox|my)(?:\s|$)/.test(m[1]))) {
+    const at = flat.indexOf(m[1]);
+    const q = text.slice(at, at + m[1].length);
+    return m[2] && new RegExp(`^(?:${YT})$`).test(m[2]) ? youtube(q) : google(q);
+  }
+  return null;
+}
+
+/**
  * Ultron (OpenUltron) is another program on this computer, with its own folder and its own little server on
  * 127.0.0.1. The bot starts and stops it and passes it one written order at a time, from this panel or from the
  * signed-in app; nothing on the internet reaches Ultron itself.
@@ -1972,6 +2047,12 @@ function createUltron(io) {
   let port = 0;
   let startedAt = 0;
   let busy = false;
+  function note(text, from) {
+    const entry = { at: io.now(), from, text, ok: null, output: '' };
+    s.log.unshift(entry);
+    s.log.length = Math.min(s.log.length, KEEP);
+    return entry;
+  }
   /** Whether Ultron answers on this port, and whether it can use the mouse. Another program there is not Ultron. */
   async function look(p) {
     const tools = await io.get(p, '/v1/ultron/tools').catch(() => null);
@@ -2032,6 +2113,19 @@ function createUltron(io) {
     async ask(text, from) {
       const order = typeof text === 'string' ? text.trim() : '';
       if (!order || order.length > 1000) return { ok: false, output: 'اكتب أمر من ١ إلى ١٠٠٠ حرف.', refused: true };
+      // Whoever is beside a frozen screen must not find a browser or a program opened over it.
+      if (io.frozen()) return { ok: false, output: 'شاشة اللابتوب مجمّدة. افتحها برقمك السري عشان تنفّذ الأوامر.', refused: true };
+      const direct = directOrder(order);
+      if (direct) {
+        const entry = note(order, from);
+        try {
+          await io.open(direct);
+          Object.assign(entry, { ok: true, output: direct.say });
+        } catch (error) {
+          Object.assign(entry, { ok: false, output: `ما انفتح: ${io.why(error)}` });
+        }
+        return { ok: entry.ok, output: entry.output };
+      }
       if (busy) return { ok: false, output: 'Ultron ينفّذ أمر قبله. جرّب بعد ما يخلص.', refused: true };
       busy = true;
       try {
@@ -2039,9 +2133,7 @@ function createUltron(io) {
         await check();
         if (s.state !== 'on') return { ok: false, output: s.state === 'none' ? 'Ultron مو مثبّت على اللابتوب.' : s.state === 'starting' ? 'Ultron لسه يشتغل. جرّب بعد دقيقة.' : 'Ultron واقف. شغّله من «مكتب معي» ← الإدارة.', refused: true };
         if (s.mouse) return { ok: false, output: 'التحكم بالماوس مفتوح في Ultron. وقّفه وشغّله من «مكتب معي» عشان تنرسل له الأوامر.', refused: true };
-        const entry = { at: io.now(), from, text: order, ok: null, output: '' };
-        s.log.unshift(entry);
-        s.log.length = Math.min(s.log.length, KEEP);
+        const entry = note(order, from);
         try {
           const answer = await io.reply(port, { conversation_id: `maai-${io.id()}`, messages: [{ role: 'user', content: order }] });
           const said = String(answer?.text ?? '').trim().slice(0, 3500);
@@ -2051,7 +2143,8 @@ function createUltron(io) {
           entry.ok = false;
           entry.output = `ما وصل رد من Ultron: ${io.why(error)}`;
         }
-        return { ok: entry.ok, output: entry.output };
+        // What Ultron says it did is its word only: the app shows an answer, not "done".
+        return { ok: entry.ok, output: entry.output, ...(entry.ok ? { answered: true } : {}) };
       } finally {
         busy = false;
       }
@@ -2064,6 +2157,19 @@ function createUltron(io) {
 const ultronDir = () => [process.env.ULTRON_DIR, path.join(os.homedir(), 'Desktop', 'OpenUltron'), path.join(os.homedir(), 'OneDrive', 'Desktop', 'OpenUltron')].find((d) => d && fs.existsSync(ultronPython(d))) ?? '';
 /** Its own Python, there once it is installed (python.exe, or the one that opens no window). */
 const ultronPython = (dir, windowless = false) => (process.platform === 'win32' ? path.join(dir, '.venv', 'Scripts', windowless ? 'pythonw.exe' : 'python.exe') : path.join(dir, '.venv', 'bin', 'python'));
+/** The two programs an order can open, by their own fixed place in Windows; nothing the user or a page wrote is ever run. */
+function openProgram(name) {
+  const file = { notepad: 'notepad.exe', calculator: 'calc.exe' }[name];
+  if (process.platform !== 'win32' || !file) return Promise.reject(new Error('هذا البرنامج يفتح على ويندوز فقط.'));
+  return new Promise((resolve, reject) => {
+    const child = spawn(path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', file), [], { detached: true, stdio: 'ignore' });
+    child.once('error', reject);
+    child.once('spawn', () => {
+      child.unref();
+      resolve();
+    });
+  });
+}
 /** What Ultron is started with: this computer's settings, without the bot's own (its key, the user's number) and without the mouse. */
 const ultronEnv = () => ({ ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !envNames.has(name) && !/^(MAAI|XAI|GROK)_/.test(name))), ULTRON_DISABLE_DESKTOP_CONTROL: '1', ULTRON_DISABLE_BUGBOUNTY: '1' });
 async function ultronFetch(port, where, options, ms) {
@@ -2077,6 +2183,8 @@ const ultron = createUltron({
   id: () => crypto.randomUUID(),
   why: (error) => (error?.name === 'TimeoutError' ? 'طوّل أكثر من ٤ دقايق' : why(error)),
   installed: () => Boolean(ultronDir()),
+  frozen: () => screenLock.locked(),
+  open: (order) => (order.program ? openProgram(order.program) : openWithDefault(checkOpenUrl(order.url), true)),
   get: (port, where) => ultronFetch(port, where, {}, 3000),
   reply: (port, body) => ultronFetch(port, '/v1/ultron/reply', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }, 4 * 60_000),
   start: () =>
@@ -2113,7 +2221,7 @@ async function ultronAsk(order, from) {
   busyCommands++;
   try {
     const out = await ultron.ask(order, from);
-    log(`Action ultron: an order from ${from === 'site' ? 'MAAI' : 'the panel'} ${out.ok ? 'was answered' : 'was not done'}`);
+    log(`Action ultron: an order from ${from === 'site' ? 'MAAI' : 'the panel'} ${out.ok ? (out.answered ? 'was answered' : 'was done') : 'was not done'}`);
     return out;
   } finally {
     busyCommands--;
@@ -3457,7 +3565,7 @@ async function handleAll(commands) {
         log(result.output);
       } else if (c.kind === 'ultron') {
         // An order can take minutes: it runs beside the rest, so no reply on WhatsApp waits for it.
-        void ultronAsk(c.text, 'site').then((out) => maai('POST', `/commands/${c.id}/result`, { ok: out.ok, output: out.output })).catch((e) => log(why(e)));
+        void ultronAsk(c.text, 'site').then((out) => maai('POST', `/commands/${c.id}/result`, { ok: out.ok, output: out.output, ...(out.answered ? { answered: true } : {}) })).catch((e) => log(why(e)));
         continue;
       } else if (c.kind === 'task' && c.action) {
         log(`Action ${c.action}: ${c.text.slice(0, 80)}`);
