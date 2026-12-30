@@ -1,4 +1,4 @@
-import type { ApiKeyView, BotCommand, BotStatus, KeyService } from '../../../../shared/types';
+import type { ApiKeyView, BotCommand, BotOverview, BotStatus, KeyService, UltronWord } from '../../../../shared/types';
 import type { TradingSummary } from '../../../../shared/trading';
 import type { Strings } from '../../../i18n';
 
@@ -29,6 +29,16 @@ export function tradingState(s: Pick<TradingSummary, 'mode' | 'bot'>): { level: 
 
 /** A command on its way: waiting for the bot, with the bot, done, or not done. */
 export const commandLevel = (status: BotCommand['status']): Level => (status === 'done' ? 'ok' : status === 'failed' ? 'bad' : status === 'sent' ? 'warn' : 'off');
+
+/** After this long an order with no answer stops holding the next one back (the bot may have restarted meanwhile). */
+const ULTRON_WAIT_MS = 5 * 60_000;
+/** Ultron on the laptop: its state in a word, its last orders, and whether one is still being done. */
+export function ultronView(data: { status: Pick<BotStatus, 'ultron'>; commands: BotOverview['commands'] }, now = Date.now()): { word: UltronWord | 'away'; level: Level; waiting: boolean; orders: BotCommand[] } {
+  const word = data.status.ultron ?? 'away';
+  const orders = data.commands.filter((c) => c.kind === 'ultron').slice(0, 5);
+  const waiting = orders.some((c) => (c.status === 'queued' || c.status === 'sent') && now - Date.parse(c.createdAt) < ULTRON_WAIT_MS);
+  return { word, level: word === 'on' ? 'ok' : word === 'mouse' || word === 'starting' ? 'warn' : 'off', waiting, orders };
+}
 
 /** The linking code as WhatsApp shows it: two halves of four. */
 export const linkCode = (code: string): string => `${code.slice(0, 4)}-${code.slice(4)}`;

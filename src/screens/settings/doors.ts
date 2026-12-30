@@ -35,6 +35,7 @@ export const ITEMS: Item[] = [
   { id: 'botKey', door: 'whatsapp', group: 'bot-key', words: 'مفتاح البوت مفتاح الجهاز فصل البوت bot key device key disconnect' },
   { id: 'botOrder', door: 'whatsapp', group: 'bot-order', words: 'رقم الطلب رقم الاوامر اوامر من الواتساب order number orders from whatsapp' },
   { id: 'botPin', door: 'whatsapp', group: 'bot-pin', words: 'رمز الموافقة رقم سري قفل الاوامر approval pin lock orders' },
+  { id: 'ultron', door: 'whatsapp', group: 'ultron', words: 'الترون اولترون امر للابتوب كمبيوتر افتح برنامج ultron laptop computer order command open app' },
   { id: 'waBudget', door: 'whatsapp', group: 'wa-budget', words: 'ميزانية حد الواتساب ذكاء رفع الحد budget limit whatsapp ai raise' },
   { id: 'connections', door: 'links', group: 'connections', words: 'ربط اتصال claude grok gmail ايميل تقويم asana بوت تخزين واتساب connection connected email calendar bot storage whatsapp' },
   { id: 'calendar', door: 'links', group: 'calendar', words: 'تقويم اشتراك رابط ical calendar feed subscribe' },

@@ -372,6 +372,7 @@ export const api = {
   setReplyMode: (mode: ReplyMode) => call<BotOverview>('PATCH', '/admin/bot/mode', { mode }),
   setReplyWait: (seconds: number) => call<BotOverview>('PATCH', '/admin/bot/reply-wait', { seconds }),
   setReplyRules: (rules: Partial<ReplyRules>) => call<BotOverview>('PATCH', '/admin/bot/reply-rules', rules),
+  orderUltron: (text: string) => call<BotOverview>('POST', '/admin/bot/ultron', { text }),
   restartBot: () => call<BotOverview>('POST', '/admin/bot/restart', {}),
   setOrderPhone: (phone: string) => call<BotOverview>('PUT', '/admin/bot/order-phone', { phone }),
   lockOrders: () => call<BotOverview>('POST', '/admin/bot/order-lock', {}),

@@ -33,8 +33,8 @@ export interface ExchangeLine {
 
 export interface BotCommand {
   id: string;
-  /** reply: send a WhatsApp message from the user's own number; task: an instruction the user approved; restart: start the bot again (asked in Admin); media: hand over the picture or PDF of the message whose id is in `text`; stt: write out the app recording whose id is in `text`; contact: save `phone` as `toName` in the phone's contacts. */
-  kind: 'reply' | 'task' | 'restart' | 'media' | 'stt' | 'contact';
+  /** reply: send a WhatsApp message from the user's own number; task: an instruction the user approved; restart: start the bot again (asked in Admin); media: hand over the picture or PDF of the message whose id is in `text`; stt: write out the app recording whose id is in `text`; contact: save `phone` as `toName` in the phone's contacts; ultron: an order the user wrote for Ultron on their computer (only ever from the signed-in app, never from the assistant or a message). */
+  kind: 'reply' | 'task' | 'restart' | 'media' | 'stt' | 'contact' | 'ultron';
   /** A task the bot does itself; text is then the link (open_url) or the file or folder (open_path, send_file). */
   action?: DeviceAction;
   /** For a reply: the number, digits only, and who it is. */
@@ -74,6 +74,9 @@ export interface ReplyRules {
   quiet: string[];
 }
 
+/** Ultron on the user's computer, as the bot last saw it: not installed, stopped, starting, ready, or ready with control of the mouse (then it is given no orders). */
+export type UltronWord = 'none' | 'off' | 'starting' | 'on' | 'mouse';
+
 /** The user's device bot (for example a Grok bot on their own computer or phone) as MAAI sees it. */
 export interface BotStatus {
   /** A device key exists. */
@@ -97,6 +100,8 @@ export interface BotStatus {
   replyWait: number;
   /** How the automatic replies treat people the user knows, and who is never answered automatically. */
   replyRules: ReplyRules;
+  /** Ultron on that computer; missing when the bot is older or away. */
+  ultron?: UltronWord;
   /** Contacts the bot shared from the phone (names and numbers), for finding someone by name. */
   contacts: number;
   /**

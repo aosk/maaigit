@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import type { AdminOverview, BotOverview } from '../../shared/types.js';
-import { botStatus, createKey, queueCommand, revokeKey, setOrderPhone } from '../bot.js';
+import { botStatus, createKey, orderUltron, queueCommand, revokeKey, setOrderPhone } from '../bot.js';
 import { lockOrders, setOrderPin } from '../remote.js';
 import { healthReport } from '../health.js';
 import { allEvents, audit, state } from '../store.js';
@@ -149,6 +149,17 @@ admin.post('/admin/bot/restart', (_req, res) => {
     throw new HttpError(409, (error as Error).message);
   }
   audit('Asked the device bot to restart', 'User', 'done');
+  res.json(botOverview());
+});
+
+/** An order the user typed for Ultron on their computer. Its answer comes back in the list of commands. */
+admin.post('/admin/bot/ultron', (req, res) => {
+  try {
+    orderUltron(req.body?.text);
+  } catch (error) {
+    throw new HttpError(409, (error as Error).message);
+  }
+  audit('Sent an order to Ultron on the laptop', 'User', 'done');
   res.json(botOverview());
 });
 

@@ -61,6 +61,8 @@ if (!process.env.MAAI_LAUNCHER) {
 
 const envFile = path.join(HERE, '.env');
 // Text editors often save ".env" as ".env.txt" (Notepad) or ".env.rtf" (TextEdit): accept those too.
+/** The names set in that file: a program the bot starts is not given them (see startUltron). */
+const envNames = new Set();
 const envUsed = [envFile, `${envFile}.txt`].find((f) => fs.existsSync(f));
 if (envUsed) {
   const text = fs.readFileSync(envUsed, 'utf8').replace(/^\uFEFF/, '');
@@ -69,6 +71,7 @@ if (envUsed) {
     const m = /^\s*([A-Z_]+)\s*=\s*["']?(.*?)["']?\s*$/.exec(line);
     // The last line for a name wins, so a key added below an old one is the one used.
     if (m) fromFile[m[1]] = m[2];
+    if (m) envNames.add(m[1]);
   }
   // A value left empty in the terminal must not hide the one in the file.
   for (const [name, value] of Object.entries(fromFile)) if (!process.env[name]) process.env[name] = value;
@@ -82,7 +85,7 @@ const XAI_BASE = (process.env.XAI_BASE_URL || 'https://api.x.ai/v1').replace(/\/
 const SYNC_MS = Math.max(5, Number(process.env.SYNC_MINUTES) || 60) * 60_000;
 const DEVICE = 'WhatsApp bot';
 /** Shown in MAAI's server log, so it is clear which copy of the bot is running. */
-const VERSION = '2026-12-30a';
+const VERSION = '2026-12-30b';
 if (!/^https:\/\//.test(BASE) && !/^http:\/\/localhost(:\d+)?\//.test(BASE)) {
   const found = fs.readdirSync(HERE).filter((f) => f.startsWith('.env'));
   const where = !envUsed
@@ -435,6 +438,8 @@ main[hidden], .view[hidden], [hidden] { display: none !important; }
 .set { display: grid; gap: 10px; } .set-row { display: grid; grid-template-columns: minmax(150px, 220px) 1fr; gap: 10px; align-items: center; } .set-row > span:first-child { font-weight: 600; } .set-in { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .set select, .set input { font: inherit; min-height: 38px; padding: 0 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel2); color: var(--ink); } .set input { width: 76px; text-align: center; } .set select:focus-visible { outline: 3px solid var(--mint); outline-offset: 2px; }
 @media (max-width: 640px) { .set-row { grid-template-columns: 1fr; } }
+.ul-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; } .ul-head b { flex: 1; min-width: 0; } .ul-ask { display: flex; gap: 8px; } .ul-ask input { flex: 1; min-width: 0; font: inherit; min-height: 44px; padding: 0 12px; border-radius: 11px; border: 1px solid var(--line); background: var(--panel2); color: var(--ink); } .ul-ask input:placeholder-shown { direction: rtl; } .ul-ask button { min-height: 44px; }
+.ul-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; } .ul-list li { background: var(--panel2); border-radius: 12px; padding: 10px 12px; display: grid; gap: 4px; } .ul-list p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; } .ul-list .bad { color: var(--bad); }
 .acts { display: flex; gap: 8px; flex-wrap: wrap; } .acts a { font-weight: 600; min-height: 38px; padding: 0 14px; border-radius: 10px; background: var(--brand); color: var(--on-tint); text-decoration: none; display: inline-flex; align-items: center; }
 /* Frozen */
 /* The colour of the whole place, seen from across the room: green, yellow or red, with why. */
@@ -548,6 +553,12 @@ body.locked .hide-locked { display: none !important; } body.locked .nd, body.loc
 <section class="view" id="v-watch" aria-label="المراقبة" hidden></section>
 <section class="view" id="v-admin" aria-label="الإدارة" hidden>
   <div class="card"><h2>البوت على هذا الجهاز</h2><div class="acts" id="admin-acts"></div></div>
+  <div class="card" id="ul-card" hidden>
+    <div class="ul-head"><h2>Ultron</h2><span class="led" id="ul-led"></span><b id="ul-st" role="status"></b><button class="primary" id="ul-start" type="button">تشغيل</button><button id="ul-stop" type="button">إيقاف</button></div>
+    <div class="dim" id="ul-note"></div>
+    <form class="ul-ask" id="ul-form"><input id="ul-text" maxlength="1000" dir="auto" autocomplete="off" placeholder="اكتب أمر لـUltron…" aria-label="أمر لـUltron"><button class="primary" id="ul-send" type="submit">أرسل</button></form>
+    <ul class="ul-list" id="ul-list" aria-live="polite"></ul>
+  </div>
   <div class="card" id="set-card"><h2>إعدادات اللوحة</h2><div class="set" id="set-body"></div></div>
   <div id="admin-body" style="display:grid;gap:12px"></div>
 </section>
@@ -1024,6 +1035,29 @@ function fillSettings() {
   else { if (!keep) { keep = tag('option', '', '', f.city); keep.value = 'keep'; } keep.textContent = (String(v.weather).split(',')[2] || 'مكان مخصص') + ' (من ملف الإعدادات)'; f.city.value = 'keep'; }
   f.warn.value = v.warn; f.bad.value = v.bad;
 }
+/* Ultron: the other assistant on this computer. The bot runs it and passes it orders; this card only shows and asks. */
+var ulKey = '';
+function drawUltron() {
+  var u = state && state.ultron; $('ul-card').hidden = !u; if (!u) return;
+  var key = JSON.stringify(u); if (key === ulKey) return; ulKey = key;
+  $('ul-led').className = 'led ' + ({ on: u.mouse ? 'warn' : 'good', starting: 'warn', off: u.problem ? 'bad' : '' }[u.state] || '');
+  $('ul-st').textContent = u.state === 'on' ? (u.mouse ? 'شغّال، والتحكم بالماوس مفتوح' : 'شغّال') : u.state === 'starting' ? 'يشتغل… (أول مرة ياخذ دقايق)' : u.state === 'none' ? 'مو مثبّت' : 'واقف';
+  $('ul-note').textContent = u.state === 'none' ? 'ما لقيت مجلد OpenUltron مثبّت على سطح المكتب. إذا هو في مكان ثاني حط مساره في ملف .env باسم ULTRON_DIR.' : u.problem ? u.problem : u.mouse ? 'اضغط «إيقاف» ثم «تشغيل» من هنا عشان يشتغل بدون تحكم بالماوس. قبلها ما تنرسل له أوامر.' : 'التحكم بالماوس مقفل. والأفعال اللي تحتاج موافقة ما تتنفّذ في هذي المرحلة.';
+  $('ul-start').hidden = u.state !== 'off'; $('ul-stop').hidden = u.state !== 'on' && u.state !== 'starting';
+  $('ul-form').hidden = u.state !== 'on' || u.mouse; $('ul-send').disabled = u.busy; $('ul-send').textContent = u.busy ? 'ينفّذ…' : 'أرسل';
+  var list = $('ul-list'); list.textContent = '';
+  u.log.forEach(function (x) {
+    var li = tag('li', '', null, list); tag('span', 'dim', (x.from === 'site' ? 'من الموقع · ' : 'من هنا · ') + ago(x.at), li);
+    var q = tag('p', '', null, li); tag('b', '', x.text, q).dir = 'auto';
+    var a = tag('p', x.ok === false ? 'bad' : '', x.ok === null ? 'ينتظر الرد…' : x.output, li); a.dir = 'auto';
+  });
+}
+$('ul-start').onclick = function () { $('ul-start').disabled = true; post('/api/ultron/start').then(function () { toast('يشغّل Ultron…'); }, function (e) { toast(e.message); }).then(function () { $('ul-start').disabled = false; }); };
+$('ul-stop').onclick = function () { if (!confirm('توقّف Ultron؟')) return; $('ul-stop').disabled = true; post('/api/ultron/stop').then(function () { toast('وقف Ultron ✓'); }, function (e) { toast(e.message); }).then(function () { $('ul-stop').disabled = false; }); };
+$('ul-form').onsubmit = function (e) {
+  e.preventDefault(); var text = $('ul-text').value.trim(); if (!text) return;
+  post('/api/ultron/ask', { text: text }).then(function () { $('ul-text').value = ''; }, function (err) { toast(err.message); });
+};
 function changePin() {
   var has = state && state.hasPin, steps = (has ? ['اكتب الرقم الحالي.'] : []).concat(['الرقم الجديد، من ٤ إلى ٨ أرقام.', 'اكتبه مرة ثانية.']);
   askPin(has ? 'تغيير الرقم السري' : 'رقم سري لفتح الشاشة', steps, function (g) { return (same(g) || post('/api/pin', { old: has ? g[0] : '', pin: g[g.length - 1] })).then(function () { toast('انحفظ الرقم السري ✓'); }); });
@@ -1246,7 +1280,7 @@ function tick() {
   call('/api/state?after=' + after).then(function (s) {
     failures = 0; down = false; $('down').classList.remove('show');
     if (setLocked(Boolean(s.locked))) { state = s; return; }
-    show(s); drawBoard(); fillSettings();
+    show(s); drawBoard(); fillSettings(); drawUltron();
     if (s.lines.length) {
       var fresh = first ? undefined : s.lines[0].n;
       lines = lines.concat(s.lines).slice(-KEEP); after = lines[lines.length - 1].n;
@@ -1408,6 +1442,7 @@ function frozenState(state) {
     qr: '',
     app: '',
     settings: null,
+    ultron: null,
     maaiError: state.maaiError ? 'error' : '',
     health: state.health && { at: state.health.at, state: state.health.state, items: [] },
     board,
@@ -1673,6 +1708,25 @@ function startPanel(actions) {
       });
       return;
     }
+    if (req.method === 'POST' && /^\/api\/ultron\/(start|stop|ask)$/.test(url.pathname)) {
+      let text = '';
+      req.setEncoding('utf8');
+      req.on('data', (chunk) => {
+        if (text.length <= 5000) text += chunk;
+      });
+      req.on('end', () => {
+        let order = '';
+        try {
+          order = text.length <= 5000 ? (JSON.parse(text || '{}')?.text ?? '') : '';
+        } catch {}
+        // An answer that is not empty says why not. An order's own answer comes with the next state, in the list.
+        void Promise.resolve(actions.ultron(url.pathname.slice('/api/ultron/'.length), order)).then(
+          (no) => send(no ? 409 : 200, no ? 'text/plain; charset=utf-8' : 'application/json', no || '{"ok":true}'),
+          (error) => send(500, 'text/plain; charset=utf-8', why(error)),
+        );
+      });
+      return;
+    }
     if (req.method === 'POST' && url.pathname === '/api/restart') {
       if (!process.env.MAAI_LAUNCHER) return send(409, 'text/plain', 'Started without npm start: it cannot start itself again.');
       log('Restart asked from the panel.');
@@ -1900,18 +1954,187 @@ function deviceHealth() {
   return out;
 }
 
+// ULTRON-START (server/device-bot-ultron.test.ts runs this block on its own; keep it free of other names)
+/**
+ * Ultron (OpenUltron) is another program on this computer, with its own folder and its own little server on
+ * 127.0.0.1. The bot starts and stops it and passes it one written order at a time, from this panel or from the
+ * signed-in app; nothing on the internet reaches Ultron itself.
+ *
+ * Two rules keep an order from doing more than it says:
+ * - it is started without control of the mouse and keyboard, and is given no order while it has it;
+ * - every order is a conversation of its own, so an action Ultron asks to confirm (sending, deleting, closing a
+ *   program, shutting down) is never confirmed by the next order: it stays undone, and the answer says so.
+ */
+function createUltron(io) {
+  const STARTING_MS = 4 * 60_000;
+  const KEEP = 8;
+  const s = { state: 'none', mouse: false, problem: '', log: [] };
+  let port = 0;
+  let startedAt = 0;
+  let busy = false;
+  /** Whether Ultron answers on this port, and whether it can use the mouse. Another program there is not Ultron. */
+  async function look(p) {
+    const tools = await io.get(p, '/v1/ultron/tools').catch(() => null);
+    if (!Array.isArray(tools) || !tools.some((t) => t?.name === 'open_app')) return null;
+    return { port: p, mouse: tools.some((t) => String(t?.name).startsWith('desktop_') && t.on !== false) };
+  }
+  async function check() {
+    if (!io.installed()) {
+      Object.assign(s, { state: 'none', mouse: false, problem: '' });
+      port = 0;
+      return;
+    }
+    // It takes the next free port when 8000 is another program's; the one it had is asked first.
+    let found = port ? await look(port) : null;
+    if (!found) found = (await Promise.all(Array.from({ length: 10 }, (_, i) => look(8000 + i)))).find(Boolean) ?? null;
+    if (found) {
+      port = found.port;
+      startedAt = 0;
+      Object.assign(s, { state: 'on', mouse: found.mouse, problem: '' });
+      return;
+    }
+    port = 0;
+    s.mouse = false;
+    if (startedAt && io.now() - startedAt < STARTING_MS) s.state = 'starting';
+    else {
+      if (startedAt) s.problem = 'ما اشتغل خلال ٤ دقايق. جرّب تشغّله من «Start Ultron.cmd» وشوف وش يقول.';
+      startedAt = 0;
+      s.state = 'off';
+    }
+  }
+  return {
+    check,
+    view: () => ({ ...s, busy, log: s.log.map((x) => ({ ...x })) }),
+    /** Starts it. An answer that is not empty says why not. */
+    async start() {
+      await check();
+      if (s.state === 'none') return 'Ultron مو مثبّت على هذا الجهاز.';
+      if (s.state !== 'off') return 'Ultron شغّال أو يشتغل الحين.';
+      s.problem = '';
+      startedAt = io.now();
+      s.state = 'starting';
+      try {
+        await io.start();
+      } catch (error) {
+        startedAt = 0;
+        Object.assign(s, { state: 'off', problem: `ما قدرت أشغّله: ${io.why(error)}` });
+        return s.problem;
+      }
+      return '';
+    },
+    async stop() {
+      await io.stop();
+      startedAt = 0;
+      await check();
+      return s.state === 'on' ? 'Ultron لسه شغّال: اقفله من المكان اللي شغّلته منه.' : '';
+    },
+    /** One order, and what came of it: { ok, output }. Never throws. */
+    async ask(text, from) {
+      const order = typeof text === 'string' ? text.trim() : '';
+      if (!order || order.length > 1000) return { ok: false, output: 'اكتب أمر من ١ إلى ١٠٠٠ حرف.', refused: true };
+      if (busy) return { ok: false, output: 'Ultron ينفّذ أمر قبله. جرّب بعد ما يخلص.', refused: true };
+      busy = true;
+      try {
+        // Looked at again just before: it may have been started by hand, with the mouse, since the last look.
+        await check();
+        if (s.state !== 'on') return { ok: false, output: s.state === 'none' ? 'Ultron مو مثبّت على اللابتوب.' : s.state === 'starting' ? 'Ultron لسه يشتغل. جرّب بعد دقيقة.' : 'Ultron واقف. شغّله من «مكتب معي» ← الإدارة.', refused: true };
+        if (s.mouse) return { ok: false, output: 'التحكم بالماوس مفتوح في Ultron. وقّفه وشغّله من «مكتب معي» عشان تنرسل له الأوامر.', refused: true };
+        const entry = { at: io.now(), from, text: order, ok: null, output: '' };
+        s.log.unshift(entry);
+        s.log.length = Math.min(s.log.length, KEEP);
+        try {
+          const answer = await io.reply(port, { conversation_id: `maai-${io.id()}`, messages: [{ role: 'user', content: order }] });
+          const said = String(answer?.text ?? '').trim().slice(0, 3500);
+          entry.ok = Boolean(said) && answer?.draft_pending !== true;
+          entry.output = answer?.draft_pending === true ? `ما تنفّذ: هذا الفعل يحتاج موافقة، والموافقات من «معي» ما انبنت للحين.${said ? `\n${said}` : ''}` : said || 'Ultron ما رد بشي.';
+        } catch (error) {
+          entry.ok = false;
+          entry.output = `ما وصل رد من Ultron: ${io.why(error)}`;
+        }
+        return { ok: entry.ok, output: entry.output };
+      } finally {
+        busy = false;
+      }
+    },
+  };
+}
+// ULTRON-END
+
+/** Where Ultron is: ULTRON_DIR in .env, else a folder named OpenUltron on the desktop. */
+const ultronDir = () => [process.env.ULTRON_DIR, path.join(os.homedir(), 'Desktop', 'OpenUltron'), path.join(os.homedir(), 'OneDrive', 'Desktop', 'OpenUltron')].find((d) => d && fs.existsSync(ultronPython(d))) ?? '';
+/** Its own Python, there once it is installed (python.exe, or the one that opens no window). */
+const ultronPython = (dir, windowless = false) => (process.platform === 'win32' ? path.join(dir, '.venv', 'Scripts', windowless ? 'pythonw.exe' : 'python.exe') : path.join(dir, '.venv', 'bin', 'python'));
+/** What Ultron is started with: this computer's settings, without the bot's own (its key, the user's number) and without the mouse. */
+const ultronEnv = () => ({ ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !envNames.has(name) && !/^(MAAI|XAI|GROK)_/.test(name))), ULTRON_DISABLE_DESKTOP_CONTROL: '1', ULTRON_DISABLE_BUGBOUNTY: '1' });
+async function ultronFetch(port, where, options, ms) {
+  const res = await fetch(`http://127.0.0.1:${port}${where}`, { ...options, redirect: 'error', signal: AbortSignal.timeout(ms) });
+  if (res.ok) return res.json();
+  const said = await res.json().catch(() => null);
+  throw new Error(typeof said?.detail === 'string' ? said.detail.slice(0, 300) : `HTTP ${res.status}`);
+}
+const ultron = createUltron({
+  now: () => Date.now(),
+  id: () => crypto.randomUUID(),
+  why: (error) => (error?.name === 'TimeoutError' ? 'طوّل أكثر من ٤ دقايق' : why(error)),
+  installed: () => Boolean(ultronDir()),
+  get: (port, where) => ultronFetch(port, where, {}, 3000),
+  reply: (port, body) => ultronFetch(port, '/v1/ultron/reply', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }, 4 * 60_000),
+  start: () =>
+    new Promise((resolve, reject) => {
+      const dir = ultronDir();
+      const child = spawn(ultronPython(dir, true), ['-m', 'ultron.ultron_desktop'], { cwd: dir, detached: true, stdio: 'ignore', windowsHide: true, env: ultronEnv() });
+      child.once('error', reject);
+      child.once('spawn', () => {
+        child.unref();
+        resolve();
+      });
+    }),
+  // Ultron's own launcher knows which processes are its own, and stops those with what they started.
+  stop: () =>
+    new Promise((resolve, reject) => {
+      const dir = ultronDir();
+      if (!dir) return resolve();
+      execFile(ultronPython(dir), ['-c', 'from ultron import launcher as l; l.stop(l.desktop_processes())'], { cwd: dir, windowsHide: true, timeout: 60_000, env: ultronEnv() }, (error) => (error ? reject(new Error('ما قدرت أوقفه. اقفله من أيقونته جنب الساعة.')) : resolve()));
+    }),
+});
+/** A button or an order from the panel. An answer that is not empty says why it was not done. */
+async function ultronAct(what, order) {
+  if (what === 'ask') {
+    // Refused at once is said at once; an order taken shows in the list while it is being done.
+    const first = await Promise.race([ultronAsk(order, 'panel'), pause(4000)]);
+    return first?.refused ? first.output : '';
+  }
+  const no = what === 'start' ? await ultron.start() : await ultron.stop();
+  if (!no) log(what === 'start' ? 'Action ultron: starting it' : 'Action ultron: stopped');
+  return no;
+}
+/** The log says that an order came and how it ended, never what was asked or answered. */
+async function ultronAsk(order, from) {
+  busyCommands++;
+  try {
+    const out = await ultron.ask(order, from);
+    log(`Action ultron: an order from ${from === 'site' ? 'MAAI' : 'the panel'} ${out.ok ? 'was answered' : 'was not done'}`);
+    return out;
+  } finally {
+    busyCommands--;
+  }
+}
+setTimeout(() => void ultron.check().catch(() => {}), 5000).unref();
+setInterval(() => void ultron.check().catch(() => {}), 15_000).unref();
+
 startPanel({
   extra: () => {
     try {
-      return { queue: queue.length, grok: grokModel, voice: voiceReport.state, restartable: Boolean(process.env.MAAI_LAUNCHER), device: deviceHealth(), weather: panel.weather, qr: panel.qr, alerts: panel.alerts, quiet: panel.quiet, limits: { warn: settings.warn, bad: settings.bad }, settings: { ...settings } };
+      return { queue: queue.length, grok: grokModel, voice: voiceReport.state, restartable: Boolean(process.env.MAAI_LAUNCHER), device: deviceHealth(), ultron: ultron.view(), weather: panel.weather, qr: panel.qr, alerts: panel.alerts, quiet: panel.quiet, limits: { warn: settings.warn, bad: settings.bad }, settings: { ...settings } };
     } catch {
-      return { queue: 0, grok: '', voice: '', restartable: Boolean(process.env.MAAI_LAUNCHER), device: deviceHealth(), weather: panel.weather, qr: panel.qr, alerts: panel.alerts, quiet: panel.quiet, limits: { warn: settings.warn, bad: settings.bad }, settings: { ...settings } };
+      return { queue: 0, grok: '', voice: '', restartable: Boolean(process.env.MAAI_LAUNCHER), device: deviceHealth(), ultron: ultron.view(), weather: panel.weather, qr: panel.qr, alerts: panel.alerts, quiet: panel.quiet, limits: { warn: settings.warn, bad: settings.bad }, settings: { ...settings } };
     }
   },
   sync: () => sync(),
   health: () => checkHealth(),
   alert: (body) => tellOwner(body),
   settings: (raw) => saveSettings(raw),
+  ultron: (what, order) => ultronAct(what, order),
   restart: async () => {
     await whenIdle();
     await closeWhatsApp();
@@ -3232,6 +3455,10 @@ async function handleAll(commands) {
         // What was said to the assistant in the app, to be written out here (see server/stt.ts).
         result = await hearApp(String(c.text));
         log(result.output);
+      } else if (c.kind === 'ultron') {
+        // An order can take minutes: it runs beside the rest, so no reply on WhatsApp waits for it.
+        void ultronAsk(c.text, 'site').then((out) => maai('POST', `/commands/${c.id}/result`, { ok: out.ok, output: out.output })).catch((e) => log(why(e)));
+        continue;
       } else if (c.kind === 'task' && c.action) {
         log(`Action ${c.action}: ${c.text.slice(0, 80)}`);
         result = await act(c.action, c.text);
@@ -3336,10 +3563,14 @@ function newestIs(latest) {
  * Always waiting for MAAI: each request is held open by MAAI until a command is ready (or 25 s pass), so a
  * reply goes out the moment it is written. After an error, wait a little before asking again.
  */
+const ultronWord = () => {
+  const u = ultron.view();
+  return u.state === 'on' && u.mouse ? 'mouse' : u.state;
+};
 async function listenForCommands() {
   for (;;) {
     try {
-      const r = await maai('GET', `/commands?wait=25&device=${encodeURIComponent(DEVICE)}`);
+      const r = await maai('GET', `/commands?wait=25&device=${encodeURIComponent(DEVICE)}&ultron=${ultronWord()}`);
       panel.commandsAt = Date.now();
       keepBudget(r.budget);
       if (typeof r.latest === 'string') panel.latest = r.latest;

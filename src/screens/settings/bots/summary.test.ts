@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { TradingSummary } from '../../../../shared/trading';
 import { strings } from '../../../i18n';
-import { botState, commandLevel, digitsOf, keyLevel, keysDue, keyWhen, KEY_SERVICES, linkCode, pillOf, serviceName, tradingState } from './summary';
+import { botState, commandLevel, digitsOf, keyLevel, keysDue, keyWhen, KEY_SERVICES, linkCode, pillOf, serviceName, tradingState, ultronView } from './summary';
 
 const en = strings.en.bt;
 const ar = strings.ar.bt;
@@ -157,5 +157,23 @@ describe('the sentences with commands in them', () => {
   it('ask before taking orders from a number, with the number in it', () => {
     expect(en.order.confirm('966500000001')).toContain('+966500000001');
     expect(ar.order.confirm('966500000001')).toContain('+966500000001');
+  });
+});
+
+describe('Ultron on the laptop', () => {
+  const at = Date.parse('2026-12-30T12:00:00Z');
+  const order = (status: 'queued' | 'sent' | 'done', minutesAgo: number) => ({ id: `u${minutesAgo}`, kind: 'ultron' as const, text: 'open notepad', status, createdAt: new Date(at - minutesAgo * 60_000).toISOString() });
+
+  it('is away when the bot says nothing of it, and has words for every state in both languages', () => {
+    expect(ultronView({ status: {}, commands: [] }, at)).toEqual({ word: 'away', level: 'off', waiting: false, orders: [] });
+    expect(ultronView({ status: { ultron: 'on' }, commands: [] }, at).level).toBe('ok');
+    expect(ultronView({ status: { ultron: 'mouse' }, commands: [] }, at).level).toBe('warn');
+    for (const word of ['away', 'none', 'off', 'starting', 'on', 'mouse'] as const) for (const w of [en, ar]) expect(w.ultron.state[word] && w.ultron.fix[word]).toBeTruthy();
+  });
+
+  it('waits for the order on its way, but not for one lost long ago', () => {
+    expect(ultronView({ status: { ultron: 'on' }, commands: [order('sent', 1)] }, at).waiting).toBe(true);
+    expect(ultronView({ status: { ultron: 'on' }, commands: [order('sent', 6)] }, at).waiting).toBe(false);
+    expect(ultronView({ status: { ultron: 'on' }, commands: [order('done', 1), { ...order('done', 2), kind: 'reply' as const }] }, at)).toMatchObject({ waiting: false, orders: [{ kind: 'ultron' }] });
   });
 });

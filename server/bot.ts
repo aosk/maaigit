@@ -1,4 +1,4 @@
-import type { BotStatus, InboxMessage } from '../shared/types.js';
+import type { BotStatus, InboxMessage, UltronWord } from '../shared/types.js';
 import { config } from './config.js';
 import { phoneDigits } from '../shared/vcard.js';
 import { RETENTION } from './retention.js';
@@ -20,7 +20,7 @@ import { claimInbound } from './inbound.js';
 // The key, the checks on what the bot sends and the commands have their own files; the rest of the server still imports them from here.
 export { BotInputError } from './bot-input.js';
 export { botConnected, createKey, keyMatches, revokeKey } from './bot-key.js';
-export { botOnline, DEVICE_ACTIONS, deviceTarget, finishCommand, queueCommand, recentResults, sendingPausedUntil, takeCommands, waitForCommands, watchOtpFailures } from './bot-commands.js';
+export { botOnline, DEVICE_ACTIONS, deviceTarget, finishCommand, orderUltron, queueCommand, recentResults, sendingPausedUntil, takeCommands, waitForCommands, watchOtpFailures } from './bot-commands.js';
 
 /** Most messages in one delivery. */
 export const MAX_BATCH = 200;
@@ -30,6 +30,14 @@ const ACK_RECENT_MS = 30 * 60_000;
 const STALE_MS = 2 * 3_600_000;
 
 // ---------- Status ----------
+
+/** Ultron on the bot's computer, as the bot says with each check-in. In memory only: after a restart it says it again. */
+let ultron: { word: UltronWord; at: number } | null = null;
+const ULTRON_WORDS: readonly UltronWord[] = ['none', 'off', 'starting', 'on', 'mouse'];
+export function noteUltron(word: unknown, now = Date.now()): void {
+  const known = ULTRON_WORDS.find((w) => w === word);
+  if (known) ultron = { word: known, at: now };
+}
 
 export function botStatus(now = Date.now()): BotStatus {
   const { keyHash, keyHint, device, lastSeen, lastSync } = state.bot;
@@ -46,6 +54,7 @@ export function botStatus(now = Date.now()): BotStatus {
     replyMode: state.replyMode,
     replyWait: replyWaitSeconds(),
     replyRules: state.replyRules,
+    ...(connected && ultron && now - ultron.at < 2 * 60_000 ? { ultron: ultron.word } : {}),
     contacts: state.contacts.length,
     orderPhone: state.bot.orderPhone,
     orderPin: Boolean(state.bot.orderPin),

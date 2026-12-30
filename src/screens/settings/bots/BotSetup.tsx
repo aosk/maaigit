@@ -4,6 +4,7 @@ import { api } from '../../../api';
 import { Group } from '../../../components/Group';
 import { dayTime } from '../../../format';
 import { useSettings } from '../../../settings';
+import { Ultron } from './Ultron';
 import { botState, commandLevel, digitsOf, linkCode, pillOf } from './summary';
 
 /** The section an error belongs to, so it shows beside the button that caused it. */
@@ -74,6 +75,8 @@ export function BotSetup({ open }: { open?: string }) {
 
   const s = data.status;
   const state = botState(s);
+  /** Ultron's orders have their own section. */
+  const asked = data.commands.filter((c) => c.kind !== 'ultron');
   const when = (iso?: string) => (iso ? dayTime(iso, settings.lang) : '—');
   const problem = (at: Where) => error?.at === at && <div className="error" role="alert"><bdi dir="auto">{error.text}</bdi></div>;
 
@@ -219,11 +222,13 @@ export function BotSetup({ open }: { open?: string }) {
         </section>
       </Group>
 
-      {data.commands.length > 0 && (
-        <Group id="bot-log" title={g.title} hint={g.count(data.commands.length)} openNow={open === 'bot-log'}>
+      {s.connected && <Ultron data={data} open={open} onData={setData} />}
+
+      {asked.length > 0 && (
+        <Group id="bot-log" title={g.title} hint={g.count(asked.length)} openNow={open === 'bot-log'}>
           <section className="card">
             <ul className="pp-list">
-              {data.commands.map((c) => (
+              {asked.map((c) => (
                 <li key={c.id} className="pp-row bt-row">
                   <div className="between" style={{ alignItems: 'flex-start' }}>
                     <span className="wrap-anywhere">

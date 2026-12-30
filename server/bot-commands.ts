@@ -15,6 +15,9 @@ const CONTACT_TTL_MS = 14 * 24 * 3_600_000;
 /** A sign-in code not picked up in this long has expired anyway. */
 const OTP_TTL_MS = 5 * 60_000;
 
+/** An order for Ultron is meant for now: not picked up in this long, it is dropped rather than done later by surprise. */
+const ULTRON_TTL_MS = 5 * 60_000;
+
 /** Tells a bot that is waiting for commands that one is ready (see waitForCommands). */
 const queuedSignal = new EventEmitter();
 queuedSignal.setMaxListeners(20);
@@ -112,12 +115,12 @@ export function takeCommands(now = Date.now()): HandedOver[] {
     const secret = secretTexts.get(c.id);
     secretTexts.delete(c.id);
     // A code whose text was lost in a restart, or that came too late, is not sent.
-    if (now - Date.parse(c.createdAt) > (c.tag === 'otp' ? OTP_TTL_MS : c.kind === 'contact' ? CONTACT_TTL_MS : COMMAND_TTL_MS) || (c.tag === 'otp' && secret === undefined)) {
+    if (now - Date.parse(c.createdAt) > (c.tag === 'otp' ? OTP_TTL_MS : c.kind === 'ultron' ? ULTRON_TTL_MS : c.kind === 'contact' ? CONTACT_TTL_MS : COMMAND_TTL_MS) || (c.tag === 'otp' && secret === undefined)) {
       c.status = 'expired';
       continue;
     }
     // A switch turned off after a command was queued still stops it (sign-in codes are not the messaging agent's).
-    if ((c.kind === 'reply' && c.tag !== 'otp' && !agentEnabled('messaging')) || (c.kind === 'task' && !agentEnabled('device'))) {
+    if ((c.kind === 'reply' && c.tag !== 'otp' && !agentEnabled('messaging')) || ((c.kind === 'task' || c.kind === 'ultron') && !agentEnabled('device'))) {
       c.status = 'expired';
       continue;
     }
@@ -140,8 +143,8 @@ export function finishCommand(commandId: string, body: unknown, now = Date.now()
   c.result = str(b.output, 4000) || undefined;
   // The bot's words about a sign-in code are kept without any code in them.
   if (c.tag === 'otp') c.result = c.result?.replace(/\d{4,}/g, '…');
-  // Why something failed goes to the server log too (the bot's own error words: no message text is in them).
-  if (!b.ok) console.log(`Device bot could not do ${c.kind}${c.action ? ` ${c.action}` : ''}${c.automatic ? ' (automatic)' : ''}: ${(c.result ?? 'no reason given').slice(0, 200)}`);
+  // Why something failed goes to the server log too (the bot's own error words: no message text is in them; what Ultron answered is left out).
+  if (!b.ok) console.log(`Device bot could not do ${c.kind}${c.action ? ` ${c.action}` : ''}${c.automatic ? ' (automatic)' : ''}: ${c.kind === 'ultron' ? 'its answer is in the app' : (c.result ?? 'no reason given').slice(0, 200)}`);
   // Whether the person saw "typing…" (or why not): only the bot can tell, and this is where it can be read from afar.
   if (b.ok && c.automatic && c.result?.startsWith('typing')) console.log(`Device bot reply sent; ${c.result.slice(0, 200)}`);
   if (!b.ok && c.tag === 'otp') otpFailed?.(c.result ?? 'no reason given');
@@ -177,6 +180,19 @@ export function sendingPausedUntil(now = Date.now()): number | null {
   const latest = Date.parse(last[last.length - 1].finishedAt!);
   if (latest - first > FAIL_WINDOW_MS) return null;
   return now < latest + PAUSE_MS ? latest + PAUSE_MS : null;
+}
+
+/**
+ * An order the user wrote for Ultron on their computer. Called by the signed-in app's own route and by nothing else:
+ * the assistant has no tool for it, and no message, email or page can reach it.
+ */
+export function orderUltron(text: unknown, now = Date.now()): BotCommand {
+  const order = typeof text === 'string' ? text.trim() : '';
+  if (!order || order.length > 1000) throw new BotInputError('Write the order in 1 to 1000 characters.');
+  if (!agentEnabled('device')) throw new BotInputError('The device agent is paused.');
+  if (!botOnline(now)) throw new BotInputError('The laptop bot is not connected right now.');
+  if (state.bot.commands.some((c) => c.kind === 'ultron' && (c.status === 'queued' || c.status === 'sent') && now - Date.parse(c.createdAt) < ULTRON_TTL_MS)) throw new BotInputError('Ultron is still on the last order.');
+  return queueCommand({ kind: 'ultron', text: order }, now);
 }
 
 /** The device bot's recent task results, newest first, for the assistant. */

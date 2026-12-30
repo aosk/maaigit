@@ -24,7 +24,7 @@ import { contextNote } from './ai/context';
 import { createInnerApp, createOnlineSite } from './site';
 import { listen, raw } from './security/helpers';
 import { resetBotLimits } from './routes/bot';
-import { botStatus, createKey, keyMatches, queueCommand, receiveFromBot, receiveLink, resetLink, takeCommands } from './bot';
+import { botStatus, createKey, keyMatches, queueCommand, receiveFromBot, receiveLink, resetLink, takeCommands, orderUltron } from './bot';
 import { cleanName, fixedReplies, fixedReply } from './whatsapp';
 import { state } from './store';
 import { create } from './ai/claude';
@@ -313,6 +313,40 @@ describe('keeping the bot current', () => {
     const { commands } = JSON.parse((await asBot('GET', '/commands')).body) as { commands: { id: string; kind: string }[] };
     expect(commands).toEqual([expect.objectContaining({ kind: 'restart' })]);
     expect((await asBot('POST', `/commands/${commands[0].id}/result`, { ok: true, output: 'Restarting.' })).status).toBe(200);
+  });
+});
+
+describe('an order for Ultron on the laptop', () => {
+  it('goes from the signed-in app to the bot, one at a time, and its answer comes back', async () => {
+    expect((await raw(site.port, 'POST', '/api/admin/bot/ultron', { body: '{"text":"open notepad"}' })).status).toBe(401);
+    expect(JSON.parse((await asBot('GET', '/commands?ultron=on')).body).commands).toEqual([]);
+    expect(botStatus().ultron).toBe('on');
+    expect(botStatus(Date.now() + 3 * 60_000).ultron).toBeUndefined();
+    await asBot('GET', '/commands?ultron=anything');
+    expect(botStatus().ultron).toBe('on');
+    expect((await asUser('POST', '/admin/bot/ultron', { text: '  ' })).status).toBe(409);
+    expect((await asUser('POST', '/admin/bot/ultron', { text: 'open notepad' })).status).toBe(200);
+    expect((await asUser('POST', '/admin/bot/ultron', { text: 'and again' })).status).toBe(409);
+    const { commands } = JSON.parse((await asBot('GET', '/commands')).body) as { commands: { id: string; kind: string; text: string }[] };
+    expect(commands).toEqual([expect.objectContaining({ kind: 'ultron', text: 'open notepad' })]);
+    expect((await asBot('POST', `/commands/${commands[0].id}/result`, { ok: true, output: 'Opened.' })).status).toBe(200);
+    expect(state.bot.commands.at(-1)).toMatchObject({ kind: 'ultron', status: 'done', result: 'Opened.' });
+  });
+
+  it('is dropped when the laptop does not take it within five minutes', () => {
+    const now = Date.now();
+    state.bot.lastSeen = new Date(now).toISOString();
+    const c = orderUltron('open notepad', now);
+    expect(takeCommands(now + 6 * 60_000)).toEqual([]);
+    expect(c.status).toBe('expired');
+  });
+
+  it('is refused while the bot is away, and no other code can queue one', () => {
+    state.bot.lastSeen = new Date(Date.now() - 10 * 60_000).toISOString();
+    expect(() => orderUltron('open notepad')).toThrow(/not connected/);
+    const dir = new URL('.', import.meta.url);
+    const users = (fs.readdirSync(dir, { recursive: true }) as string[]).filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts') && fs.readFileSync(new URL(f, dir), 'utf8').includes('orderUltron(')).sort();
+    expect(users).toEqual(['bot-commands.ts', 'routes/admin.ts']);
   });
 });
 

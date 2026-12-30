@@ -6,6 +6,8 @@
  * as written (the screens put them in <code>).
  */
 
+import type { UltronWord } from '../shared/bot';
+
 type BotWord = 'off' | 'stale' | 'ok';
 type TradingWord = 'off' | 'stale' | 'loggedOut' | 'practice' | 'on';
 type CommandStatus = 'queued' | 'sent' | 'done' | 'failed' | 'expired';
@@ -84,6 +86,24 @@ export const btEn = {
     locked: 'Locked',
     lockNow: 'Lock now',
     needOrder: 'Set the order number first: the PIN approves cards from it.',
+  },
+  ultron: {
+    title: 'Ultron on the laptop',
+    state: { away: 'The laptop bot is away', none: 'Not installed', off: 'Stopped', starting: 'Starting', on: 'Running', mouse: 'Running with the mouse' } as Record<UltronWord | 'away', string>,
+    about: 'Write an order: the laptop bot passes it to Ultron there, and its answer comes back here. Nobody else can: not a message, an email or the assistant.',
+    fix: {
+      away: 'Turn the laptop on: the bot connects by itself.',
+      none: 'OpenUltron was not found on the laptop’s desktop.',
+      off: 'Start it from the panel on the laptop: Admin → Ultron.',
+      starting: 'It takes a few minutes the first time.',
+      on: 'Control of the mouse is off. Actions that need a yes are not done in this first stage.',
+      mouse: 'Stop it and start it from the panel on the laptop, so it runs without the mouse. No orders are sent until then.',
+    } as Record<UltronWord | 'away', string>,
+    label: 'Order for Ultron',
+    hint: 'For example: open Notepad',
+    send: 'Send',
+    working: 'Ultron is on it…',
+    answer: 'No answer yet',
   },
   log: {
     title: 'What it was asked to do',
@@ -223,6 +243,24 @@ export const btAr: typeof btEn = {
     locked: 'مقفل',
     lockNow: 'اقفله الحين',
     needOrder: 'حدد رقم الطلب أول: الرمز للموافقة على البطاقات منه.',
+  },
+  ultron: {
+    title: 'Ultron على اللابتوب',
+    state: { away: 'بوت اللابتوب مو متصل', none: 'مو مثبّت', off: 'واقف', starting: 'يشتغل', on: 'شغّال', mouse: 'شغّال ومعه الماوس' },
+    about: 'اكتب أمر: بوت اللابتوب يعطيه لـUltron هناك، والرد يرجع لك هنا. ما أحد غيرك يقدر يأمره: لا رسالة ولا إيميل ولا المساعد.',
+    fix: {
+      away: 'شغّل اللابتوب، والبوت يتصل لحاله.',
+      none: 'ما انلقى OpenUltron على سطح مكتب اللابتوب.',
+      off: 'شغّله من «مكتب معي» على اللابتوب: الإدارة ← Ultron.',
+      starting: 'أول مرة ياخذ دقايق.',
+      on: 'التحكم بالماوس مقفل. والأفعال اللي تحتاج موافقة ما تتنفّذ في هذي المرحلة.',
+      mouse: 'وقّفه وشغّله من «مكتب معي» عشان يشتغل بدون الماوس. قبلها ما تنرسل له أوامر.',
+    },
+    label: 'أمر لـUltron',
+    hint: 'مثلاً: افتح المفكرة',
+    send: 'أرسل',
+    working: 'Ultron ينفّذ…',
+    answer: 'ما وصل رد للحين',
   },
   log: {
     title: 'وش انطلب منه',

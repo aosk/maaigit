@@ -93,7 +93,7 @@ describe('device bot: the frozen screen', () => {
 
   it('gives a frozen screen what happened, never the words, the names or the way to MAAI', () => {
     const state = {
-      version: 'v', host: 'MY-PC', code: 'ABCD1234', app: 'https://maai.example', maaiError: 'MAAI 500: secret', wa: 'ready', counts: { in: 1 },
+      version: 'v', ultron: { state: 'on', log: [{ text: 'an order', output: 'an answer' }] }, host: 'MY-PC', code: 'ABCD1234', app: 'https://maai.example', maaiError: 'MAAI 500: secret', wa: 'ready', counts: { in: 1 },
       health: { at: 1, state: 'bad', items: [{ name: 'x', text: 'private detail' }] },
       lines: [{ n: 1, at: 2, level: 'log', kind: 'in', said: false, writes: false, text: 'New message from Someone Private' }],
       board: {
@@ -108,7 +108,7 @@ describe('device bot: the frozen screen', () => {
     expect(out.board!.admin).toEqual({ waiting: 3, spentToday: 1.5 });
     // The day card is prayer times and a count of events: it stays.
     expect((out.board as unknown as { day: unknown }).day).toEqual({ next: { name: 'asr', at: 'p' }, events: { left: 2, nextAt: 'e' } });
-    for (const secret of ['MY-PC', 'ABCD1234', 'maai.example', 'secret', 'private detail', 'Someone Private', '212 contacts', 'شراء', 'سبب']) expect(text, secret).not.toContain(secret);
+    for (const secret of ['an order', 'an answer', 'MY-PC', 'ABCD1234', 'maai.example', 'secret', 'private detail', 'Someone Private', '212 contacts', 'شراء', 'سبب']) expect(text, secret).not.toContain(secret);
     expect(out.lines).toEqual([{ n: 1, at: 2, level: 'log', kind: 'in', said: false, writes: false, text: '' }]);
     expect(out.board!.markets[0].agents.events).toEqual([{ id: 5, at: 'a', stop: 'decision', text: '' }]);
     expect(out.board!.health.checks).toEqual([{ id: 'bot', name: 'بوت', status: 'ok', detail: '' }]);
@@ -129,7 +129,7 @@ describe('device bot: the panel refuses everything but a look while frozen', () 
     };
     const gate = at('if (screenLock.locked()) return send(423');
     for (const before of ["url.pathname === '/api/state'", "'/api/unlock'"]) expect(at(before)).toBeLessThan(gate);
-    for (const after of ["url.pathname === '/api/restart'", "url.pathname === '/api/health'", "url.pathname === '/api/sync'"]) expect(at(after)).toBeGreaterThan(gate);
+    for (const after of ["url.pathname === '/api/restart'", "url.pathname === '/api/health'", "url.pathname === '/api/sync'", 'ultron\\/(start|stop|ask)']) expect(at(after)).toBeGreaterThan(gate);
     expect(at("req.headers['x-panel-token'] !== token")).toBeLessThan(at("'/api/lock'"));
     expect(server).toContain('screenLock.locked() ? frozenState(all) : all');
   });

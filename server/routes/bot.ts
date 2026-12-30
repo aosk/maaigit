@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import express, { Router, type NextFunction, type Request, type Response } from 'express';
-import { BotInputError, MAX_BATCH, botStatus, finishCommand, keyMatches, receiveContacts, receiveFromBot, receiveLink, seen, takeCommands, waitForCommands } from '../bot.js';
+import { BotInputError, MAX_BATCH, botStatus, finishCommand, keyMatches, noteUltron, receiveContacts, receiveFromBot, receiveLink, seen, takeCommands, waitForCommands } from '../bot.js';
 import { receiveFile } from '../media.js';
 import { audioFor, heard } from '../stt.js';
 import { alertLink } from '../notify.js';
@@ -125,6 +125,7 @@ deviceApi.post('/link', (req, res) => {
 // With ?wait=25 the answer is held open (up to 25 s) until a command is ready: replies go out the moment MAAI writes them.
 deviceApi.get('/commands', async (req, res) => {
   seen(deviceName(req.query.device));
+  noteUltron(req.query.ultron);
   const wait = Math.min(Math.max(Number(req.query.wait) || 0, 0), 25) * 1000;
   // The response (not the request) closing early means the bot hung up.
   const commands = await waitForCommands(wait, (gone) => res.on('close', gone));
